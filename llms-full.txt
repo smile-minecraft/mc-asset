@@ -479,6 +479,164 @@ mc-asset compare before.png after.png --stdout --json > diff.png
 
 Compares two same-size PNGs and reports `rawChangedPixels`, `visibleChangedPixels`, `rawBounds`, and `visibleBounds`. With `--output` or `--stdout` (`--scale 1..16`, longest edge at most 1024px), it writes a diagnostic marker PNG where visible changes are magenta (`255,0,255,255`), raw-only alpha-zero RGB changes are cyan (`0,255,255,255`), and unchanged pixels are transparent.
 
+## CLI command synopsis
+
+Every command group in [`docs/cli-surface.md`](https://raw.githubusercontent.com/smile-minecraft/mc-asset/main/docs/cli-surface.md#command-reference), with its full flag synopsis.
+
+### Intake, Authoring & Source Build
+
+```text
+import <image> [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
+render <grid>  [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] [--watch] <file flags>
+build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] [--watch] <file flags>
+pack init <dir> --namespace <ns> --minecraft-version <version> [--name <name>] [--description <text>]
+       [--style <id|path>] [--resource-pack-version <N>] [--allow-minecraft-namespace]
+pack build [--project <file>] [--recipe <file>] [--dry-run] [--json]
+pack dev [dir] [--project <file>] [--recipe <file>] [--sync-to <dir>]
+pack catalog --vanilla <path> [--category <c>] [--page <n>] [--page-size <n>] [--include-families] [--json]
+pack extract --jar <path> --output-dir <dir> [--force] [--mkdir]
+pack check [--project <file>] [--vanilla <path>] [--minecraft-version <v>] [--json]
+pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
+pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run] [--json]
+pack fix <dir> [--metadata] [--naming] [--optimize] [--minecraft-version <v>] [--dry-run] [--json]
+```
+
+### Spatial & Geometric Transformations
+
+```text
+transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
+                  [--pad <l,t,r,b>] [--pad-color <hex|transparent>]
+                  [--resize <WxH>] [--resize-mode <nearest|box|pixel-aware>]
+                  [--translate <dx,dy>] [--selection <scope>] <file flags>
+```
+
+### Palette, Quantization & Cleanup
+
+```text
+quantize <input> (--colors <N> | --palette <name|path>) [--keep-color <r,g,b,a> ...] [--selection <scope>] <file flags>
+cleanup  <input> [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] <file flags>
+recolor  <source> (--material <name> | --family <name>) [--style <id|path>] [--region <id>] [--selection <scope>] <file flags>
+variant  <source> (--materials <a,b,...> | --families <a,b,...>) [--style <id|path>] [--output-dir <dir>] [--selection <scope>] [--region <id>] [--name-template <tmpl>] [--mkdir] [--force] [--profile <p>]
+style list
+style show <style>
+style export-palette <style> --family <id|all> --output <file.mcpx> [--force] [--mkdir]
+style create --output <file.style.json> --id <id> [--name <name>] [--extends <id|path>] [--force] [--mkdir]
+style lint <path> [--style <id|path>] [--category <name>] [--json]
+style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
+```
+
+### Pixel Art Pipeline
+
+```text
+pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <file flags>
+```
+
+### Procedural Generation, Tiles & Previews
+
+```text
+tile     <input> [--preview <2x2|4x4|8x8>] [--edge-match <axis>] [--brightness-match <axis>]
+                  [--output <png>] [--stdout] <file flags>
+generate <pattern> --size <N|WxH> --palette <name|path> --seed <int>
+                  [--output <png>] [--source <mcpx>] [--stdout] <file flags>
+preview  <input> --ascii | --palette-map | --scale <N> | --nine-slice --mcmeta <path>
+                  [--output <png>] [--stdout] <file flags>
+preview  <input> --context <block|inventory> [--neighbor <path>]...
+                  [--context-backfill <gray|procedural>] [--seed <int>]
+                  [--view-scale <N>] [--output <png> | --stdout] <file flags>
+preview  <input> --compare-with <reference.png> [--view-scale <N>]
+                  [--output <png> | --stdout] <file flags>
+preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
+                  [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
+gui-scale <input> --size <N|WxH> [--mcmeta <path>]
+                  [--minecraft-version <v>|--resource-pack-version <f>]
+                  [--output <png>] [--stdout] <file flags>
+```
+
+### Animation & Sprite Sheets
+
+```text
+animate pack     --frames-dir <dir> --layout <vertical|horizontal|grid> [--columns <N>]
+                 [--output <png>] [--stdout] <file flags>
+animate sweep    <image.png> [--angle <45|90|135|180>] [--width <N>] [--color <#RRGGBB>]
+                 [--frames <N>] [--frametime <N>] [--hold-ticks <N>] [--style <id|path>]
+                 [--output <png>] [--stdout] [--output-mcmeta <path>] <file flags>
+animate unpack   <sheet.png> --layout <vertical|horizontal|grid> --frame-size <N|WxH>
+                 [--columns <N>] [--format <mcpx|png>] [--mcmeta <path>] --output-dir <dir> <file flags>
+animate reorder  --frames-dir <dir> --order <i,j,...> --output-dir <dir> <file flags>
+animate resize   --frames-dir <dir> --frame-size <N|WxH> [--resize-mode <nearest|box|pixel-aware>]
+                 --output-dir <dir> <file flags>
+animate validate --frames-dir <dir> [--mcmeta <path>] [--profile <name>] [--json]
+animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--columns <N>]
+                 [--output <png>] [--ascii] [--format <sheet|apng>] [--scale <N>]
+                 [--mcmeta <path>] [--profile <name>] [--json]
+```
+
+### Inspection, Validation & Pack Verification
+
+```text
+analyze       <image> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
+inspect       <input> --mode <structure|view> [--crop <scope>] [--scale <N>] [--json]
+validate      <asset> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>]
+                       [--mcmeta <path>] [--json]
+validate-pack <path>  [--minecraft-version <v>] [--resource-pack-version <n>]
+                        [--vanilla <path>] [--dependency <path>]... [--json]
+compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
+```
+
+### Model Context Protocol (MCP) Server
+
+```text
+mc-asset mcp [--toolsets <list>]...
+mc-asset mcp config <claude-code|claude-desktop|cursor|opencode> [--json]
+```
+
+### PNG Optimization & Java Models
+
+```text
+optimize     <input...> (--output <png> | --output-dir <dir> | --stdout | --dry-run)
+                        [--mode <auto|rgba|rgb|grayscale|grayscale-alpha|indexed>]
+                        [--ancillary <preserve|strip>] [--force] [--mkdir] [--json]
+optimize     --input-dir <dir> [--recursive] (--output-dir <dir> | --dry-run)
+                        [--mode <auto|rgba|rgb|grayscale|grayscale-alpha|indexed>]
+                        [--ancillary <preserve|strip>] [--force] [--mkdir] [--json]
+model inspect  <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
+                      [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
+model validate <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
+                      [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
+model create   --spec <file|-> (--output <json> | --stdout) [--force] [--mkdir]
+                      [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
+model apply    <file> --operations <file|-> (--output <json> | --stdout) [--force] [--mkdir]
+                      [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
+model export   <file> [--output <json>] [--binding <file|->] [--item-output <json>]
+                      [--blockstate-output <json>] [--pack <dir>] [--force] [--mkdir]
+                      [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
+model preview  <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
+                      [--minecraft-version <v>] [--resource-pack-version <n>]
+                      [--size <64|128|256>] [--view <view>] [--view-direction <direction>]
+                       [--display <slot>] [--lighting] [--tint <color> | --tints <json>]
+                       (--output <png> | --stdout) [--force] [--mkdir] [--json] [--watch]
+```
+
+### Entity textures, equipment, fonts and particles
+
+```text
+entity inspect [--layout <id|path>]
+entity template [--layout <id|path>] [--output <path>] [--source <path>] [--stdout] [--no-fill] [--force] [--mkdir]
+entity validate <texture> [--layout <id|path>]
+entity preview <texture> [--layout <id|path>] [--size <n>] [--output <path> | --stdout] [--force] [--mkdir]
+equipment <id> --namespace <namespace> --output-dir <dir> --layer <type[=texture]>... [--minecraft-version <v> | --resource-pack-version <v>] [--dyeable <type[=#RRGGBB]>...] [--player-texture <type>...] [--no-template] [--no-fill] [--force] [--mkdir]
+font <spec> --output <path> --table <path> (--atlas <path> | --output-dir <dir>) [--force] [--mkdir]
+particle <frames> --id <id> --namespace <namespace> --output-dir <dir> [--texture-prefix <prefix>] [--force] [--mkdir]
+model import-bbmodel <file> [--minecraft-version <v> | --resource-pack-version <v>] [--output <file> | --stdout] [--textures <dir>] [--force] [--mkdir]
+model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>...] [--force] [--mkdir]
+```
+
+### Shell completion
+
+```text
+mc-asset completion <bash|zsh|fish> [--json]
+```
+
 ## Watch mode
 
 `render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below. `pack dev` is the pack-project form of the same loop: it always watches, and adds an optional safe mirror into a resource pack directory (see the pack section).
