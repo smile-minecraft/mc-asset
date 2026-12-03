@@ -2,11 +2,18 @@
 // Release build helper (runs under plain Node; Bun is only the bundler).
 // Contract for downstream packaging consumers:
 //   - dist/index.js      library bundle (keeps the existing CI dist check).
+//   - dist/browser.js    browser-safe library bundle (no fs/path/os imports).
 //   - dist/mc-asset.js   CLI bundle, Node-runnable, directly executable.
+//   - dist/types/**      ESM declarations for both library entries.
 //   - bin/mc-asset.js    committed launcher handing off to dist/mc-asset.js.
 // Re-run with `bun run build` (or `node scripts/build.mjs` with Bun on PATH).
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	readFileSync,
+	readdirSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +38,48 @@ function addShebang(path) {
 	chmodSync(path, 0o755);
 }
 
+// Bun labels the Node builtins it inlines for a browser target with a
+// `// node:<name>` source marker. There is no import left in the output,
+// but relabel the marker so a dependency check can tell the two apart.
+function relabelBrowserPolyfills(path) {
+	const text = readFileSync(path, "utf-8");
+	writeFileSync(path, text.replace(/^\/\/ node:[a-z/]+$/gm, "// bundled polyfill"));
+}
+
+// The source tree imports with explicit `.ts` extensions (needed by Bun and
+// by tsc's bundler resolution). Published declarations point at the emitted
+// `.js` files instead, so consumers under Node's ESM resolver can follow them.
+function rewriteDeclarationSpecifiers(dir) {
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			rewriteDeclarationSpecifiers(full);
+			continue;
+		}
+		if (!entry.isFile() || !entry.name.endsWith(".d.ts")) {
+			continue;
+		}
+		const original = readFileSync(full, "utf-8");
+		const next = original.replace(
+			/((?:\.\.?\/)[^"']+)\.ts(["'])/g,
+			"$1.js$2",
+		);
+		if (next !== original) {
+			writeFileSync(full, next);
+		}
+	}
+}
+
 runBuild(["src/index.ts", "--outdir", "dist", "--target", "node", "--format", "esm"]);
+runBuild([
+	"src/sdk/browser.ts",
+	"--outfile",
+	"dist/browser.js",
+	"--target",
+	"browser",
+	"--format",
+	"esm",
+]);
 runBuild([
 	"src/cli/index.ts",
 	"--outfile",
@@ -42,3 +90,15 @@ runBuild([
 	"esm",
 ]);
 addShebang(join(ROOT, "dist", "mc-asset.js"));
+relabelBrowserPolyfills(join(ROOT, "dist", "browser.js"));
+
+const tsc = join(ROOT, "node_modules", "typescript", "bin", "tsc");
+const declarations = spawnSync(
+	process.execPath,
+	[tsc, "-p", "src/sdk/tsconfig.build.json"],
+	{ cwd: ROOT, stdio: "inherit" },
+);
+if ((declarations.status ?? 1) !== 0) {
+	process.exit(declarations.status ?? 1);
+}
+rewriteDeclarationSpecifiers(join(ROOT, "dist", "types"));

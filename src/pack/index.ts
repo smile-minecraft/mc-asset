@@ -20,6 +20,15 @@ export {
 	catalogVanillaTextures,
 } from "./catalog.ts";
 export {
+	type DevWatchFactory,
+	PACK_DEV_MARKER_FILE,
+	type PackDevBuildResult,
+	type PackDevOptions,
+	type PackDevSyncReport,
+	runPackDev,
+	syncPackToTarget,
+} from "./dev.ts";
+export {
 	type ExtractOptions,
 	type ExtractReport,
 	extractVanillaJar,
