@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Programmatic SDK with a browser-safe entry: `mc-asset` now exports the pure pixel engine, `.mcpx` / `.grid` parsing and serialization, batch operations, quantize / recolor / tile / GUI-scale pipelines, PNG encode and decode, integer 3D geometry, and soft-raster model previews from one library surface. The `mc-asset/browser` sub-entry ships the same byte-exact computation without filesystem helpers, bundles with `bun build --target=browser`, and has no `node:fs`, `node:path`, `node:os`, or Bun runtime dependency. The Node entry adds the filesystem seams (`loadEditableCanvas`, `createFsModelContext`) and model previews can use an explicit in-memory resource context. `package.json` declares standard `exports` with ESM targets and generated `.d.ts` declarations; the existing CLI launcher and dist bundles keep their paths. End-to-end cases compare render, `.mcpx`, tile, GUI-scale, and model-preview output byte for byte against the CLI on both Bun and Node.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added
