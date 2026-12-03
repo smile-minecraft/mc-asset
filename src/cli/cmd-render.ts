@@ -29,6 +29,8 @@ export interface RenderOptions {
 	input?: string | undefined;
 	profile?: string | undefined;
 	operations?: string | undefined;
+	/** CLI-only: watch the grid and operations files; the run itself ignores it. */
+	watch?: boolean | undefined;
 }
 
 /**

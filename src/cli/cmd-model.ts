@@ -116,6 +116,8 @@ export interface ModelCliOptions {
 	texture?: string[] | undefined;
 	force?: boolean | undefined;
 	mkdir?: boolean | undefined;
+	/** CLI-only: preview watches its inputs; the run itself ignores it. */
+	watch?: boolean | undefined;
 }
 
 /** A JSON document: a file path ("-" reads stdin) from the CLI, the value itself from MCP. */
