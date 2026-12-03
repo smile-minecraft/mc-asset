@@ -506,7 +506,10 @@ mc-asset studio <path> [--port <n>] [--open] [--allow-write]
 
 - **`.mcpx` / `.grid` 源文件：** 逐图层显示开关，以及附带各项角色的编写调色板；点选一项会把角色不同的像素调暗（加上 `--allow-write` 时改用眼睛按钮或 Alt+点击）。
 - **PNG 贴图：** 棋盘格、暗色或亮色底，以及与 `tile` 相同接缝与重复分数的 4×4 平铺视图。若存在 `<texture>.png.mcmeta`，`animation` 区段会按 `frametime`、`frames` 顺序与逐帧 `time` 播放（interpolate 以硬切换呈现），`gui.scaling` 区段则提供以 `gui-scale` 映射算出的宽高交互滑杆。
-- **`models/` 下的模型 JSON：** 三视图、四个等角方向与每个 `--display` 槽位，可选择打光并显示预览报告，渲染引擎与 `model preview` 相同；在资源包内时，父模型与贴图会通过资源包解析。
+- **`models/` 下的模型 JSON：** 三视图、四个等角方向与每个 `--display` 槽位，可选择打光并显示预览报告，渲染引擎与 `model preview` 相同；在资源包内时，父模型与贴图会通过资源包解析。其他位置的 `.json` 以文本显示；若内容有 `elements` 列表或 `parent` 字符串，会多出 **Preview as model** 切换，以同样方式渲染。
+- **编号帧：** 文件名以 `-N` 或 `_N` 结尾的 PNG、`.grid` 或 `.mcpx`（例如 `anim/frame-1.grid`），若同一文件夹有相同前缀与扩展名的相邻编号，就会出现 **Sequence** 视图：播放这段连号帧，可调速度（每秒 1 到 20 帧）、逐帧前后切换、点选帧列表，并可开启洋葱皮，把上一帧以淡淡的叠影显示。没有连号兄弟文件的文件不会出现序列控件。序列只供预览；要生成拼接图或 APNG 请用 `animate`。
+- **比较：** PNG、`.grid` 与 `.mcpx` 视图有 **Compare** 模式：选择第二个资产（若有 `before`/`after`、`old`/`new` 或 `original`/`edited` 配对会预先选好），可左右并排，或用 **Diff overlay** 把第二个资产调暗，并以洋红色标示可见差异、青色标示被透明度遮住的原始 RGBA 差异。检查面板列出 `compare` 报告（`totalPixels`、`rawChangedPixels`、`visibleChangedPixels` 与两组范围）。浏览器对磁盘上的两个文件执行同一套比较引擎，所以数字与差异像素遮罩和 `mc-asset compare` 及其 `--output` 图一致；差异叠图需要两个资产尺寸相同，且和引擎的差异图一样限制最长边 1024 像素。
+- **Markdown：** `README.md` 等 `.md` 文件以排版显示标题、段落、列表、引言与代码块，并可用 **Source** 切换回原始文本。所有字符都以文本插入，文件中的 HTML（包括 `<script>`）只会被显示、不会执行；只有绝对 `http(s)` 链接会变成链接，并在新标签页打开。
 - **资源包**（根目录有 `pack.mcmeta` 或 `assets/`）：资产列表加上 `validate-pack` 诊断；点选带路径的诊断项会打开该资产。
 
 根目录下的任何变更（来自编辑器、代理或其他 `mc-asset` 命令）都会通过 Server-Sent Events 推送到浏览器，当前视图会重新渲染，资产列表与资源包诊断也会一并更新。

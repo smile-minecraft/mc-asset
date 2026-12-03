@@ -15,6 +15,13 @@ import {
 	scaleGuiSprite,
 } from "../../sdk/browser.ts";
 import { hasNineBorderChanged } from "../steps.ts";
+import { isModelDocument } from "./assets.ts";
+import {
+	compareAssets,
+	compareCandidates,
+	comparePartner,
+	compareRows,
+} from "./compare-view.ts";
 import {
 	errorMessage,
 	getBytes,
@@ -27,6 +34,21 @@ import {
 	postJson,
 } from "./dom.ts";
 import { type IconName, icon } from "./icons.ts";
+import {
+	type MarkdownDocument,
+	parseMarkdown,
+	renderMarkdown,
+} from "./markdown.ts";
+import {
+	DEFAULT_SEQUENCE_FPS,
+	type FrameSequence,
+	frameIntervalMs,
+	frameSequence,
+	onionComposite,
+	padFrame,
+	SEQUENCE_SPEEDS,
+	stepFrame,
+} from "./sequence.ts";
 
 /** Everything a viewer may touch; owned by the app shell. */
 export interface ViewerHost {
@@ -56,6 +78,11 @@ export interface ViewerHost {
 	rerender(): void;
 	/** Register a cleanup run before the next render (timers). */
 	onDispose(callback: () => void): void;
+	/**
+	 * Also re-render when a changed path matches (frames of a sequence, the
+	 * second asset of a comparison, textures a model reads).
+	 */
+	watch(match: (path: string) => boolean): void;
 	/** True when the server accepts writes (`--allow-write`). */
 	readonly writable: boolean;
 	/** Extension hook: editors may add tools to raster sources. */
@@ -196,6 +223,28 @@ const TILE_OPTION = {
 	icon: "tile",
 	hint: "Repeat 4×4 with seam scores",
 } as const;
+const COMPARE_OPTION = {
+	value: "compare",
+	label: "Compare",
+	icon: "compare",
+	hint: "Compare with a second asset: side by side or a diff overlay",
+} as const;
+
+/** Sequence (when numbered siblings exist) and Compare view options. */
+function pictureModes(
+	sequence: FrameSequence | undefined,
+): SegmentOption<"sequence" | "compare">[] {
+	const out: SegmentOption<"sequence" | "compare">[] = [];
+	if (sequence !== undefined)
+		out.push({
+			value: "sequence",
+			label: `Sequence ${sequence.frames.length}`,
+			icon: "play",
+			hint: `Play the ${sequence.frames.length} numbered frames in this folder`,
+		});
+	out.push(COMPARE_OPTION);
+	return out;
+}
 
 function kv(rows: readonly [string, string][]): HTMLElement {
 	return h(
@@ -311,22 +360,50 @@ function tileReport(
 	);
 }
 
+function parseSource(path: string, text: string): PixelCanvas {
+	return path.toLowerCase().endsWith(".grid")
+		? parseGridFile(text)
+		: parseMcpx(text);
+}
+
+/** Pixels of a PNG, `.grid`, or `.mcpx` file, decoded in the browser. */
+async function loadCanvas(path: string): Promise<PixelCanvas> {
+	return path.toLowerCase().endsWith(".png")
+		? await loadTexture(path)
+		: parseSource(path, await getText(path));
+}
+
+type RasterMode = "image" | "tile" | "sequence" | "compare";
+
 /** `.mcpx` / `.grid`: layers, palette roles, image or 4x4 tile. */
 export async function viewRasterSource(host: ViewerHost): Promise<void> {
 	const { text, hash } = await getTextWithHash(host.path);
-	const parsed = host.path.toLowerCase().endsWith(".grid")
-		? parseGridFile(text)
-		: parseMcpx(text);
+	const parsed = parseSource(host.path, text);
 	const canvas = host.rasterExtras?.prepare(host, parsed, hash) ?? parsed;
 	const hidden = new Set(remember<string[]>(host, "hidden", []));
 	const highlight = remember<string | null>(host, "highlight", null);
-	const mode = remember<"image" | "tile">(host, "mode", "image");
+	const sequence = frameSequence(host.path, host.files);
+	const options: SegmentOption<RasterMode>[] = [
+		IMAGE_OPTION,
+		TILE_OPTION,
+		...pictureModes(sequence),
+	];
+	let mode = remember<RasterMode>(host, "mode", "image");
+	if (!options.some((option) => option.value === mode)) mode = "image";
 	host.toolbar.append(
-		segmented("View", [IMAGE_OPTION, TILE_OPTION], mode, (value) => {
+		segmented("View", options, mode, (value) => {
 			store(host, "mode", value);
 			host.rerender();
 		}),
 	);
+	if (mode === "sequence" && sequence !== undefined) {
+		await playSequence(host, sequence);
+		return;
+	}
+	if (mode === "compare") {
+		await viewCompare(host, parsed);
+		return;
+	}
 	const entries = canvas.palette?.entries ?? [];
 	host.inspect.append(
 		section("Source", [
@@ -507,7 +584,13 @@ async function loadMcmeta(host: ViewerHost): Promise<McmetaInfo | undefined> {
 	};
 }
 
-type PngMode = "image" | "tile" | "animation" | "nine-slice";
+type PngMode =
+	| "image"
+	| "tile"
+	| "animation"
+	| "nine-slice"
+	| "sequence"
+	| "compare";
 
 /** PNG textures: image, 4x4 tile, `.mcmeta` animation, GUI nine-slice. */
 export async function viewPng(host: ViewerHost): Promise<void> {
@@ -528,6 +611,8 @@ export async function viewPng(host: ViewerHost): Promise<void> {
 			icon: "nine-slice",
 			hint: "Resize with the .mcmeta gui.scaling",
 		});
+	const sequence = frameSequence(host.path, host.files);
+	options.push(...pictureModes(sequence));
 	const preferred: PngMode =
 		meta?.animated === true
 			? "animation"
@@ -554,6 +639,14 @@ export async function viewPng(host: ViewerHost): Promise<void> {
 		tileReport(host, canvas, new Set());
 		return;
 	}
+	if (mode === "sequence" && sequence !== undefined) {
+		await playSequence(host, sequence);
+		return;
+	}
+	if (mode === "compare") {
+		await viewCompare(host, canvas);
+		return;
+	}
 	if (mode === "animation" && meta !== undefined) {
 		playAnimation(host, canvas, meta);
 		return;
@@ -572,6 +665,368 @@ export async function viewPng(host: ViewerHost): Promise<void> {
 		}).element,
 	);
 }
+
+function baseName(path: string): string {
+	return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/**
+ * Numbered `.grid` / `.mcpx` / `.png` siblings played as one animation, with
+ * an adjustable speed, frame stepping, and an onion skin of the previous
+ * frame. Read-only: exporting stays with the `animate` command.
+ */
+async function playSequence(
+	host: ViewerHost,
+	sequence: FrameSequence,
+): Promise<void> {
+	const members = new Set(sequence.frames);
+	host.watch((path) => members.has(path));
+	// Registered before the frames load, so a view replaced meanwhile never
+	// starts a timer.
+	let disposed = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const stop = (): void => {
+		if (timer !== undefined) clearTimeout(timer);
+		timer = undefined;
+	};
+	host.onDispose(() => {
+		disposed = true;
+		stop();
+	});
+	const canvases = await Promise.all(
+		sequence.frames.map((path) => loadCanvas(path)),
+	);
+	const width = Math.max(...canvases.map((canvas) => canvas.width));
+	const height = Math.max(...canvases.map((canvas) => canvas.height));
+	const mixed = canvases.some(
+		(canvas) => canvas.width !== width || canvas.height !== height,
+	);
+	const frames = canvases.map((canvas) =>
+		padFrame(flattenCanvas(canvas), canvas.width, canvas.height, width, height),
+	);
+	const count = frames.length;
+	let position = sequence.index;
+	let playing = remember<boolean>(host, "seqPlaying", true);
+	let fps = remember<number>(host, "seqFps", DEFAULT_SEQUENCE_FPS);
+	let onion = remember<boolean>(host, "seqOnion", false);
+
+	const zoom = host.zoomFor(width, height);
+	const element = pixelCanvas(
+		width,
+		height,
+		frames[position] ?? new Uint8Array(),
+		zoom,
+	);
+	host.stage.replaceChildren(
+		host.surface(element, { width, height, zoom }).element,
+	);
+	const ctx = element.getContext("2d");
+	const label = h("span", { className: "badge" });
+	const frameList = h("ol", { className: "frames" });
+	const draw = (): void => {
+		const current = frames[position] ?? new Uint8Array(width * height * 4);
+		const shown =
+			onion && count > 1
+				? onionComposite(
+						current,
+						frames[stepFrame(position, -1, count)] ?? new Uint8Array(),
+					)
+				: current;
+		if (width > 0 && height > 0) {
+			const clamped = new Uint8ClampedArray(width * height * 4);
+			clamped.set(shown.subarray(0, width * height * 4));
+			ctx?.putImageData(new ImageData(clamped, width, height), 0, 0);
+		}
+		label.textContent = `frame ${position + 1}/${count} · ${baseName(sequence.frames[position] ?? "")}`;
+		for (const [index, item] of Array.from(frameList.children).entries()) {
+			const button = item.firstElementChild;
+			if (index === position) button?.setAttribute("aria-current", "step");
+			else button?.removeAttribute("aria-current");
+		}
+	};
+	const schedule = (): void => {
+		stop();
+		if (!playing || disposed) return;
+		timer = setTimeout(() => {
+			position = stepFrame(position, 1, count);
+			draw();
+			schedule();
+		}, frameIntervalMs(fps));
+	};
+	const playFace = (): (Node | string)[] =>
+		playing ? [icon("pause"), "Pause"] : [icon("play"), "Play"];
+	const playButton = h(
+		"button",
+		{
+			type: "button",
+			className: "tool labelled",
+			title: "Play or pause the sequence",
+			"aria-pressed": String(playing),
+			onclick: () => {
+				playing = !playing;
+				store(host, "seqPlaying", playing);
+				playButton.setAttribute("aria-pressed", String(playing));
+				playButton.replaceChildren(...playFace());
+				schedule();
+			},
+		},
+		playFace(),
+	);
+	const goTo = (next: number): void => {
+		position = next;
+		draw();
+		schedule();
+	};
+	const step = (delta: number) => () => goTo(stepFrame(position, delta, count));
+	const speed = h(
+		"select",
+		{
+			"aria-label": "Playback speed",
+			onchange: (event: Event) => {
+				fps = Number((event.target as HTMLSelectElement).value);
+				store(host, "seqFps", fps);
+				schedule();
+			},
+		},
+		SEQUENCE_SPEEDS.map((value) =>
+			h("option", { value: String(value), selected: value === fps }, [
+				`${value} fps`,
+			]),
+		),
+	);
+	const onionBox = h("input", {
+		type: "checkbox",
+		checked: onion,
+		onchange: (event: Event) => {
+			onion = (event.target as HTMLInputElement).checked;
+			store(host, "seqOnion", onion);
+			draw();
+		},
+	});
+	host.toolbar.append(
+		h("div", { className: "group", role: "group", "aria-label": "Sequence" }, [
+			playButton,
+			h(
+				"button",
+				{
+					type: "button",
+					className: "tool",
+					title: "Previous frame",
+					"aria-label": "Previous frame",
+					onclick: step(-1),
+				},
+				[icon("prev")],
+			),
+			h(
+				"button",
+				{
+					type: "button",
+					className: "tool",
+					title: "Next frame",
+					"aria-label": "Next frame",
+					onclick: step(1),
+				},
+				[icon("next")],
+			),
+			label,
+		]),
+		h("div", { className: "group" }, [
+			h("label", {}, ["Speed", speed]),
+			h("label", { title: "Show the previous frame as a faint ghost" }, [
+				onionBox,
+				"Onion skin",
+			]),
+		]),
+	);
+	frameList.replaceChildren(
+		...sequence.frames.map((path, index) =>
+			h("li", {}, [
+				h(
+					"button",
+					{
+						type: "button",
+						title: path,
+						onclick: () => goTo(index),
+					},
+					[`${index + 1}. ${baseName(path)}`],
+				),
+			]),
+		),
+	);
+	host.inspect.append(
+		section("Sequence", [
+			kv([
+				["frames", String(count)],
+				["frame", `${width}×${height}`],
+				["speed", `${fps} fps (${frameIntervalMs(fps)} ms)`],
+			]),
+			frameList,
+			mixed
+				? h("p", { className: "note" }, [
+						"Frames differ in size; smaller frames are drawn at the top-left.",
+					])
+				: "",
+			h("p", { className: "note" }, [
+				"Preview only. Use the animate command to build a sprite sheet or APNG.",
+			]),
+		]),
+	);
+	draw();
+	schedule();
+}
+
+/**
+ * Compare the open asset with a second one: side by side, or the second
+ * asset dimmed with the engine's diff colours on top. The numbers are the
+ * `compare` report for the two files on disk.
+ */
+async function viewCompare(
+	host: ViewerHost,
+	before: PixelCanvas,
+): Promise<void> {
+	const candidates = compareCandidates(host.path, host.files);
+	const stored = remember<string | null>(host, "comparePartner", null);
+	const partner =
+		stored !== null && host.files.has(stored)
+			? stored
+			: comparePartner(host.path, host.files);
+	const layout = remember<"side" | "overlay">(host, "compareLayout", "side");
+	const picker = h(
+		"select",
+		{
+			"aria-label": "Asset to compare with",
+			onchange: (event: Event) => {
+				const value = (event.target as HTMLSelectElement).value;
+				store(host, "comparePartner", value === "" ? null : value);
+				host.rerender();
+			},
+		},
+		[
+			h("option", { value: "", selected: partner === undefined }, [
+				"Choose an asset…",
+			]),
+			...candidates.map((path) =>
+				h("option", { value: path, selected: path === partner }, [path]),
+			),
+		],
+	);
+	host.toolbar.append(
+		h("div", { className: "group" }, [h("label", {}, ["With", picker])]),
+		segmented(
+			"Compare layout",
+			[
+				{
+					value: "side",
+					label: "Side by side",
+					hint: "Both assets next to each other",
+				},
+				{
+					value: "overlay",
+					label: "Diff overlay",
+					hint: "Changed pixels over the second asset",
+				},
+			],
+			layout,
+			(value) => {
+				store(host, "compareLayout", value);
+				host.rerender();
+			},
+		),
+	);
+	if (partner === undefined) {
+		host.stage.replaceChildren(
+			h("p", { className: "empty" }, [
+				"Pick a second PNG, .grid, or .mcpx file to compare with.",
+			]),
+		);
+		return;
+	}
+	host.watch((path) => path === partner);
+	const after = await loadCanvas(partner);
+	let comparison: ReturnType<typeof compareAssets> | undefined;
+	let failure: string | undefined;
+	try {
+		comparison = compareAssets(before, after);
+	} catch (error) {
+		failure = errorMessage(error);
+	}
+	const figure = (
+		path: string,
+		width: number,
+		height: number,
+		rgba: Uint8Array,
+		zoom: number,
+	): HTMLElement =>
+		h("figure", { className: "compare-figure" }, [
+			host.surface(pixelCanvas(width, height, rgba, zoom), {
+				width,
+				height,
+				zoom,
+			}).element,
+			h("figcaption", { title: path }, [baseName(path)]),
+		]);
+	if (layout === "overlay" && comparison?.overlay !== undefined) {
+		const zoom = host.zoomFor(after.width, after.height);
+		host.stage.replaceChildren(
+			figure(
+				`${host.path} → ${partner}`,
+				after.width,
+				after.height,
+				comparison.overlay,
+				zoom,
+			),
+		);
+	} else {
+		const zoom = host.zoomFor(
+			before.width + after.width + 2,
+			Math.max(before.height, after.height),
+			COMPARE_CAPTION_PX,
+		);
+		host.stage.replaceChildren(
+			h("div", { className: "compare-pair" }, [
+				figure(
+					host.path,
+					before.width,
+					before.height,
+					flattenCanvas(before),
+					zoom,
+				),
+				figure(partner, after.width, after.height, flattenCanvas(after), zoom),
+			]),
+		);
+	}
+	const legend = (color: string, text: string): HTMLElement => {
+		const chip = h("i");
+		chip.style.background = color;
+		return h("li", {}, [h("span", { className: "swatch" }, [chip]), text]);
+	};
+	host.inspect.append(
+		section("Compare", [
+			kv([
+				["before", host.path],
+				["after", partner],
+			]),
+			failure === undefined
+				? kv(comparison === undefined ? [] : compareRows(comparison.report))
+				: h("p", { className: "note error-text" }, [failure]),
+			comparison !== undefined && comparison.diff === undefined
+				? h("p", { className: "note" }, [
+						"The diff overlay is limited to pictures up to 1024 pixels on the longest edge.",
+					])
+				: "",
+			h("ul", { className: "legend" }, [
+				legend("#ff00ff", "visible change"),
+				legend("#00ffff", "raw-only change (hidden by alpha)"),
+			]),
+			h("p", { className: "note" }, [
+				"Same report as mc-asset compare on the two files.",
+			]),
+		]),
+	);
+}
+
+/** Room kept under compared pictures for their captions (CSS px). */
+const COMPARE_CAPTION_PX = 28;
 
 /** Ticks are 1/20 s, as in the game. */
 const TICK_MS = 50;
@@ -1065,6 +1520,8 @@ function modelViewOptions(): { value: ModelViewKey; label: string }[] {
  * parents and textures through the realpath-checked pack context.
  */
 export async function viewModel(host: ViewerHost): Promise<void> {
+	// Parents and textures may live anywhere under the root.
+	host.watch((path) => /\.(json|png)$/i.test(path));
 	const viewKey = remember<ModelViewKey>(host, "view", "three-view");
 	const size = remember<64 | 128 | 256>(host, "size", 128);
 	const lighting = remember<boolean>(host, "lighting", false);
@@ -1162,22 +1619,96 @@ export async function viewModel(host: ViewerHost): Promise<void> {
 
 const TEXT_PREVIEW_LIMIT = 256 * 1024;
 
-/** Anything else that is small text (blockstates, pack.mcmeta, lang). */
+function tooLarge(host: ViewerHost): void {
+	host.stage.replaceChildren(
+		h("p", { className: "empty" }, ["File is too large to preview."]),
+	);
+}
+
+/**
+ * Anything else that is small text (blockstates, pack.mcmeta, lang). A
+ * `.json` file outside `models/` whose content has `elements` or `parent`
+ * can switch to the model preview, rendered by the same route and engine.
+ */
 export async function viewText(host: ViewerHost, size: number): Promise<void> {
 	if (size > TEXT_PREVIEW_LIMIT) {
-		host.stage.replaceChildren(
-			h("p", { className: "empty" }, ["File is too large to preview."]),
-		);
+		tooLarge(host);
 		return;
 	}
 	const text = await getText(host.path);
+	if (host.path.toLowerCase().endsWith(".json") && isModelDocument(text)) {
+		const mode = remember<"text" | "model">(host, "jsonView", "text");
+		host.toolbar.append(
+			segmented(
+				"View",
+				[
+					{ value: "text", label: "Text", icon: "text", hint: "Show the JSON" },
+					{
+						value: "model",
+						label: "Preview as model",
+						icon: "model",
+						hint: "Render it like a model under models/",
+					},
+				],
+				mode,
+				(value) => {
+					store(host, "jsonView", value);
+					host.rerender();
+				},
+			),
+		);
+		if (mode === "model") {
+			await viewModel(host);
+			return;
+		}
+	}
 	host.stage.replaceChildren(h("pre", {}, [text]));
+}
+
+/** The browser document seen through the renderer's narrow interface. */
+const BROWSER_MARKDOWN: MarkdownDocument<HTMLElement, Text> = {
+	createElement: (tag) => document.createElement(tag),
+	createTextNode: (text) => document.createTextNode(text),
+	append: (parent, children) => parent.append(...children),
+	setAttribute: (element, name, value) => element.setAttribute(name, value),
+};
+
+/** `.md` files: headings, paragraphs, lists, and code, all as text nodes. */
+export async function viewMarkdown(
+	host: ViewerHost,
+	size: number,
+): Promise<void> {
+	if (size > TEXT_PREVIEW_LIMIT) {
+		tooLarge(host);
+		return;
+	}
+	const text = await getText(host.path);
+	const mode = remember<"formatted" | "source">(host, "mdView", "formatted");
+	host.toolbar.append(
+		segmented(
+			"View",
+			[
+				{ value: "formatted", label: "Formatted", icon: "text" },
+				{ value: "source", label: "Source", icon: "other" },
+			],
+			mode,
+			(value) => {
+				store(host, "mdView", value);
+				host.rerender();
+			},
+		),
+	);
+	host.stage.replaceChildren(
+		mode === "source"
+			? h("pre", {}, [text])
+			: renderMarkdown(parseMarkdown(text), BROWSER_MARKDOWN),
+	);
 }
 
 export function viewUnsupported(host: ViewerHost): void {
 	host.stage.replaceChildren(
 		h("p", { className: "empty" }, [
-			"No preview for this file type. Studio previews .mcpx, .grid, .png (with .mcmeta), and model .json files.",
+			"No preview for this file type. Studio previews .mcpx, .grid, .png (with .mcmeta), model .json, Markdown, and text files.",
 		]),
 	);
 }
@@ -1185,12 +1716,13 @@ export function viewUnsupported(host: ViewerHost): void {
 /** Pick the viewer for a path. */
 export function viewerKind(
 	path: string,
-): "raster" | "png" | "model" | "mcmeta" | "text" | "other" {
+): "raster" | "png" | "model" | "mcmeta" | "markdown" | "text" | "other" {
 	const lower = path.toLowerCase();
 	if (lower.endsWith(".mcpx") || lower.endsWith(".grid")) return "raster";
 	if (lower.endsWith(".png")) return "png";
 	if (lower.endsWith(".png.mcmeta")) return "mcmeta";
 	if (lower.endsWith(".json") && /(^|\/)models\//.test(lower)) return "model";
+	if (lower.endsWith(".md")) return "markdown";
 	if (/\.(json|mcmeta|txt|md|lang|properties)$/.test(lower)) return "text";
 	return "other";
 }

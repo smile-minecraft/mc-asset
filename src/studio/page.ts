@@ -228,6 +228,31 @@ pre.summary { font: 11px var(--mono); background: var(--panel); padding: 8px; bo
 #stage:has(.nine-wrap) > * { margin: 0; flex: none; }
 #stage:has(.nine-wrap) > .nine-wrap { margin: auto 0 20px; }
 #stage:has(.nine-wrap) > :last-child { margin-bottom: auto; }
+.compare-pair { display: flex; flex-wrap: wrap; gap: 2px 24px; align-items: flex-start; justify-content: center; }
+.compare-figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.compare-figure figcaption { font: 11px var(--mono); color: var(--muted); background: var(--panel); padding: 1px 6px; border-radius: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend li { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 12px; }
+ol.frames { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+ol.frames button { width: 100%; text-align: left; font: 11px var(--mono); padding: 3px 6px; background: none; border-color: transparent; overflow-wrap: anywhere; }
+ol.frames button:hover { background: var(--raised); }
+ol.frames button[aria-current=step] { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+#stage:has(.markdown) { background: var(--bg); display: block; }
+.markdown { max-width: 760px; margin: 0 auto; padding: 4px 8px 32px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { line-height: 1.25; margin: 1.4em 0 .5em; font-weight: 650; }
+.markdown h1 { font-size: 24px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.markdown h2 { font-size: 19px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.markdown h3 { font-size: 16px; }
+.markdown h4, .markdown h5, .markdown h6 { font-size: 14px; }
+.markdown > :first-child { margin-top: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown blockquote { margin: 0 0 .9em; }
+.markdown ul { list-style: disc; padding-left: 1.4em; }
+.markdown ol { list-style: decimal; padding-left: 1.6em; }
+.markdown blockquote { border-left: 3px solid var(--line-strong); padding: 2px 12px; color: var(--muted); }
+.markdown code { font: 12px var(--mono); background: var(--panel-2); padding: 1px 4px; border-radius: 4px; }
+#stage .markdown pre { margin: 0 0 1em; padding: 10px 12px; overflow: auto; white-space: pre; background: var(--panel); border: 1px solid var(--line); }
+.markdown pre code { background: none; padding: 0; }
+.markdown hr { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
+.markdown a { color: var(--accent); }
 .home { max-width: 980px; margin: 0 auto; padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 22px; }
 .home-title { font-size: 22px; line-height: 1.2; font-weight: 650; margin: 0 0 6px; font-family: var(--mono); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .home-meta { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; color: var(--muted); }
