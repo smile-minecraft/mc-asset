@@ -1,16 +1,21 @@
 import { Buffer } from "node:buffer";
 import { type EntityLayoutRef, runEntityRequest } from "../cli/cmd-entity.ts";
 import { McAssetError } from "../core/errors.ts";
+import { errorHint } from "./error-hints.ts";
 import type { McpTextResult } from "./handlers.ts";
 import type { EntityAssetInput } from "./schema.ts";
 
-/** MCP has no --force or --mkdir, so the CLI hint sentences are dropped. */
+/**
+ * MCP has no --force or --mkdir, so the CLI hint sentences are dropped. The
+ * optional hint uses the same shared table and conditions as every surface.
+ */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {
 		const message = error.message
 			.replace(/^\[[A-Z0-9_]+\] /, "")
 			.replace(" Pass --force to overwrite.", "")
 			.replace(" Pass --mkdir to create it.", "");
+		const hint = errorHint(error.code, message);
 		return {
 			content: [
 				{
@@ -19,6 +24,7 @@ function errorResult(error: unknown): McpTextResult {
 						code: error.code,
 						message,
 						...(error.details === undefined ? {} : { details: error.details }),
+						...(hint === undefined ? {} : { hint }),
 					}),
 				},
 			],

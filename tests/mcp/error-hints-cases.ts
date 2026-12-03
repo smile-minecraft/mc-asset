@@ -1,12 +1,30 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { McAssetError } from "../../src/core/errors.ts";
+import { ERROR_HINTS, errorHint } from "../../src/mcp/error-hints.ts";
 import { errorResult } from "../../src/mcp/handlers.ts";
+import { handleEntityAsset } from "../../src/mcp/handlers-entity.ts";
+import {
+	handleModelAsset,
+	handleOptimizeAsset,
+} from "../../src/mcp/handlers-model-optimize.ts";
+import { PNG_VECTORS } from "../io/png-cases.ts";
 
 type ErrorJson = Record<string, unknown>;
 
 function errorJson(error: unknown): ErrorJson {
 	const result = errorResult(error);
 	assert.equal(result.isError, true);
+	const block = result.content[0];
+	assert.equal(block?.type, "text");
+	return JSON.parse(block?.text ?? "{}") as ErrorJson;
+}
+
+function resultJson(result: {
+	content: Array<{ type: string; text?: string }>;
+}): ErrorJson {
 	const block = result.content[0];
 	assert.equal(block?.type, "text");
 	return JSON.parse(block?.text ?? "{}") as ErrorJson;
@@ -216,6 +234,181 @@ export const errorHintCases = [
 			assert.deepEqual(Object.keys(internal), ["code", "message"]);
 			assert.equal(internal.code, "INTERNAL_ERROR");
 			assert.equal(internal.message, "unexpected failure");
+		},
+	},
+	{
+		name: "the shared hint table and conditional rules are canonical",
+		async run() {
+			assert.deepEqual(ERROR_HINTS, {
+				OUTPUT_EXISTS:
+					"Use a different outputPath or remove the existing file.",
+				EMPTY_SELECTION: "Widen the selection expression or omit it.",
+				PACK_BUILD_CONFLICT:
+					"Run pack check and resolve the conflicting paths.",
+			});
+			for (const [code, hint] of Object.entries(ERROR_HINTS)) {
+				assert.equal(errorHint(code, "any message"), hint);
+			}
+			const missingDir = "Create the parent directory first.";
+			assert.equal(
+				errorHint("FILESYSTEM_ERROR", "Parent directory is missing: /secret."),
+				missingDir,
+			);
+			assert.equal(
+				errorHint("FILESYSTEM_ERROR", "Output directory is missing: /secret."),
+				missingDir,
+			);
+			assert.equal(
+				errorHint("FILESYSTEM_ERROR", "Cannot read input: /secret."),
+				undefined,
+			);
+			assert.equal(
+				errorHint(
+					"FILESYSTEM_ERROR",
+					"Output directory is not a directory: /secret/file.",
+				),
+				undefined,
+			);
+			const edge = "Use crop/scale, or a smaller preview size.";
+			assert.equal(
+				errorHint("RESOURCE_LIMIT_EXCEEDED", "View edge limit 2048 exceeded."),
+				edge,
+			);
+			assert.equal(
+				errorHint(
+					"RESOURCE_LIMIT_EXCEEDED",
+					"Diff image longest edge must not exceed 1024 pixels.",
+				),
+				edge,
+			);
+			assert.equal(
+				errorHint(
+					"RESOURCE_LIMIT_EXCEEDED",
+					"Polygon needs at most 4096 points; split the shape instead.",
+				),
+				undefined,
+			);
+			assert.equal(errorHint("INVALID_ARGUMENT", "bad input"), undefined);
+		},
+	},
+	{
+		name: "optimize_asset OUTPUT_EXISTS carries the shared hint with unchanged shape",
+		async run() {
+			const root = await mkdtemp(join(tmpdir(), "mcp-hint-opt-"));
+			try {
+				const input = join(root, "a.png");
+				await writeFile(
+					input,
+					Buffer.from(PNG_VECTORS.V_PATTERN_2X2, "base64"),
+				);
+				const existing = join(root, "taken.png");
+				await writeFile(existing, "taken", "utf8");
+				const result = await handleOptimizeAsset({
+					inputPaths: [input],
+					outputPath: existing,
+				});
+				assert.equal(result.isError, true);
+				const json = resultJson(result);
+				assert.deepEqual(Object.keys(json), [
+					"code",
+					"message",
+					"details",
+					"hint",
+				]);
+				assert.equal(json.code, "OUTPUT_EXISTS");
+				assert.equal(json.message, `Output exists: ${existing}.`);
+				assert.deepEqual(json.details, { path: existing });
+				assert.equal(json.hint, ERROR_HINTS.OUTPUT_EXISTS);
+				assert.equal(String(json.hint).includes(existing), false);
+				assert.equal(String(json.hint).includes("--force"), false);
+			} finally {
+				await rm(root, { recursive: true, force: true });
+			}
+		},
+	},
+	{
+		name: "model_asset OUTPUT_EXISTS carries the shared hint with unchanged shape",
+		async run() {
+			const root = await mkdtemp(join(tmpdir(), "mcp-hint-model-"));
+			try {
+				const existing = join(root, "taken.json");
+				await writeFile(existing, "taken", "utf8");
+				const result = await handleModelAsset({
+					mode: "create",
+					spec: { textures: { all: "test:block/a" } },
+					outputPath: existing,
+				});
+				assert.equal(result.isError, true);
+				const json = resultJson(result);
+				assert.deepEqual(Object.keys(json), [
+					"code",
+					"message",
+					"details",
+					"hint",
+				]);
+				assert.equal(json.code, "OUTPUT_EXISTS");
+				assert.equal(json.message, `Output exists: ${existing}.`);
+				assert.deepEqual(json.details, { path: existing });
+				assert.equal(json.hint, ERROR_HINTS.OUTPUT_EXISTS);
+				assert.equal(String(json.hint).includes(existing), false);
+			} finally {
+				await rm(root, { recursive: true, force: true });
+			}
+		},
+	},
+	{
+		name: "entity_asset OUTPUT_EXISTS carries the shared hint with unchanged shape",
+		async run() {
+			const root = await mkdtemp(join(tmpdir(), "mcp-hint-entity-"));
+			try {
+				const existing = join(root, "taken.png");
+				await writeFile(existing, "taken", "utf8");
+				const result = await handleEntityAsset({
+					mode: "template",
+					outputPngPath: existing,
+				});
+				assert.equal(result.isError, true);
+				const json = resultJson(result);
+				assert.deepEqual(Object.keys(json), [
+					"code",
+					"message",
+					"details",
+					"hint",
+				]);
+				assert.equal(json.code, "OUTPUT_EXISTS");
+				assert.equal(json.message, `Output exists: ${existing}.`);
+				assert.deepEqual(json.details, { path: existing });
+				assert.equal(json.hint, ERROR_HINTS.OUTPUT_EXISTS);
+				assert.equal(String(json.hint).includes(existing), false);
+			} finally {
+				await rm(root, { recursive: true, force: true });
+			}
+		},
+	},
+	{
+		name: "no-hint failures on the new surfaces keep their exact shapes",
+		async run() {
+			const expected = [
+				{
+					result: await handleModelAsset({ mode: "inspect" }),
+					keys: ["code", "message", "details"],
+				},
+				{
+					result: await handleOptimizeAsset({ inputPaths: [] }),
+					keys: ["code", "message"],
+				},
+				{
+					result: await handleEntityAsset({ mode: "validate" }),
+					keys: ["code", "message", "details"],
+				},
+			];
+			for (const entry of expected) {
+				assert.equal(entry.result.isError, true);
+				const json = resultJson(entry.result);
+				assert.deepEqual(Object.keys(json), entry.keys);
+				assert.equal(json.code, "INVALID_ARGUMENT");
+				assert.equal("hint" in json, false);
+			}
 		},
 	},
 ];

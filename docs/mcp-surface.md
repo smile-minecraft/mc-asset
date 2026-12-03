@@ -298,8 +298,11 @@ because MCP has no such flags. `details` appears only when the underlying
 failure carries it. Clients should branch on `code`, not on message text.
 
 Some errors can add an optional, path-free `hint` after those fields: a
-short next step for a failure whose remedy is unambiguous. It is advisory —
-absence is normal and must never be treated as a contract violation.
+short next step for a failure whose remedy is unambiguous. Every tool
+surface (image, model, and entity) uses the same optional hint field and the
+same conditions below, so the field has one meaning across the whole MCP
+surface. It is advisory — absence is normal and must never be treated as a
+contract violation.
 
 | Code | Condition | `hint` |
 |---|---|---|
