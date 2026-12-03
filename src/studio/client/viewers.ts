@@ -26,6 +26,7 @@ import {
 	pixelCanvas,
 	postJson,
 } from "./dom.ts";
+import { type IconName, icon } from "./icons.ts";
 
 /** Everything a viewer may touch; owned by the app shell. */
 export interface ViewerHost {
@@ -35,8 +36,19 @@ export interface ViewerHost {
 	readonly toolbar: HTMLElement;
 	readonly stage: HTMLElement;
 	readonly inspect: HTMLElement;
-	/** Integer zoom for a picture of the given size (honours fit/explicit zoom). */
-	zoomFor(width: number, height: number): number;
+	/**
+	 * Zoom for a picture of the given size (honours fit/explicit zoom). In fit
+	 * mode `reserveHeight` CSS pixels of the stage stay free for other content.
+	 */
+	zoomFor(width: number, height: number, reserveHeight?: number): number;
+	/**
+	 * Register the main picture of the view: adds the pixel grid overlay,
+	 * the pointer read-out (pixel and RGBA), and the toolbar zoom label.
+	 */
+	surface(
+		target: HTMLCanvasElement | HTMLImageElement,
+		picture: SurfacePicture,
+	): Surface;
 	status(message: string, isError?: boolean): void;
 	/** Per-file view options that survive live reloads. */
 	memory: Map<string, unknown>;
@@ -48,6 +60,50 @@ export interface ViewerHost {
 	readonly writable: boolean;
 	/** Extension hook: editors may add tools to raster sources. */
 	readonly rasterExtras?: RasterExtras | undefined;
+}
+
+export type Rgba = readonly [number, number, number, number];
+
+export interface SurfacePicture {
+	readonly width: number;
+	readonly height: number;
+	readonly zoom: number;
+	/** Pixel colour at (x, y); a canvas target reads its own pixels by default. */
+	readonly sample?: ((x: number, y: number) => Rgba | undefined) | undefined;
+}
+
+export interface Surface {
+	/** The wrapper to place on the stage (holds the target and the grid). */
+	readonly element: HTMLElement;
+	/** The picture changed size or zoom without a re-render. */
+	update(picture: SurfacePicture): void;
+}
+
+/** Lazy RGBA sampler over PNG bytes the engine produced. */
+export function pngSampler(
+	png: Uint8Array,
+): (x: number, y: number) => Rgba | undefined {
+	let decoded: { width: number; height: number; rgba: Uint8Array } | undefined;
+	return (x, y) => {
+		if (decoded === undefined) {
+			const canvas = decodePng(png).canvas;
+			decoded = {
+				width: canvas.width,
+				height: canvas.height,
+				rgba: flattenCanvas(canvas),
+			};
+		}
+		if (x < 0 || y < 0 || x >= decoded.width || y >= decoded.height)
+			return undefined;
+		const offset = (y * decoded.width + x) * 4;
+		const rgba = decoded.rgba;
+		return [
+			rgba[offset] ?? 0,
+			rgba[offset + 1] ?? 0,
+			rgba[offset + 2] ?? 0,
+			rgba[offset + 3] ?? 0,
+		];
+	};
 }
 
 export interface RasterExtras {
@@ -82,26 +138,52 @@ function store(host: ViewerHost, key: string, value: unknown): void {
 	host.memory.set(`${host.path}::${key}`, value);
 }
 
+interface SegmentOption<T extends string> {
+	readonly value: T;
+	readonly label: string;
+	readonly icon?: IconName;
+	readonly hint?: string;
+}
+
 function segmented<T extends string>(
 	label: string,
-	options: readonly { value: T; label: string }[],
+	options: readonly SegmentOption<T>[],
 	current: T,
 	onPick: (value: T) => void,
 ): HTMLElement {
-	return h("div", { className: "group", role: "group", "aria-label": label }, [
-		...options.map((option) =>
-			h(
-				"button",
-				{
-					type: "button",
-					"aria-pressed": String(option.value === current),
-					onclick: () => onPick(option.value),
-				},
-				[option.label],
+	return h(
+		"div",
+		{ className: "group segmented", role: "group", "aria-label": label },
+		[
+			...options.map((option) =>
+				h(
+					"button",
+					{
+						type: "button",
+						className: "tool labelled",
+						title: option.hint ?? option.label,
+						"aria-pressed": String(option.value === current),
+						onclick: () => onPick(option.value),
+					},
+					[option.icon === undefined ? "" : icon(option.icon), option.label],
+				),
 			),
-		),
-	]);
+		],
+	);
 }
+
+const IMAGE_OPTION = {
+	value: "image",
+	label: "Image",
+	icon: "png",
+	hint: "Show the picture",
+} as const;
+const TILE_OPTION = {
+	value: "tile",
+	label: "Tile 4×4",
+	icon: "tile",
+	hint: "Repeat 4×4 with seam scores",
+} as const;
 
 function kv(rows: readonly [string, string][]): HTMLElement {
 	return h(
@@ -176,7 +258,13 @@ function showPng(
 	img.style.width = `${width * zoom}px`;
 	img.style.height = `${height * zoom}px`;
 	img.style.imageRendering = "pixelated";
-	host.stage.replaceChildren(img);
+	const surface = host.surface(img, {
+		width,
+		height,
+		zoom,
+		sample: pngSampler(png),
+	});
+	host.stage.replaceChildren(surface.element);
 	return img;
 }
 
@@ -222,18 +310,10 @@ export async function viewRasterSource(host: ViewerHost): Promise<void> {
 	const highlight = remember<string | null>(host, "highlight", null);
 	const mode = remember<"image" | "tile">(host, "mode", "image");
 	host.toolbar.append(
-		segmented(
-			"View",
-			[
-				{ value: "image", label: "Image" },
-				{ value: "tile", label: "Tile 4×4" },
-			],
-			mode,
-			(value) => {
-				store(host, "mode", value);
-				host.rerender();
-			},
-		),
+		segmented("View", [IMAGE_OPTION, TILE_OPTION], mode, (value) => {
+			store(host, "mode", value);
+			host.rerender();
+		}),
 	);
 	const entries = canvas.palette?.entries ?? [];
 	host.inspect.append(
@@ -338,7 +418,13 @@ export async function viewRasterSource(host: ViewerHost): Promise<void> {
 	}
 	const zoom = host.zoomFor(canvas.width, canvas.height);
 	const element = pixelCanvas(canvas.width, canvas.height, rgba, zoom);
-	host.stage.replaceChildren(element);
+	host.stage.replaceChildren(
+		host.surface(element, {
+			width: canvas.width,
+			height: canvas.height,
+			zoom,
+		}).element,
+	);
 	host.rasterExtras?.attach({ host, canvas, text, element, zoom });
 }
 
@@ -384,14 +470,21 @@ type PngMode = "image" | "tile" | "animation" | "nine-slice";
 export async function viewPng(host: ViewerHost): Promise<void> {
 	const canvas = await loadTexture(host.path);
 	const meta = await loadMcmeta(host);
-	const options: { value: PngMode; label: string }[] = [
-		{ value: "image", label: "Image" },
-		{ value: "tile", label: "Tile 4×4" },
-	];
+	const options: SegmentOption<PngMode>[] = [IMAGE_OPTION, TILE_OPTION];
 	if (meta?.animated === true)
-		options.push({ value: "animation", label: "Animation" });
+		options.push({
+			value: "animation",
+			label: "Animation",
+			icon: "play",
+			hint: "Play the .mcmeta animation",
+		});
 	if (meta?.guiScaling === true)
-		options.push({ value: "nine-slice", label: "GUI scaling" });
+		options.push({
+			value: "nine-slice",
+			label: "GUI scaling",
+			icon: "nine-slice",
+			hint: "Resize with the .mcmeta gui.scaling",
+		});
 	const preferred: PngMode =
 		meta?.animated === true
 			? "animation"
@@ -427,13 +520,13 @@ export async function viewPng(host: ViewerHost): Promise<void> {
 		return;
 	}
 	const rgba = flattenCanvas(canvas);
+	const zoom = host.zoomFor(canvas.width, canvas.height);
 	host.stage.replaceChildren(
-		pixelCanvas(
-			canvas.width,
-			canvas.height,
-			rgba,
-			host.zoomFor(canvas.width, canvas.height),
-		),
+		host.surface(pixelCanvas(canvas.width, canvas.height, rgba, zoom), {
+			width: canvas.width,
+			height: canvas.height,
+			zoom,
+		}).element,
 	);
 }
 
@@ -472,7 +565,10 @@ function playAnimation(
 	};
 	const zoom = host.zoomFor(frameWidth, frameHeight);
 	const element = pixelCanvas(frameWidth, frameHeight, frameRgba(0), zoom);
-	host.stage.replaceChildren(element);
+	host.stage.replaceChildren(
+		host.surface(element, { width: frameWidth, height: frameHeight, zoom })
+			.element,
+	);
 	const ctx = element.getContext("2d");
 	let position = 0;
 	let playing = remember<boolean>(host, "playing", true);
@@ -498,31 +594,55 @@ function playAnimation(
 			(frame.time ?? frametime) * TICK_MS,
 		);
 	};
+	const playFace = (): (Node | string)[] =>
+		playing ? [icon("pause"), "Pause"] : [icon("play"), "Play"];
 	const playButton = h(
 		"button",
 		{
 			type: "button",
+			className: "tool labelled",
+			title: "Play or pause the animation",
 			"aria-pressed": String(playing),
 			onclick: () => {
 				playing = !playing;
 				store(host, "playing", playing);
 				playButton.setAttribute("aria-pressed", String(playing));
-				playButton.textContent = playing ? "Pause" : "Play";
+				playButton.replaceChildren(...playFace());
 				if (timer !== undefined) clearTimeout(timer);
 				schedule();
 			},
 		},
-		[playing ? "Pause" : "Play"],
+		playFace(),
 	);
 	const step = (delta: number) => () => {
 		position = (position + delta + frames.length) % frames.length;
 		draw();
 	};
 	host.toolbar.append(
-		h("div", { className: "group" }, [
+		h("div", { className: "group", role: "group", "aria-label": "Animation" }, [
 			playButton,
-			h("button", { type: "button", onclick: step(-1) }, ["◀"]),
-			h("button", { type: "button", onclick: step(1) }, ["▶"]),
+			h(
+				"button",
+				{
+					type: "button",
+					className: "tool",
+					title: "Previous frame",
+					"aria-label": "Previous frame",
+					onclick: step(-1),
+				},
+				[icon("prev")],
+			),
+			h(
+				"button",
+				{
+					type: "button",
+					className: "tool",
+					title: "Next frame",
+					"aria-label": "Next frame",
+					onclick: step(1),
+				},
+				[icon("next")],
+			),
 			label,
 		]),
 	);
@@ -565,6 +685,14 @@ function nineSlice(
 	});
 	const previewImg = h("img", { alt: host.path });
 	previewImg.style.imageRendering = "pixelated";
+	let sample: ((x: number, y: number) => Rgba | undefined) | undefined;
+	const previewSurface = host.surface(previewImg, {
+		width: 1,
+		height: 1,
+		zoom: 1,
+		sample: (x, y) => sample?.(x, y),
+	});
+	let editorElement: HTMLElement | undefined;
 	const actionsWrap = h("div", { className: "nine-actions" });
 	const inspectDetails = h("div");
 	let resetGuides: (() => void) | undefined;
@@ -584,12 +712,22 @@ function nineSlice(
 		);
 		if (previewUrl !== undefined) URL.revokeObjectURL(previewUrl);
 		previewUrl = nextUrl;
-		const zoom = host.zoomFor(result.width, result.height);
+		// In fit mode the preview shares the stage with the border editor, so
+		// the editor's height (plus the gap below it) is kept free.
+		const reserve =
+			editorElement === undefined ? 0 : editorElement.offsetHeight + 28;
+		const zoom = host.zoomFor(result.width, result.height, reserve);
 		previewImg.src = nextUrl;
 		previewImg.width = result.width;
 		previewImg.height = result.height;
 		previewImg.style.width = `${result.width * zoom}px`;
 		previewImg.style.height = `${result.height * zoom}px`;
+		sample = pngSampler(result.png);
+		previewSurface.update({
+			width: result.width,
+			height: result.height,
+			zoom,
+		});
 
 		const scaling = result.scaling;
 		const rows: [string, string][] = [
@@ -673,9 +811,10 @@ function nineSlice(
 			},
 		);
 		resetGuides = editor.reset;
-		host.stage.replaceChildren(editor.element, previewImg);
+		editorElement = editor.element;
+		host.stage.replaceChildren(editor.element, previewSurface.element);
 	} else {
-		host.stage.replaceChildren(previewImg);
+		host.stage.replaceChildren(previewSurface.element);
 	}
 	updatePreview();
 
