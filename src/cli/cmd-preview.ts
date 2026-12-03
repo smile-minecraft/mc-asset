@@ -1,6 +1,16 @@
 import { basename } from "node:path";
 import { addLayer, createCanvas, replaceLayerPixels } from "../core/canvas.ts";
 import { buildContactSheet } from "../core/contact-sheet.ts";
+import {
+	buildComparisonPreview,
+	buildContextPreview,
+	CONTEXT_NEIGHBOR_SLOTS,
+	type ContextImage,
+	parseContextBackfill,
+	parseContextMode,
+	parseContextSeed,
+	parseViewScale,
+} from "../core/context-preview.ts";
 import { McAssetError } from "../core/errors.ts";
 import {
 	deriveNineSliceRegions,
@@ -11,7 +21,7 @@ import {
 	parseMcmetaText,
 } from "../core/mcmeta.ts";
 import { resize } from "../core/transform.ts";
-import type { RGBA } from "../core/types.ts";
+import type { PixelCanvas, RGBA } from "../core/types.ts";
 import { validateDimension } from "../core/validate.ts";
 import { encodePng, flattenCanvas } from "../io/png.ts";
 import { colorKeyOf } from "../mcpx/index.ts";
@@ -44,6 +54,12 @@ export interface PreviewOptions {
 	scale?: string | undefined;
 	nineSlice?: boolean | undefined;
 	contactSheet?: boolean | undefined;
+	context?: string | undefined;
+	neighbors?: readonly string[] | undefined;
+	contextBackfill?: string | undefined;
+	seed?: string | undefined;
+	compareWith?: string | undefined;
+	viewScale?: string | undefined;
 	inputs?: readonly string[] | undefined;
 	columns?: string | undefined;
 	background?: string | undefined;
@@ -57,6 +73,10 @@ export interface PreviewOptions {
 	profile?: string | undefined;
 }
 
+/** One list for both the missing-mode and the too-many-modes error. */
+const PREVIEW_MODES =
+	"--ascii, --palette-map, --scale N, --nine-slice, --contact-sheet, --context, or --compare-with";
+
 /** Report modes take no file flags; the scale mode owns the PNG channel. */
 function rejectReportFileFlags(options: PreviewOptions): void {
 	if (
@@ -69,6 +89,20 @@ function rejectReportFileFlags(options: PreviewOptions): void {
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
 			"preview reports take no file flags; --scale writes the PNG.",
+		);
+	}
+}
+
+/** Context-only flags have no meaning in comparison mode; refuse rather than ignore. */
+function rejectCompareContextFlags(options: PreviewOptions): void {
+	if (
+		(options.neighbors !== undefined && options.neighbors.length > 0) ||
+		(options.contextBackfill !== undefined && options.contextBackfill !== "") ||
+		(options.seed !== undefined && options.seed !== "")
+	) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			"--neighbor, --context-backfill, and --seed apply only to --context, not --compare-with.",
 		);
 	}
 }
@@ -115,12 +149,22 @@ export async function runPreview(
 	const scaled = options.scale !== undefined;
 	const nineSlice = options.nineSlice === true;
 	const contactSheet = options.contactSheet === true;
+	const context =
+		options.context !== undefined && options.context !== ""
+			? options.context
+			: undefined;
+	const compareWith =
+		options.compareWith !== undefined && options.compareWith !== ""
+			? options.compareWith
+			: undefined;
 	const modeCount =
 		(ascii ? 1 : 0) +
 		(paletteMap ? 1 : 0) +
 		(scaled ? 1 : 0) +
 		(nineSlice ? 1 : 0) +
-		(contactSheet ? 1 : 0);
+		(contactSheet ? 1 : 0) +
+		(context !== undefined ? 1 : 0) +
+		(compareWith !== undefined ? 1 : 0);
 	if (modeCount === 0) {
 		const route = routeStreams({ json: globalJson, stdoutArtifact: false });
 		return emitCommandFailure(
@@ -129,7 +173,7 @@ export async function runPreview(
 			globalJson,
 			new McAssetError(
 				"INVALID_ARGUMENT",
-				"preview needs exactly one of --ascii, --palette-map, --scale N, --nine-slice, or --contact-sheet.",
+				`preview needs exactly one of ${PREVIEW_MODES}.`,
 			),
 		);
 	}
@@ -141,7 +185,7 @@ export async function runPreview(
 			globalJson,
 			new McAssetError(
 				"ARGUMENT_CONFLICT",
-				"preview takes exactly one of --ascii, --palette-map, --scale N, --nine-slice, or --contact-sheet.",
+				`preview takes exactly one of ${PREVIEW_MODES}.`,
 			),
 		);
 	}
@@ -159,6 +203,18 @@ export async function runPreview(
 	}
 	if (contactSheet) {
 		return runPreviewContactSheet(input, options, globalJson, streams);
+	}
+	if (context !== undefined) {
+		return runPreviewContext(context, input, options, globalJson, streams);
+	}
+	if (compareWith !== undefined) {
+		try {
+			rejectCompareContextFlags(options);
+		} catch (error) {
+			const route = routeStreams({ json: globalJson, stdoutArtifact: false });
+			return emitCommandFailure(streams, route, globalJson, error);
+		}
+		return runPreviewCompare(compareWith, input, options, globalJson, streams);
 	}
 	return runPreviewScale(input, options, globalJson, streams);
 }
@@ -633,6 +689,248 @@ async function runPreviewContactSheet(
 			for (const file of writtenFiles) {
 				emitLog(`output=${file}`, streams, route);
 			}
+		}
+		return 0;
+	} catch (error) {
+		return emitCommandFailure(streams, route, globalJson, error);
+	}
+}
+
+function imageFromCanvas(canvas: PixelCanvas): ContextImage {
+	return {
+		pixels: flattenCanvas(canvas),
+		width: canvas.width,
+		height: canvas.height,
+	};
+}
+
+function canvasFromImage(image: ContextImage): PixelCanvas {
+	const canvas = createCanvas(image.width, image.height);
+	const layer = addLayer(canvas, { id: "base" });
+	replaceLayerPixels(canvas, layer.id, image.pixels);
+	return canvas;
+}
+
+function previewArtifactTargets(options: PreviewOptions) {
+	return resolveArtifactTargets({
+		command: "import",
+		output: options.output,
+		stdout: options.stdout,
+		source: undefined,
+		force: options.force,
+		inPlace: undefined,
+		inputPath: undefined,
+	});
+}
+
+function emitPreviewWarnings(
+	warnings: readonly WarningNote[],
+	streams: OutputStreams,
+	route: ReturnType<typeof routeStreams>,
+): void {
+	for (const warning of warnings) {
+		emitLog(`warning [${warning.code}] ${warning.message}`, streams, route);
+	}
+}
+
+/**
+ * Context modes add read-only previews only: the input is never modified,
+ * and the PNG goes through the same output guard as --scale. Neighbor
+ * images are supplied explicitly and fill the ring in row-major order.
+ */
+async function runPreviewContext(
+	rawMode: string,
+	input: string | undefined,
+	options: PreviewOptions,
+	globalJson: boolean,
+	streams: OutputStreams,
+): Promise<number> {
+	const route = routeStreams({
+		json: globalJson,
+		stdoutArtifact: options.stdout === true,
+	});
+	try {
+		const profile = parseProfile(options.profile);
+		const mode = parseContextMode(rawMode);
+		const backfill = parseContextBackfill(options.contextBackfill);
+		const seed = parseContextSeed(options.seed);
+		const scale = parseViewScale(options.viewScale);
+		const neighborPaths = options.neighbors ?? [];
+		if (neighborPaths.length > CONTEXT_NEIGHBOR_SLOTS.length) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				`--neighbor takes at most ${CONTEXT_NEIGHBOR_SLOTS.length} images.`,
+				{ count: neighborPaths.length },
+			);
+		}
+		if (mode === "inventory" && neighborPaths.length > 0) {
+			throw new McAssetError(
+				"ARGUMENT_CONFLICT",
+				"--neighbor applies only to --context block.",
+			);
+		}
+		const targets = previewArtifactTargets(options);
+		if (options.output !== undefined && options.output !== "") {
+			assertMinecraftOutputPath(profile, options.output);
+		}
+		const inputPath = resolveInputPath(input, options.input, "preview");
+		const loaded = await loadEditableCanvas(inputPath);
+		const warnings: WarningNote[] = loaded.warnings;
+		const neighbors: ContextImage[] = [];
+		for (const neighborPath of neighborPaths) {
+			const neighbor = await loadEditableCanvas(
+				resolveInputPath(neighborPath, undefined, "preview"),
+			);
+			neighbors.push(imageFromCanvas(neighbor.canvas));
+		}
+		const result = buildContextPreview({
+			mode,
+			target: imageFromCanvas(loaded.canvas),
+			neighbors,
+			backfill,
+			seed,
+			scale,
+		});
+		const pngBytes = encodePng(canvasFromImage(result.image));
+		await preflightArtifactTargets(targets, {
+			inputPath,
+			inPlace: undefined,
+			mkdir: options.mkdir,
+		});
+		if (targets.pngStdout) {
+			emitArtifact(pngBytes, streams, route);
+		}
+		await writeArtifactPayloads(
+			targets.pngFiles.length > 0
+				? [{ targets: targets.pngFiles, data: pngBytes }]
+				: [],
+			options.mkdir,
+		);
+		const report = result.report;
+		const previewResult: Record<string, unknown> = {
+			command: "preview",
+			mode: `context-${report.mode}`,
+			profile,
+			width: report.width,
+			height: report.height,
+			context: {
+				backfill: report.backfill,
+				seed: report.seed,
+				scale: report.scale,
+				targetSize: report.targetSize,
+				neighborSlots: report.neighborSlots,
+				...(report.slotOuter !== null
+					? {
+							slotOuter: report.slotOuter,
+							slotInner: report.slotInner,
+						}
+					: {}),
+			},
+			...(targets.pngFiles[0] !== undefined
+				? { output: targets.pngFiles[0].path }
+				: {}),
+			...(targets.pngStdout ? { stdout: true as const } : {}),
+		};
+		if (globalJson) {
+			emitEnvelope(successEnvelope(previewResult), streams, route);
+		} else {
+			const parts = [
+				`ok preview profile=${profile} mode=context-${report.mode} size=${report.width}x${report.height} scale=${report.scale} backfill=${report.backfill}`,
+			];
+			if (typeof previewResult.output === "string") {
+				parts.push(`output=${previewResult.output}`);
+			}
+			if (targets.pngStdout) {
+				parts.push("stdout=true");
+			}
+			emitLog(parts.join(" "), streams, route);
+			emitPreviewWarnings(warnings, streams, route);
+		}
+		return 0;
+	} catch (error) {
+		return emitCommandFailure(streams, route, globalJson, error);
+	}
+}
+
+/** Side-by-side reference, candidate, and marker panels plus metric report. */
+async function runPreviewCompare(
+	referencePath: string,
+	input: string | undefined,
+	options: PreviewOptions,
+	globalJson: boolean,
+	streams: OutputStreams,
+): Promise<number> {
+	const route = routeStreams({
+		json: globalJson,
+		stdoutArtifact: options.stdout === true,
+	});
+	try {
+		const profile = parseProfile(options.profile);
+		const scale = parseViewScale(options.viewScale);
+		const targets = previewArtifactTargets(options);
+		if (options.output !== undefined && options.output !== "") {
+			assertMinecraftOutputPath(profile, options.output);
+		}
+		const inputPath = resolveInputPath(input, options.input, "preview");
+		const referenceInputPath = resolveInputPath(
+			referencePath,
+			undefined,
+			"preview",
+		);
+		const loaded = await loadEditableCanvas(inputPath);
+		const reference = await loadEditableCanvas(referenceInputPath);
+		const warnings: WarningNote[] = [...loaded.warnings, ...reference.warnings];
+		const result = buildComparisonPreview({
+			reference: imageFromCanvas(reference.canvas),
+			candidate: imageFromCanvas(loaded.canvas),
+			scale,
+		});
+		const pngBytes = encodePng(canvasFromImage(result.image));
+		await preflightArtifactTargets(targets, {
+			inputPath,
+			inPlace: undefined,
+			mkdir: options.mkdir,
+		});
+		if (targets.pngStdout) {
+			emitArtifact(pngBytes, streams, route);
+		}
+		await writeArtifactPayloads(
+			targets.pngFiles.length > 0
+				? [{ targets: targets.pngFiles, data: pngBytes }]
+				: [],
+			options.mkdir,
+		);
+		const report = result.report;
+		const previewResult: Record<string, unknown> = {
+			command: "preview",
+			mode: "compare",
+			profile,
+			width: report.width,
+			height: report.height,
+			compareWith: basename(referencePath),
+			scale: report.scale,
+			colorCount: report.colorCount,
+			luminance: report.luminance,
+			pixelDiff: report.pixelDiff,
+			...(targets.pngFiles[0] !== undefined
+				? { output: targets.pngFiles[0].path }
+				: {}),
+			...(targets.pngStdout ? { stdout: true as const } : {}),
+		};
+		if (globalJson) {
+			emitEnvelope(successEnvelope(previewResult), streams, route);
+		} else {
+			const parts = [
+				`ok preview profile=${profile} mode=compare size=${report.width}x${report.height} colors=${report.colorCount.reference}/${report.colorCount.candidate} diff=${report.pixelDiff.differing}/${report.pixelDiff.total}`,
+			];
+			if (typeof previewResult.output === "string") {
+				parts.push(`output=${previewResult.output}`);
+			}
+			if (targets.pngStdout) {
+				parts.push("stdout=true");
+			}
+			emitLog(parts.join(" "), streams, route);
+			emitPreviewWarnings(warnings, streams, route);
 		}
 		return 0;
 	} catch (error) {
