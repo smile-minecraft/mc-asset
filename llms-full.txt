@@ -421,7 +421,7 @@ appear. It never suggests a CLI flag.
 | **Intake & Build** | `import <image>` | Decodes PNG, JPEG, or WebP to PNG and/or `.mcpx`. |
 | | `render <grid>` | Compiles ASCII grid (`.grid`) to PNG and/or `.mcpx`. |
 | | `build [source]` | Builds `.mcpx` source file or stdin (`--stdin`) to PNG. |
-| | `pixelize <image>` | Downsamples a reference image into pixel art (`--size`, `--colors`, `--palette`). |
+| | `pixelize <image>` | Downsamples a reference image into pixel art (`--size`, `--preset`, `--profile`). |
 | **Transform & Geometry** | `transform <input>` | Spatial operations: `--flip`, `--rotate`, `--crop`, `--pad`, `--resize`, `--translate`. |
 | **Color & Cleanup** | `quantize <input>` | Color reduction to a count (`--colors <N>`) or an explicit palette (`--palette`), with `--keep-color`. |
 | | `cleanup <input>` | Artifact removal (`--fix isolated,noise,outlier`). |

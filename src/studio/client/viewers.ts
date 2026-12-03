@@ -14,6 +14,7 @@ import {
 	renderTile,
 	scaleGuiSprite,
 } from "../../sdk/browser.ts";
+import { hasNineBorderChanged } from "../steps.ts";
 import {
 	errorMessage,
 	getBytes,
@@ -568,6 +569,12 @@ function nineSlice(
 	const inspectDetails = h("div");
 	let resetGuides: (() => void) | undefined;
 
+	const authored = scaleGuiSprite(canvas, meta.text, `${size.w}x${size.h}`);
+	const currentBorder =
+		authored.scaling.kind === "nine_slice"
+			? (authoredBorder(meta.document) ?? authored.scaling.border)
+			: undefined;
+
 	const updatePreview = (): void => {
 		const mcmetaText =
 			staged === null ? meta.text : withBorder(meta.document, staged);
@@ -596,13 +603,8 @@ function nineSlice(
 				`L${border.left} T${border.top} R${border.right} B${border.bottom}`,
 			]);
 			rows.push(["stretch_inner", String(scaling.stretchInner)]);
-			const shown = staged ?? authoredBorder(meta.document) ?? border;
-			const changed =
-				staged !== null &&
-				(staged.left !== border.left ||
-					staged.top !== border.top ||
-					staged.right !== border.right ||
-					staged.bottom !== border.bottom);
+			const shown = staged ?? currentBorder ?? border;
+			const changed = hasNineBorderChanged(currentBorder, staged);
 			actionsWrap.replaceChildren(
 				h("span", { className: "badge" }, [
 					`L${shown.left} T${shown.top} R${shown.right} B${shown.bottom}${staged === null ? "" : " (staged)"}`,
@@ -658,15 +660,10 @@ function nineSlice(
 		);
 	};
 
-	const initial = scaleGuiSprite(
-		canvas,
-		staged === null ? meta.text : withBorder(meta.document, staged),
-		`${size.w}x${size.h}`,
-	);
-	if (initial.scaling.kind === "nine_slice") {
+	if (currentBorder !== undefined) {
 		const editor = borderEditor(
 			canvas,
-			authoredBorder(meta.document) ?? initial.scaling.border,
+			currentBorder,
 			staged,
 			actionsWrap,
 			(next) => {

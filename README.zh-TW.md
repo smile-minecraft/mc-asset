@@ -592,7 +592,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | **來源輸入與建置** | `import <image>` | 讀取 PNG/JPEG/WebP 並轉成 PNG 或 `.mcpx`。 |
 | | `render <grid>` | 將字元網格（`.grid`）繪製成 PNG 或 `.mcpx`。 |
 | | `build [source]` | 將 `.mcpx` 原始檔或標準輸入（`--stdin`）轉成 PNG。 |
-| | `pixelize <image>` | 將參考圖縮減成像素風貼圖（`--size`、`--colors`、`--palette`）。 |
+| | `pixelize <image>` | 將參考圖縮減成像素風貼圖（`--size`、`--preset`、`--profile`）。 |
 | **幾何變形** | `transform <input>` | 幾何操作：`--flip`、`--rotate`、`--crop`、`--pad`、`--resize`、`--translate`。 |
 | **色彩與清理** | `quantize <input>` | 把顏色減到指定數量（`--colors <N>`）或對齊調色盤（`--palette`），可用 `--keep-color` 保留指定色。 |
 | | `cleanup <input>` | 清除孤立與雜訊像素（`--fix isolated,noise,outlier`）。 |

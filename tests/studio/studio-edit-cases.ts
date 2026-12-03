@@ -19,6 +19,7 @@ import {
 import {
 	applyEditSteps,
 	cloneCanvas,
+	hasNineBorderChanged,
 	paletteRecolorOperations,
 	parseEditSteps,
 } from "../../src/studio/steps.ts";
@@ -620,6 +621,24 @@ export const STUDIO_EDIT_CASES: StudioCase[] = [
 				gridTextFromMcpx(mcpx),
 				"[palette]\n. = transparent\nab = #FF0000FF\n\n[grid tokens]\nab\n",
 			);
+		},
+	},
+	{
+		name: "nine-slice change detection compares staged border against authored border",
+		run: (check) => {
+			const authored = { left: 2, top: 2, right: 2, bottom: 2 };
+			check.equal(hasNineBorderChanged(authored, null), false);
+			check.equal(hasNineBorderChanged(authored, { ...authored }), false);
+			check.equal(
+				hasNineBorderChanged(authored, {
+					left: 3,
+					top: 2,
+					right: 2,
+					bottom: 2,
+				}),
+				true,
+			);
+			check.equal(hasNineBorderChanged(undefined, authored), false);
 		},
 	},
 ];
