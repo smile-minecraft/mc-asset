@@ -117,6 +117,61 @@ export async function getPixels(
 	return { width, height, rgba: bytes.subarray(8, 8 + width * height * 4) };
 }
 
+/** File text plus the server's sha256 of the exact bytes (the write base). */
+export async function getTextWithHash(
+	path: string,
+): Promise<{ text: string; hash: string }> {
+	const response = await checked(
+		await fetch(fileUrl(path), { cache: "no-store" }),
+	);
+	const hash = response.headers.get("X-Content-SHA256") ?? "";
+	return { text: await response.text(), hash };
+}
+
+/** The per-start write token the server embeds when `--allow-write` is on. */
+export function writeToken(): string | undefined {
+	const meta = document.querySelector<HTMLMetaElement>(
+		'meta[name="mc-asset-write-token"]',
+	);
+	return meta?.content;
+}
+
+export type PostResult<T> =
+	| { readonly ok: true; readonly value: T }
+	| {
+			readonly ok: false;
+			readonly status: number;
+			readonly code: string;
+			readonly error: string;
+			readonly currentHash?: string | undefined;
+	  };
+
+/** POST JSON to a write route with the token header; never throws on HTTP errors. */
+export async function postJson<T>(
+	url: string,
+	body: unknown,
+): Promise<PostResult<T>> {
+	const response = await fetch(url, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			"X-MC-Asset-Token": writeToken() ?? "",
+		},
+		body: JSON.stringify(body),
+	});
+	const payload = (await response.json().catch(() => ({}))) as {
+		error?: { code?: string; message?: string; currentHash?: string };
+	};
+	if (response.ok) return { ok: true, value: payload as T };
+	return {
+		ok: false,
+		status: response.status,
+		code: payload.error?.code ?? "HTTP_ERROR",
+		error: payload.error?.message ?? `${response.status}`,
+		currentHash: payload.error?.currentHash,
+	};
+}
+
 export async function getText(path: string): Promise<string> {
 	const response = await checked(
 		await fetch(fileUrl(path), { cache: "no-store" }),

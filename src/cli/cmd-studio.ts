@@ -9,6 +9,7 @@ import { exitCodeForMcAssetError } from "./exit.ts";
 export interface StudioOptions {
 	port?: string | undefined;
 	open?: boolean | undefined;
+	allowWrite?: boolean | undefined;
 }
 
 /** Parse `--port`: an integer 0..65535, where 0 asks the OS for a free port. */
@@ -70,10 +71,11 @@ export async function runStudio(
 			root: resolved.root,
 			focus: resolved.focus,
 			port,
+			allowWrite: options.allowWrite === true,
 			onLog: (message) => emitLog(message, streams, route),
 		});
 		emitLog(
-			`studio: serving ${resolved.root} read-only at ${server.url} (bound to ${STUDIO_HOST}; Ctrl+C to stop)`,
+			`studio: serving ${resolved.root} ${options.allowWrite === true ? "with editing enabled" : "read-only"} at ${server.url} (bound to ${STUDIO_HOST}; Ctrl+C to stop)`,
 			streams,
 			route,
 		);

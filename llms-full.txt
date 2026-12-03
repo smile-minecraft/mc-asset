@@ -640,7 +640,7 @@ mc-asset completion <bash|zsh|fish> [--json]
 ### Local preview workbench (`studio`)
 
 ```text
-mc-asset studio <path> [--port <n>] [--open]
+mc-asset studio <path> [--port <n>] [--open] [--allow-write]
 ```
 
 ## Watch mode

@@ -196,6 +196,7 @@ export async function startStudioApp(
 		const host: ViewerHost = {
 			path,
 			pack: info.pack,
+			writable: info.writable,
 			files: fileSet,
 			toolbar,
 			stage,
@@ -400,12 +401,29 @@ export async function startStudioApp(
 		};
 	};
 
+	// A hand-typed hash with a stray `%` must not abort the page.
+	const hashPath = (): string => {
+		try {
+			return decodeURIComponent(location.hash.slice(1));
+		} catch {
+			return "";
+		}
+	};
+
+	window.addEventListener("hashchange", () => {
+		const target = hashPath();
+		if (target !== selected && fileSet.has(target)) {
+			selected = target;
+			render();
+		}
+	});
+
 	window.addEventListener("resize", () => {
 		if (zoomIndex === "fit") render();
 	});
 
 	await loadTree();
-	const fromHash = decodeURIComponent(location.hash.slice(1));
+	const fromHash = hashPath();
 	if (fromHash !== "" && fileSet.has(fromHash)) selected = fromHash;
 	else if (info.focus !== null && fileSet.has(info.focus))
 		selected = info.focus;

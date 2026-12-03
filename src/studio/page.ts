@@ -97,13 +97,33 @@ main { grid-area: stage; display: grid; grid-template-rows: auto 1fr auto; min-w
 .role { color: var(--muted); margin-left: auto; }
 .range { display: grid; grid-template-columns: 52px 1fr 40px; gap: 6px; align-items: center; font: 12px var(--mono); margin: 4px 0; }
 .note { color: var(--muted); font-size: 12px; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+input[type=color] { width: 28px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+.palette li input[type=color] { width: 20px; height: 18px; margin-left: 4px; }
+.edit-wrap { position: relative; line-height: 0; }
+.edit-wrap .selection { position: absolute; outline: 1px dashed #fff; box-shadow: 0 0 0 1px #000; background: rgba(127,196,106,.18); pointer-events: none; }
+.conflict { border: 1px solid var(--error); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.conflict strong { color: var(--error); }
+.conflict p { margin: 4px 0 8px; color: var(--muted); }
+.conflict button { margin: 0 6px 6px 0; }
+pre.summary { font: 11px var(--mono); background: var(--panel-2); padding: 8px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nine-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 20px; }
+.nine-editor { position: relative; line-height: 0; }
+.nine-editor .guide { position: absolute; background: #ff5ab4; }
+.nine-editor .guide.v { top: 0; bottom: 0; width: 2px; margin-left: -1px; cursor: ew-resize; }
+.nine-editor .guide.h { left: 0; right: 0; height: 2px; margin-top: -1px; cursor: ns-resize; }
+.nine-editor .guide::after { content: ""; position: absolute; inset: -5px; }
+.nine-editor .guide:focus-visible { outline: 2px solid var(--accent); }
+.nine-actions { display: flex; gap: 6px; align-items: center; }
+#stage:has(.nine-wrap) { display: flex; flex-direction: column; align-items: center; justify-content: center; }
 @media (max-width: 900px) {
 	body { grid-template-columns: 220px 1fr; grid-template-areas: "top top" "side stage"; }
 	#inspect { display: none; }
 }
 `;
 
-export function studioPageHtml(title: string): string {
+export function studioPageHtml(title: string, writeToken?: string): string {
 	const safeTitle = title
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
@@ -114,7 +134,7 @@ export function studioPageHtml(title: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mc-asset studio · ${safeTitle}</title>
+${writeToken === undefined ? "" : `<meta name="mc-asset-write-token" content="${writeToken}">\n`}<title>mc-asset studio · ${safeTitle}</title>
 <style>${STUDIO_STYLES}</style>
 </head>
 <body>
