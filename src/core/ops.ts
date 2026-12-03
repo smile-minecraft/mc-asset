@@ -46,6 +46,17 @@ export function drawLine(
 	assertPixelInBounds(canvas.width, canvas.height, x0, y0);
 	assertPixelInBounds(canvas.width, canvas.height, x1, y1);
 	validateColor(color);
+	// Bresenham's tie-breaking depends on the traversal direction. Order the
+	// endpoints by x then y so both endpoint orders paint the same bitmap; the
+	// golden lines in the test suite already use this order.
+	if (x0 > x1 || (x0 === x1 && y0 > y1)) {
+		const swapX = x0;
+		x0 = x1;
+		x1 = swapX;
+		const swapY = y0;
+		y0 = y1;
+		y1 = swapY;
+	}
 	const dx = x1 >= x0 ? x1 - x0 : x0 - x1;
 	let dy = y1 >= y0 ? y1 - y0 : y0 - y1;
 	dy = 0 - dy;
