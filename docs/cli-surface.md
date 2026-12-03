@@ -335,10 +335,10 @@ compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--for
 ### 8. Model Context Protocol (MCP) Server
 
 ```text
-mc-asset mcp
+mc-asset mcp [--toolsets <list>]...
 ```
 
-Runs the native Model Context Protocol (MCP) stdio server for LLM agent integration. Provides native tools without subprocess spawning:
+Runs the native Model Context Protocol (MCP) stdio server for LLM agent integration. Provides native tools without subprocess spawning. `--toolsets` is repeatable and comma-separated; valid groups are `core`, `textures`, `models`, and `pack`, with `all` (the default when the flag is absent) loading every group. Values are deduplicated in first-seen order and the initialize instructions report the loaded groups. For example, `mc-asset mcp --toolsets core,pack` registers only those two groups, cutting the `tools/list` context cost; tool names, schemas, and handler behavior do not change. An unknown or empty group raises `INVALID_ARGUMENT` (exit 2) with the supported list before the stdio server starts, and `--json` uses the standard error envelope. The default `all` surface lists:
 - `analyze_asset`
 - `pixelize_asset`
 - `render_pixel_asset`

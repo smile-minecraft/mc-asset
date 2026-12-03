@@ -2,6 +2,7 @@ import process from "node:process";
 import { Command } from "commander";
 import { McAssetError } from "../core/errors.ts";
 import { VERSION } from "../index.ts";
+import { runMcpServer } from "../mcp/server.ts";
 import { type AnalyzeCommandOptions, runAnalyze } from "./analyze.ts";
 import { resolveInputPath } from "./artifacts.ts";
 import {
@@ -33,7 +34,6 @@ import {
 	type McmetaMode,
 	runMcmeta,
 } from "./cmd-mcmeta.ts";
-import { runMcp } from "./cmd-mcp.ts";
 import { runMcpConfig } from "./cmd-mcp-config.ts";
 import { type ModelCliOptions, type ModelMode, runModel } from "./cmd-model.ts";
 import { runOptimize } from "./cmd-optimize.ts";
@@ -1740,7 +1740,15 @@ Examples:
 
 	const mcp = program
 		.command("mcp")
-		.description("Start the MCP server over stdio (tool surface for agents).");
+		.description("Start the MCP server over stdio (tool surface for agents).")
+		.option(
+			"--toolsets <list>",
+			"Load only these tool groups: core, textures, models, pack (repeatable or comma-separated; default all).",
+			(value: string, previous: string[] | undefined): string[] => [
+				...(previous ?? []),
+				value,
+			],
+		);
 	mcp
 		.command("config <client>")
 		.description(
@@ -1754,8 +1762,8 @@ Examples:
 				streams,
 			);
 		});
-	mcp.action(async () => {
-		const code = await runMcp();
+	mcp.action(async (options: { toolsets?: string[] }) => {
+		const code = await runMcpServer(options.toolsets);
 		process.exitCode = code;
 	});
 

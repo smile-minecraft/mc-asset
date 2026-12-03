@@ -8,6 +8,7 @@ import {
 } from "../../src/mcp/annotations.ts";
 import { MCP_TOOL_NAMES, type McpToolName } from "../../src/mcp/schema.ts";
 import { createMcpServer } from "../../src/mcp/server.ts";
+import { MCP_TOOLSET_INSTRUCTION_ALL } from "../../src/mcp/toolsets.ts";
 
 const EXPECTED_READ_ONLY = [
 	"analyze_asset",
@@ -74,7 +75,10 @@ export const annotationCases = [
 			try {
 				const instructions = client.getInstructions();
 				assert.equal(typeof instructions, "string");
-				assert.equal(instructions, MCP_SERVER_INSTRUCTIONS);
+				assert.equal(
+					instructions,
+					`${MCP_SERVER_INSTRUCTIONS}\n${MCP_TOOLSET_INSTRUCTION_ALL}`,
+				);
 				const text = instructions ?? "";
 				assert.ok(text.trim().length > 0);
 				const lines = text.split("\n");

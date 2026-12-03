@@ -7,6 +7,28 @@ only MCP JSON-RPC; diagnostics go to stderr; the process ends cleanly
 when stdin closes. The server hangs directly off Core and never
 reimplements image logic.
 
+## Toolsets
+
+`mc-asset mcp` registers all 31 tools by default. `--toolsets <list>` narrows
+the registration to selected groups; the flag is repeatable and each value
+may be comma-separated, so `--toolsets core,pack` and
+`--toolsets core --toolsets pack` are equivalent. `all`, or omitting the flag,
+loads everything. Values are deduplicated in first-seen order.
+
+| Group | Tools |
+|---|---|
+| `core` | `analyze_asset`, `validate_asset`, `inspect_asset`, `compare_assets`, `optimize_asset`, `palette_asset`, `material_asset` |
+| `textures` | `pixelize_asset`, `render_pixel_asset`, `apply_asset_operations`, `recolor_asset`, `create_variants`, `import_asset`, `build_asset`, `transform_asset`, `quantize_asset`, `cleanup_asset`, `tile_asset`, `generate_asset`, `preview_asset`, `animate_asset`, `scale_gui_asset`, `mcmeta_asset`, `style_asset` |
+| `models` | `model_asset`, `entity_asset`, `equipment_asset`, `particle_asset`, `font_asset` |
+| `pack` | `pack_asset`, `validate_pack_asset` |
+
+Filtering only changes which tools appear in `tools/list`: it lowers the
+schema and description context a client pays for up front. Tool names, input
+schemas, and handler behavior stay frozen for every group. The initialize
+instructions name the loaded groups (or all groups). An unknown or empty
+group raises `INVALID_ARGUMENT` with the supported list and exit code 2
+before the stdio server starts, on both plain and `--json` invocations.
+
 Tool names are frozen. Earlier drafts called the batch-edit tool
 `edit_asset`; the frozen name is `apply_asset_operations`.
 
@@ -24,7 +46,7 @@ is no `set_pixel` tool on purpose.
 
 ## Tools
 
-The server registers 31 tools.
+The server registers 31 tools with the default `all` selection (see [Toolsets](#toolsets)).
 
 | Tool | Reads | Writes | Result |
 |---|---|---|---|
