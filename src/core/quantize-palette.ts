@@ -122,14 +122,15 @@ function assertKeepsInPalette(
 	}
 }
 
-function readPixel(pixels: Uint8Array, index: number): RGBA {
+/** Numeric key for one pixel without allocating an RGBA object. */
+function pixelKey(pixels: Uint8Array, index: number): number {
 	const base = index * 4;
-	return {
-		r: pixels[base] as number,
-		g: pixels[base + 1] as number,
-		b: pixels[base + 2] as number,
-		a: pixels[base + 3] as number,
-	};
+	return colorKey(
+		pixels[base] as number,
+		pixels[base + 1] as number,
+		pixels[base + 2] as number,
+		pixels[base + 3] as number,
+	);
 }
 
 function writePixel(pixels: Uint8Array, index: number, color: RGBA): void {
@@ -300,7 +301,7 @@ export function quantizePixelsWithReservedColors(
 	const total = pixels.length / 4;
 	const present = new Set<number>();
 	for (let i = 0; i < total; i += 1) {
-		present.add(keyOf(readPixel(pixels, i)));
+		present.add(pixelKey(pixels, i));
 	}
 	const active = deduped.filter((keep) => present.has(keyOf(keep)));
 	if (active.length > limit) {
@@ -316,7 +317,7 @@ export function quantizePixelsWithReservedColors(
 	const activeKeys = new Set<number>(active.map(keyOf));
 	let nonKeptCount = 0;
 	for (let i = 0; i < total; i += 1) {
-		if (!activeKeys.has(keyOf(readPixel(pixels, i)))) {
+		if (!activeKeys.has(pixelKey(pixels, i))) {
 			nonKeptCount += 1;
 		}
 	}
@@ -327,9 +328,13 @@ export function quantizePixelsWithReservedColors(
 	const nonKept = new Uint8Array(nonKeptCount * 4);
 	let cursor = 0;
 	for (let i = 0; i < total; i += 1) {
-		const current = readPixel(pixels, i);
-		if (!activeKeys.has(keyOf(current))) {
-			writePixel(nonKept, cursor, current);
+		const base = i * 4;
+		if (!activeKeys.has(pixelKey(pixels, i))) {
+			const target = cursor * 4;
+			nonKept[target] = pixels[base] as number;
+			nonKept[target + 1] = pixels[base + 1] as number;
+			nonKept[target + 2] = pixels[base + 2] as number;
+			nonKept[target + 3] = pixels[base + 3] as number;
 			cursor += 1;
 		}
 	}
@@ -351,10 +356,14 @@ export function quantizePixelsWithReservedColors(
 	const indices = new Uint16Array(total);
 	let subPosition = 0;
 	for (let i = 0; i < total; i += 1) {
-		const current = readPixel(pixels, i);
-		if (activeKeys.has(keyOf(current))) {
-			writePixel(out, i, current);
-			indices[i] = unionIndex.get(keyOf(current)) as number;
+		const base = i * 4;
+		const key = pixelKey(pixels, i);
+		if (activeKeys.has(key)) {
+			out[base] = pixels[base] as number;
+			out[base + 1] = pixels[base + 1] as number;
+			out[base + 2] = pixels[base + 2] as number;
+			out[base + 3] = pixels[base + 3] as number;
+			indices[i] = unionIndex.get(key) as number;
 		} else {
 			const subAt = sub.indices[subPosition] as number;
 			const representative = sub.palette[subAt] as RGBA;
