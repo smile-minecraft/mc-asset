@@ -316,6 +316,40 @@ function drawSampled(
 	}
 }
 
+/**
+ * Nearest-neighbour copy of raw RGBA bytes. Unlike `drawSampled` this never
+ * composites: a translucent pixel keeps its colour and its alpha. Comparison
+ * metrics use this buffer so a half-transparent image compares equal to itself.
+ */
+function copySampled(
+	target: Uint8Array,
+	targetWidth: number,
+	source: ContextImage,
+	startX: number,
+	startY: number,
+	destWidth: number,
+	destHeight: number,
+): void {
+	for (let dy = 0; dy < destHeight; dy += 1) {
+		const sy = Math.min(
+			source.height - 1,
+			Math.floor(((2 * dy + 1) * source.height) / (2 * destHeight)),
+		);
+		for (let dx = 0; dx < destWidth; dx += 1) {
+			const sx = Math.min(
+				source.width - 1,
+				Math.floor(((2 * dx + 1) * source.width) / (2 * destWidth)),
+			);
+			const from = offsetOf(source.width, sx, sy);
+			const to = offsetOf(targetWidth, startX + dx, startY + dy);
+			target[to] = source.pixels[from] as number;
+			target[to + 1] = source.pixels[from + 1] as number;
+			target[to + 2] = source.pixels[from + 2] as number;
+			target[to + 3] = source.pixels[from + 3] as number;
+		}
+	}
+}
+
 function grayTile(width: number, height: number): ContextImage {
 	const pixels = new Uint8Array(width * height * 4);
 	fillSolid(pixels, width, height, MID_GRAY);
@@ -450,8 +484,11 @@ export function buildContextPreview(options: ContextOptions): ContextResult {
 
 	const neighborSlots: ContextNeighborSlot[] = [];
 	for (let slot = 0; slot < CONTEXT_NEIGHBOR_SLOTS.length; slot += 1) {
-		const column = slot % 3;
-		const row = Math.floor(slot / 3);
+		// Slots 4..7 are the east and bottom row; skipping the centre cell keeps
+		// all eight neighbours in a real ring instead of drawing over the target.
+		const gridIndex = slot >= 4 ? slot + 1 : slot;
+		const column = gridIndex % 3;
+		const row = Math.floor(gridIndex / 3);
 		const supplied = neighbors[slot];
 		let source: ContextImage;
 		if (supplied !== undefined) {
@@ -580,8 +617,19 @@ export function buildComparisonPreview(options: CompareOptions): CompareResult {
 
 	const width = reference.width;
 	const height = reference.height;
+	// The visible panel keeps composited sampling so existing PNG bytes stay
+	// fixed. Metrics and the difference marker use the uncomposited copy,
+	// otherwise a translucent pixel is blended toward transparent black and
+	// alpha is forced to 255, making an image differ from itself.
+	const displayPixels = new Uint8Array(width * height * 4);
+	drawSampled(displayPixels, width, candidate, 0, 0, width, height);
+	const displayImage: ContextImage = {
+		pixels: displayPixels,
+		width,
+		height,
+	};
 	const candidatePixels = new Uint8Array(width * height * 4);
-	drawSampled(candidatePixels, width, candidate, 0, 0, width, height);
+	copySampled(candidatePixels, width, candidate, 0, 0, width, height);
 	const candidateImage: ContextImage = {
 		pixels: candidatePixels,
 		width,
@@ -623,7 +671,7 @@ export function buildComparisonPreview(options: CompareOptions): CompareResult {
 	drawSampled(
 		pixels,
 		totalWidth,
-		candidateImage,
+		displayImage,
 		panelWidth + gap,
 		0,
 		panelWidth,

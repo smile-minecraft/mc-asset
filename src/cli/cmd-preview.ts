@@ -73,6 +73,10 @@ export interface PreviewOptions {
 	profile?: string | undefined;
 }
 
+/** One list for both the missing-mode and the too-many-modes error. */
+const PREVIEW_MODES =
+	"--ascii, --palette-map, --scale N, --nine-slice, --contact-sheet, --context, or --compare-with";
+
 /** Report modes take no file flags; the scale mode owns the PNG channel. */
 function rejectReportFileFlags(options: PreviewOptions): void {
 	if (
@@ -85,6 +89,20 @@ function rejectReportFileFlags(options: PreviewOptions): void {
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
 			"preview reports take no file flags; --scale writes the PNG.",
+		);
+	}
+}
+
+/** Context-only flags have no meaning in comparison mode; refuse rather than ignore. */
+function rejectCompareContextFlags(options: PreviewOptions): void {
+	if (
+		(options.neighbors !== undefined && options.neighbors.length > 0) ||
+		(options.contextBackfill !== undefined && options.contextBackfill !== "") ||
+		(options.seed !== undefined && options.seed !== "")
+	) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			"--neighbor, --context-backfill, and --seed apply only to --context, not --compare-with.",
 		);
 	}
 }
@@ -155,7 +173,7 @@ export async function runPreview(
 			globalJson,
 			new McAssetError(
 				"INVALID_ARGUMENT",
-				"preview needs exactly one of --ascii, --palette-map, --scale N, --nine-slice, or --contact-sheet.",
+				`preview needs exactly one of ${PREVIEW_MODES}.`,
 			),
 		);
 	}
@@ -167,7 +185,7 @@ export async function runPreview(
 			globalJson,
 			new McAssetError(
 				"ARGUMENT_CONFLICT",
-				"preview takes exactly one of --ascii, --palette-map, --scale N, --nine-slice, or --contact-sheet.",
+				`preview takes exactly one of ${PREVIEW_MODES}.`,
 			),
 		);
 	}
@@ -190,6 +208,12 @@ export async function runPreview(
 		return runPreviewContext(context, input, options, globalJson, streams);
 	}
 	if (compareWith !== undefined) {
+		try {
+			rejectCompareContextFlags(options);
+		} catch (error) {
+			const route = routeStreams({ json: globalJson, stdoutArtifact: false });
+			return emitCommandFailure(streams, route, globalJson, error);
+		}
 		return runPreviewCompare(compareWith, input, options, globalJson, streams);
 	}
 	return runPreviewScale(input, options, globalJson, streams);

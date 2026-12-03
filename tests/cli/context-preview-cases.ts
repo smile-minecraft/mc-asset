@@ -216,6 +216,57 @@ export const CONTEXT_PREVIEW_CLI_CASES = [
 		},
 	},
 	{
+		name: "preview --compare-with compares translucent pixels by their raw RGBA",
+		async run() {
+			await fixture(async (_root, paths) => {
+				const half = { r: 200, g: 100, b: 50, a: 128 };
+				const dim = { r: 10, g: 20, b: 30, a: 64 };
+				await writeFile(paths.target, png(2, 2, [half, dim, dim, half]));
+				const first = await preview(paths.target, {
+					compareWith: paths.target,
+					output: paths.output,
+				});
+				assert.equal(first.code, 0);
+				const body = envelope(first).result;
+				assert.ok(body !== undefined);
+				const diff = body.pixelDiff as Record<string, unknown>;
+				assert.equal(diff.differing, 0);
+				const colors = body.colorCount as Record<string, unknown>;
+				assert.equal(colors.reference, colors.candidate);
+				const second = await preview(paths.target, {
+					compareWith: paths.target,
+					output: paths.second,
+				});
+				assert.equal(second.code, 0);
+				assert.equal(
+					sha256(new Uint8Array(await readFile(paths.output))),
+					sha256(new Uint8Array(await readFile(paths.second))),
+					"same translucent input produces identical PNG bytes",
+				);
+			});
+		},
+	},
+	{
+		name: "preview --compare-with refuses context-only flags instead of ignoring them",
+		async run() {
+			await fixture(async (_root, paths) => {
+				const conflicts: PreviewOptions[] = [
+					{ compareWith: paths.reference, neighbors: [paths.neighbor] },
+					{ compareWith: paths.reference, contextBackfill: "procedural" },
+					{ compareWith: paths.reference, seed: "7" },
+				];
+				for (const conflict of conflicts) {
+					const result = await preview(paths.target, {
+						...conflict,
+						output: paths.output,
+					});
+					assert.equal(result.code, 2);
+					assert.equal(envelope(result).error?.code, "ARGUMENT_CONFLICT");
+				}
+			});
+		},
+	},
+	{
 		name: "preview --neighbor fills explicit ring slots before backfill",
 		async run() {
 			await fixture(async (_root, paths) => {

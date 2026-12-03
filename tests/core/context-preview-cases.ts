@@ -125,6 +125,41 @@ export const CONTEXT_PREVIEW_CASES = [
 		},
 	},
 	{
+		name: "eight distinct neighbors occupy all eight ring cells around the target",
+		run: () => {
+			const ring = Array.from({ length: 8 }, (_, index) => ({
+				r: index + 1,
+				g: 0,
+				b: 0,
+				a: 255,
+			}));
+			const centre = { r: 9, g: 0, b: 0, a: 255 };
+			const result = buildContextPreview({
+				mode: "block",
+				target: solid(1, 1, centre),
+				neighbors: ring.map((color) => solid(1, 1, color)),
+			});
+			assert.equal(result.image.width, 3);
+			assert.equal(result.image.height, 3);
+			assert.deepEqual(
+				result.report.neighborSlots.map((entry) => entry.source),
+				Array.from({ length: 8 }, () => "image"),
+			);
+			const expected = [
+				[ring[0], ring[1], ring[2]],
+				[ring[3], centre, ring[4]],
+				[ring[5], ring[6], ring[7]],
+			];
+			for (let y = 0; y < 3; y += 1) {
+				for (let x = 0; x < 3; x += 1) {
+					const color = expected[y]?.[x];
+					assert.ok(color !== undefined);
+					assertPixel(result.image, x, y, color, `ring cell (${x},${y})`);
+				}
+			}
+		},
+	},
+	{
 		name: "block context refuses more than eight neighbors",
 		run: () => {
 			const target = solid(1, 1, BLACK);
@@ -294,6 +329,68 @@ export const CONTEXT_PREVIEW_CASES = [
 			assert.equal(result.report.pixelDiff.ratio, "0.500000");
 			assertPixel(result.image, 3, 0, BLACK, "sampled candidate");
 			assertPixel(result.image, 4, 0, BLACK, "sampled candidate");
+		},
+	},
+	{
+		name: "a translucent candidate compares equal to itself using raw RGBA",
+		run: () => {
+			const half = { r: 200, g: 100, b: 50, a: 128 };
+			const dim = { r: 10, g: 20, b: 30, a: 64 };
+			const reference = image(2, 1, [half, dim]);
+			const same = buildComparisonPreview({ reference, candidate: reference });
+			assert.equal(
+				same.report.pixelDiff.differing,
+				0,
+				"alpha is not blended away",
+			);
+			assert.equal(same.report.pixelDiff.maxChannelDelta, 0);
+			assert.equal(same.report.pixelDiff.meanChannelDelta, "0.000");
+			assert.equal(
+				same.report.colorCount.reference,
+				same.report.colorCount.candidate,
+			);
+			assert.deepEqual(
+				same.report.luminance.reference,
+				same.report.luminance.candidate,
+			);
+			assertPixel(
+				same.image,
+				6,
+				0,
+				{ r: 0x40, g: 0x40, b: 0x40, a: 255 },
+				"same marker",
+			);
+			assertPixel(
+				same.image,
+				7,
+				0,
+				{ r: 0x40, g: 0x40, b: 0x40, a: 255 },
+				"same marker",
+			);
+			assertPixel(
+				same.image,
+				3,
+				0,
+				{ r: 100, g: 50, b: 25, a: 255 },
+				"panel still composites",
+			);
+			const again = buildComparisonPreview({ reference, candidate: reference });
+			assert.deepEqual(
+				same.image.pixels,
+				again.image.pixels,
+				"deterministic pixels",
+			);
+			assert.deepEqual(same.report, again.report);
+			const alphaOnly = buildComparisonPreview({
+				reference,
+				candidate: image(2, 1, [half, { ...dim, a: 65 }]),
+			});
+			assert.equal(
+				alphaOnly.report.pixelDiff.differing,
+				1,
+				"alpha alone is a difference",
+			);
+			assert.equal(alphaOnly.report.pixelDiff.maxChannelDelta, 1);
 		},
 	},
 	{
