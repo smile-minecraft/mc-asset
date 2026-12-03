@@ -656,7 +656,8 @@ isError: true
 
 - **沒有逐像素工具。** 不存在 `set_pixel`；像素工作要透過 ASCII Grid、批次操作陣列或內嵌的 `.mcpx` 文字來做。
 - **輸出路徑與覆寫規則依工具而定。** 許多工具拒絕已存在的目標與缺少上層目錄的路徑。提供 `force` 或 `mkdir` 欄位的工具（包括粒子、裝備與字型）則可依明確要求覆寫或建立目錄。
-- **省略輸出路徑會內嵌成品。** 沒有輸出路徑時，結果會帶 `pngBase64`（PNG）或 `mcpxText`（`.mcpx`），而不寫入檔案。這是逐個成品決定的：只給 `outputPngPath` 會寫出 PNG，並仍在結果中內嵌 `.mcpx` 文字。
+- **省略輸出路徑會內嵌成品。** 沒有輸出路徑時，PNG 會以標準 `type: "image"`、`mimeType: "image/png"` 的 image block 回傳，`.mcpx` 則以 `mcpxText` 回傳，而不寫入檔案。這是逐個成品決定的：只給 `outputPngPath` 會寫出 PNG，並仍在結果中內嵌 `.mcpx` 文字。需要精確位元組時請給輸出路徑；內嵌區塊只是顯示預覽。
+- **內嵌圖片可指定縮放。** 每張內嵌 PNG 都接在 JSON 文字區塊之後，位元組不會重複出現在文字裡。原圖長邊小於 64 時，以最小整數倍（至少 2，上限 16）最近鄰放大到 64，並在文字中繼資料回報 `imageScale`（為 1 時省略），`width`／`height` 仍是原圖尺寸。明確的顯示縮放（`preview_asset` 的 `scale`、`inspect_asset view` 的 `scale`、`compare_assets` 的 `scale`）或輸出路徑會停用自動放大；輸出路徑同時不再回傳 image block。`inspect_asset view` 與 `apply_asset_operations` 的附圖各有自己的規則：view 預設縮放 1，附圖的 128px 自動放大不變。任一邊超過 1024px 一律是 `RESOURCE_LIMIT_EXCEEDED`，不會靜默縮圖。
 - **與 CLI 完全對等。** 工具涵蓋素材輸入與來源建置、空間變換、調色盤與減色、確定性像素化管線、程序化生成、磁磚與預覽、動畫 sprite sheet，以及單一素材與整個資源包的驗證（含依賴／原版解析與 GUI 精靈圖縮放）；版本目標設定透過 `analyze_asset`、`validate_asset`、`validate_pack_asset` 的 `minecraftVersion`／`resourcePackVersion` 傳入。
 - **檢視與附圖都是圖片塊，不另存副本。** `inspect_asset` 的 `view` 與 `apply_asset_operations` 的附圖都不會再以 `pngBase64` 重複一份 PNG；位元組走標準的 `type: "image"`、`mimeType: "image/png"` 塊。檢視縮放預設 1；長邊自動放大（縮放前不到 128 才往 128 放，上限 16）只適用於附圖。超過 1024px 邊長一律是 `RESOURCE_LIMIT_EXCEEDED`，不會默默縮圖。
 - **模型只檢查結構與引用，不檢查外觀。** `model_asset` 與 `validate_pack_asset` 驗證 JSON 結構、UV 與旋轉範圍、display 變換，以及被引用的模型與材質是否存在。沒有任何 Minecraft 用戶端渲染過模型，所以模型在遊戲裡的外觀與行為都未驗證。只支援長方體 `elements`。`preview` 模式的 `model_asset` 是診斷視圖，不是遊戲渲染器。

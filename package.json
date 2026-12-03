@@ -56,6 +56,7 @@
 		"test:typecheck": "tsc --noEmit",
 		"bench": "bun scripts/bench.ts",
 		"check:docs": "node scripts/check-docs.mjs",
+		"generate:llms": "node scripts/generate-llms.mjs",
 		"lint": "biome check .",
 		"build": "node scripts/build.mjs",
 		"release": "node scripts/release-artifacts.mjs"

@@ -12,6 +12,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildLlms } from "./generate-llms.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_URLS = [
@@ -22,6 +23,22 @@ const REPO_URLS = [
 const VERSION = JSON.parse(
 	readFileSync(join(ROOT, "package.json"), "utf8"),
 ).version;
+// Feature markers that must survive translation. Every marker first has to
+// exist in the English source, so a stale gate cannot fail on a removed feature.
+// Markers are literals only — flags, commands, identifiers, JSON fragments —
+// never prose, because prose is exactly what a translator is expected to
+// translate. "type: \"image\"" is the MCP image-block contract, which stays
+// verbatim in every locale the same way `imageScale` and the flags do.
+const LOCALE_GATES = [
+	{ en: "README.md", tokens: ["--toolsets", "mcp config", 'type: "image"'] },
+	{
+		en: "docs/cli-surface.md",
+		tokens: ["--watch", "--toolsets", "mcp config", "completion"],
+	},
+	{ en: "docs/mcp-guide.md", tokens: ['type: "image"', "imageScale"] },
+	{ en: "docs/mcp-surface.md", tokens: ["--toolsets", 'type: "image"'] },
+	{ en: "docs/mcpx-format.md", tokens: ["mcpx 1"] },
+];
 
 function collectFiles() {
 	const files = readdirSync(ROOT)
@@ -122,6 +139,44 @@ for (const file of collectFiles()) {
 		const anchor = decodeURIComponent(target.slice(hash + 1));
 		if (!anchorsOf(targetPath).has(anchor)) {
 			problems.push(`${where}: missing anchor #${anchor} in ${relative(ROOT, targetPath)}`);
+		}
+	}
+}
+
+for (const [name, expected] of Object.entries(buildLlms())) {
+	const path = join(ROOT, name);
+	if (!existsSync(path)) {
+		problems.push(`${name}: missing generated file; run node scripts/generate-llms.mjs`);
+		continue;
+	}
+	if (readFileSync(path, "utf8") !== expected) {
+		problems.push(`${name}: out of sync with English sources; run node scripts/generate-llms.mjs`);
+	}
+}
+
+for (const gate of LOCALE_GATES) {
+	const english = readFileSync(join(ROOT, gate.en), "utf8");
+	const englishHeadings = [...withoutFences(english).matchAll(/^#{1,6}[ \t]+/gm)].length;
+	for (const locale of ["zh-TW", "zh-CN"]) {
+		const translated = gate.en.replace(/\.md$/, `.${locale}.md`);
+		const path = join(ROOT, translated);
+		if (!existsSync(path)) {
+			problems.push(`${translated}: missing translation of ${gate.en}`);
+			continue;
+		}
+		const text = readFileSync(path, "utf8");
+		const headings = [...withoutFences(text).matchAll(/^#{1,6}[ \t]+/gm)].length;
+		if (headings < englishHeadings) {
+			problems.push(
+				`${translated}: ${headings} headings, English has ${englishHeadings}; a key section is missing`,
+			);
+		}
+		for (const token of gate.tokens) {
+			if (!english.includes(token)) {
+				problems.push(`${gate.en}: expected marker "${token}" is missing from the English source`);
+			} else if (!text.includes(token)) {
+				problems.push(`${translated}: missing "${token}" present in ${gate.en}`);
+			}
 		}
 	}
 }

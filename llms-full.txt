@@ -1,190 +1,558 @@
 # mc-asset — full agent context
 
-> mc-asset is a pixel-native 2D asset engine and deterministic CLI/MCP toolchain for Minecraft Java Edition resource packs. It turns raster references, hand-authored ASCII grids, and editable `.mcpx` sources into byte-reproducible PNG textures, animation sheets, palette reports, and validated resource packs — for human creators and AI coding agents.
+> `mc-asset` is a texture and model tool for Minecraft Java Edition resource packs, built for both creators and AI agents over the command line (CLI) or MCP.
 
-This file collects, in one place, what an agent needs to use the tool: install, registration, the 31 MCP tools, the batch-operation shape, the error model, and the limits. The public docs under `docs/` remain authoritative; this is a convenience digest.
+Generated from the English README and `docs/` by `node scripts/generate-llms.mjs`. The public docs remain authoritative; edit those sources and regenerate instead of editing this file.
 
 ## When to use it
 
-- Turn a high-resolution reference image into pixel art (`pixelize_asset`).
-- Author or edit a texture pixel-by-pixel through an ASCII Grid or a batch of operations, without per-pixel tool calls.
-- Generate deterministic procedural textures from a pattern, size, palette, and seed.
-- Recolor one source into per-material variants; check seams and tiling; pack animated sprite sheets.
-- Validate a single texture or an entire resource pack against Minecraft requirements.
+- Draw textures from text character grids (`render`)
+- Downsample reference art into pixel art (`pixelize`) and reduce colors (`quantize`)
+- Fan one sprite out into material variants (`variant`)
+- Generate and seam-check tiling textures (`generate`, `tile`)
+- Pack animation sprite sheets and write `.mcmeta` files (`animate`, `mcmeta`)
+- Scale GUI sprites with nine-slice borders (`gui-scale`)
+- Compare two PNGs pixel by pixel (`compare`)
+- Validate a single texture or a whole resource pack (`validate`, `validate-pack`)
+- Losslessly compress PNGs (`optimize`)
+- Create, validate, and preview Java block models (`model`)
+- Author complete resource packs from declarative recipes, audit styles, catalog vanilla assets, and export reproducible zips (`pack`, `style`)
+- Expose all capabilities to AI agents over an MCP server (`mcp`)
 
-Everything runs on the same Core engine from both the CLI and the MCP server, and the same inputs plus seed produce identical bytes under Bun and Node.
+## Installation
 
-## Install
+### Via npm (recommended)
+
+Run the server straight from the registry — no local install needed:
 
 ```sh
-# npm (recommended): run the server straight from the registry
 npx -y mc-asset mcp
-# or install the CLI globally
-npm install -g mc-asset
+```
 
-# Homebrew (macOS / Linux)
+Install the CLI globally to get the `mc-asset` command on your PATH:
+
+```sh
+npm install -g mc-asset
+mc-asset --version
+```
+
+### Via Homebrew (macOS / Linux)
+
+```sh
 brew tap smile-minecraft/tap
 brew install smile-minecraft/tap/mc-asset
+mc-asset --version
+```
 
-# From source
+### Via Bun or Node.js (From Source)
+
+```sh
 git clone https://github.com/smile-minecraft/mc-asset.git
 cd mc-asset
 bun install --frozen-lockfile
 bun run build
-./bin/mc-asset.js mcp
+./bin/mc-asset.js --version
 ```
 
-Node.js 22 or newer is required (`engines.node` is `>=22`). The published package ships the Node bundle, so only Node is needed at runtime; Bun is a build tool.
+*Prerequisites*: tested with [Node.js](https://nodejs.org) 22 and [Bun](https://bun.sh) 1.3. `bun run build` needs Bun and `./bin/mc-asset.js` needs Node.js; with Bun alone, run `bun ./bin/mc-asset.js`.
 
-### Minimal registration (stdio)
+## Toolsets
 
-The server command is always `npx -y mc-asset mcp`. For an MCP client that
-reads the `mcpServers` object:
+`mc-asset mcp` registers all 31 tools by default. `--toolsets <list>` narrows
+the registration to selected groups; the flag is repeatable and each value
+may be comma-separated, so `--toolsets core,pack` and
+`--toolsets core --toolsets pack` are equivalent. `all`, or omitting the flag,
+loads everything. Values are deduplicated in first-seen order.
 
-```json
-{
-  "mcpServers": {
-    "mc-asset": {
-      "command": "npx",
-      "args": ["-y", "mc-asset", "mcp"]
-    }
-  }
-}
-```
+| Group | Tools |
+|---|---|
+| `core` | `analyze_asset`, `validate_asset`, `inspect_asset`, `compare_assets`, `optimize_asset`, `palette_asset`, `material_asset` |
+| `textures` | `pixelize_asset`, `render_pixel_asset`, `apply_asset_operations`, `recolor_asset`, `create_variants`, `import_asset`, `build_asset`, `transform_asset`, `quantize_asset`, `cleanup_asset`, `tile_asset`, `generate_asset`, `preview_asset`, `animate_asset`, `scale_gui_asset`, `mcmeta_asset`, `style_asset` |
+| `models` | `model_asset`, `entity_asset`, `equipment_asset`, `particle_asset`, `font_asset` |
+| `pack` | `pack_asset`, `validate_pack_asset` |
 
-OpenCode uses its own shape (`~/.config/opencode/opencode.jsonc`):
+Filtering only changes which tools appear in `tools/list`: it lowers the
+schema and description context a client pays for up front. Tool names, input
+schemas, and handler behavior stay frozen for every group. The initialize
+instructions name the loaded groups (or all groups). An unknown or empty
+group raises `INVALID_ARGUMENT` with the supported list and exit code 2
+before the stdio server starts, on both plain and `--json` invocations.
 
-```jsonc
-"mc-asset": {
-  "type": "local",
-  "command": ["npx", "-y", "mc-asset", "mcp"],
-  "enabled": true
-}
-```
+Tool names are frozen. Earlier drafts called the batch-edit tool
+`edit_asset`; the frozen name is `apply_asset_operations`.
 
-Fully restart the client after a config change — MCP servers load at startup.
-Config file names can differ between clients and change between their versions;
-check the client's own documentation when unsure. The guide at
-`docs/mcp-guide.md` carries per-client examples (Claude Code, Claude Desktop,
-Cursor, VS Code, Cline, OpenCode).
+Minecraft targets span `1.19.3` through `26.3`. Among the tools, twelve (`import_asset` through `validate_pack_asset`) exist for full CLI parity. Release history lives in [`CHANGELOG.md`](https://raw.githubusercontent.com/smile-minecraft/mc-asset/main/CHANGELOG.md).
+
+Capability base: full CLI parity — intake and source build, spatial
+transforms, palette and quantization, the deterministic pixelize
+pipeline, procedural generation, tiles and previews, animation sheets,
+and single-asset plus whole-pack validation.
+
+Pixel work never requires hundreds of per-pixel tool calls: authorship
+at pixel granularity travels through the ASCII Grid document, the batch
+operations array, or the editable `.mcpx` source returned inline. There
+is no `set_pixel` tool on purpose.
 
 ## The 31 MCP tools
 
-| Tool | What it does | Required inputs |
+| Tool | Reads | Writes | Result |
+|---|---|---|---|
+| `analyze_asset` | Raster image (PNG, JPEG, WebP) | Nothing | Read-only report: dimensions, palette, predicted alpha classification (never effective), pixel-art characteristics, recommendations |
+| `pixelize_asset` | Reference raster (PNG, JPEG, WebP; never `.mcpx`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic pipeline output: inline PNG image block and/or editable source |
+| `render_pixel_asset` | ASCII Grid: exactly one of inline `gridText` or a `gridPath` file, plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `apply_asset_operations` | Editable `.mcpx` source plus an operations array | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Applied count with per-operation statuses; atomic by default (first failure rolls back) |
+| `recolor_asset` | Editable `.mcpx` source or flat PNG, builtin material id or family id, optional region id, selection, style | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or recolored source with change counts |
+| `create_variants` | Editable `.mcpx` source or flat PNG, builtin material ids and/or family ids, selection, region, nameTemplate | Required explicit output directory (`force`, `mkdir`) | Per-entry `<stem>_<name>.png` plus `.mcpx`, each from the pristine source |
+| `validate_asset` | Asset file (PNG), optional explicit `.mcmeta` path used verbatim | Nothing | Read-only verdict with findings |
+| `import_asset` | Raster image (PNG, JPEG, WebP) plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `build_asset` | Editable `.mcpx` source plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or built source |
+| `transform_asset` | Raster image or `.mcpx`, one geometry flag (a selection raises `ARGUMENT_CONFLICT`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `scale_gui_asset` | Raster image or `.mcpx`, optional explicit `.mcmeta` path | Optional explicit PNG path (`force`, `mkdir`) | Scaled PNG (explicit path or inline image block) with the parsed scaling summary |
+| `quantize_asset` | Raster image or `.mcpx`, exactly one of a color count (`colors`) or `palette` (builtin material name or `.mcpx` path), optional `keepColors` (RGBA objects), optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `cleanup_asset` | Raster image or `.mcpx`, optional fix classes, optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `palette_asset` | Image, one `mode` (`extract` / `inspect`) | Nothing | Read-only report: unique colors, or distribution, roles, and contrast |
+| `material_asset` | None (`list`) or a builtin material name (`show` via `mode` + `name`) | Nothing | Read-only report: material list or color ramps |
+| `tile_asset` | Raster image or `.mcpx`, optional preview grid and match axes | Optional explicit PNG path (`force`, `mkdir`) | Seam and edge report, or preview PNG |
+| `generate_asset` | None (pattern + size + palette + seed) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic procedural inline PNG image block and/or editable source |
+| `preview_asset` | Raster image or `.mcpx`, one `mode` (`ascii` / `palette-map` / `scale` / `nine-slice` / `contact-sheet`) | Optional explicit PNG path (`scale`, `nine-slice`, `contact-sheet`), with `force` / `mkdir` | Read-only report, preview PNG, or contact-sheet pages |
+| `animate_asset` | Frames directory, sprite sheet, or one still image (`sweep`), one `mode` (`pack` / `sweep` / `unpack` / `reorder` / `resize` / `validate` / `preview`) | Explicit PNG path (`pack`, `sweep`, `preview`) or output directory (`unpack`, `reorder`, `resize`), with `force` / `mkdir` | Sheet PNG, frames, or read-only report |
+| `validate_pack_asset` | Resource pack root, plus optional vanilla tree and dependency roots | Nothing | Read-only verdict with findings and a coverage object |
+| `inspect_asset` | Editable `.mcpx` source or raster image (raster reads as a single base layer), one `mode` (`structure` / `view`), view-only `crop` and `scale` | Nothing | Read-only report (structure), or composited PNG image block plus metadata (view) |
+| `optimize_asset` | PNG files (1 to 256 explicit paths) or a directory (`inputDir`, up to 4096 PNGs, optional `recursive`) | Optional explicit PNG output path (single explicit input), or an output directory (`force`, `mkdir`) | Per-file report (source and result size, mode, candidates, chunks, warnings) plus totals; inline PNG image block for one input without an output |
+| `model_asset` | Java block/item model JSON, one `mode` (`inspect` / `validate` / `create` / `apply` / `export` / `preview` / `import-bbmodel` / `export-bbmodel`), optional pack, vanilla, and dependency roots | Optional explicit `.json` paths (model, item definition, blockstate), or an explicit `.png` path (`preview`), with `force` / `mkdir` | Read-only report (`inspect`, `validate`), the model document and generated bindings (`create`, `apply`, `export`), diagnostic PNG (`preview`), or Blockbench conversion artifacts |
+| `mcmeta_asset` | PNG sprite sheet (`animation`) or design sprite (`gui`), mode-specific parameters, version fields | Optional explicit `.mcmeta` output path (`force`, `mkdir`) | Generated `.mcmeta` text and metadata summary (writes file only with `outputPath`) |
+| `compare_assets` | Two same-size PNGs, `image` (`none` / `diff`), `scale` (1–16) | Optional explicit PNG output path (`force`, `mkdir`; only with `image: "diff"`) | Comparison report (dimensions, raw and visible difference counts, bounds) plus optional standard PNG image block (writes file only with `outputPath`) |
+| `style_asset` | Style presets and `.style.json` sources, raster images (`lint` one, `audit` many), one `mode` (`list` / `show` / `export-palette` / `create` / `lint` / `audit`) | Optional explicit `.mcpx` path (`export-palette`) or `.style.json` path (`create`), with `force` / `mkdir` | Preset list, resolved style, palette `.mcpx` text or file, the written style document, a style report, or a family audit |
+| `pack_asset` | Resource pack projects: one `mode` (`init` / `build` / `catalog` / `extract` / `check` / `package`), project directory, project path, vanilla tree, or client jar | The new project directory (`init`), generated textures, item definitions, and lockfile (`build`), read-only listings (`catalog` / `check`), copied files (`extract`, `force` / `mkdir`), or a reproducible zip (`package`, `force` / `mkdir`) | Report of the created project skeleton (`init`), build plan, output classifications, and write report (`build`), texture listing with families (`catalog`), extraction counts (`extract`), fix list (`check`), or delivery report (`package`) |
+| `entity_asset` | Builtin or custom entity layout and optional texture | Explicit template or preview paths (`force`, `mkdir`) | Layout inspection, texture validation, or diagnostic images |
+| `equipment_asset` | Namespace, id, layers and target version | Optional resource pack directory (`force`, `mkdir`) | Equipment definition and optional templates |
+| `font_asset` | Font spec and icon images | Optional definition, atlas and table paths (`force`, `mkdir`) | Font definition, atlas and icon table |
+| `particle_asset` | Frame directory or PNG / `.mcpx` frame | Required resource pack directory (`force`, `mkdir`) | Particle definition and frame textures |
+
+## Input semantics
+
+- Every file path is explicit. Producing tools never invent filenames;
+  read-only tools never write.
+- Every writing tool accepts the same optional output policy: `force`
+  (default false) replaces an existing target atomically, and `mkdir`
+  (default false) creates missing parent directories. With both omitted
+  the guard keeps its historical result and message byte for byte: an
+  occupied path is `OUTPUT_EXISTS`, a missing parent is `FILESYSTEM_ERROR`.
+  Neither flag derives a path from an input or invents a filename.
+- `profile` is one of `generic`, `minecraft:item`, `minecraft:block`,
+  `minecraft:gui`, `minecraft:particle`; omitted means `generic`.
+- `minecraftVersion` / `resourcePackVersion` (analyze, validate,
+  validate-pack) select the compatibility behavior; accepts release
+  versions `1.19.3` through `26.3` (for example `1.19.3`, `1.21.4`,
+  `26.3`) and resource-pack `N` or `N.M` (e.g. `84`, `97.1`),
+  normalized to `major.minor`. Omitted means engine defaults.
+- Subcommand tools merge CLI modes into a `mode` field: `palette_asset`
+  (`extract` / `inspect`), `material_asset` (`list` / `show`),
+  `style_asset` (`list` / `show` / `export-palette` / `create` / `lint` / `audit`),
+  `pack_asset` (`init` / `build` / `catalog` / `extract` / `check` / `package`),
+  `preview_asset` (`ascii` / `palette-map` / `scale` / `nine-slice` / `contact-sheet`),
+  `animate_asset` (`pack` / `sweep` / `unpack` / `reorder` / `resize` /
+  `validate` / `preview`).
+- `style_asset` carries the four builtin presets (`vanilla`, `soft`,
+  `fairy-flat`, `dark-frame`), each with twelve families and six roles
+  (`outline`, `shadow`, `dark`, `base`, `light`, `highlight`).
+  `list` reports the presets and, with `paths`, the custom `.style.json`
+  sources it can load; a `paths` entry that cannot load fails the call with
+  `STYLE_INVALID`. `show` takes `style` (builtin id or `.style.json` path)
+  and returns the resolved document plus its `extendsChain`. `export-palette`
+  takes `style` and `family` (a family id or `all`): without
+  `outputMcpxPath` the palette `.mcpx` text returns in the result, with it
+  the file is written (`force` replaces it). `create` takes `outputPath`
+  and `id`, plus optional `name` (defaults to the id), `extends` (defaults
+  to `vanilla`), `overrides` merged into the document, `force`, and `mkdir`.
+  A style file is strict: an unknown field, an enumeration value outside
+  its list, or a color that is not `#RRGGBB` is `STYLE_INVALID` naming the
+  field path, and other codes cover an unknown id (`STYLE_NOT_FOUND`), an
+  `extends` cycle (`STYLE_INHERITANCE_CYCLE`), a newer `formatVersion`
+  (`STYLE_UNSUPPORTED_VERSION`), and a family the style does not resolve
+  (`STYLE_FAMILY_NOT_FOUND`). The tool never rewrites a style file it did
+  not create.
+- `style_asset` in `lint` mode takes `inputPath` plus the optional `style`
+  (default `vanilla`) and `category`, and returns the frozen report: `mode`,
+  `path`, `style`, `category`, the same `metrics` block `analyze_asset`
+  reports under `styleMetrics`, `findings`, `skipped`, and `verdict`
+  (`pass`, `warnings`, `fail`). Each finding carries `code`, `level`,
+  `measured`, `threshold`, `message`, and `suggestion`; every code is a
+  warning except `STYLE_COLOR_BUDGET`. A metric with nothing to compare
+  reports no finding and a `skipped` reason instead. `category` applies that
+  category's threshold overrides, and an animation strip is measured as its
+  first frame (`firstFrameOnly: true`). The image is read only.
+- `style_asset` in `audit` mode takes `inputPaths` (2 to 256 texture paths)
+  plus the optional `style` and `baselinePath` (defaults to the first input),
+  and compares the group against one baseline: per-texture sizes, every pair's
+  mask overlap and palette overlap in permille, and the group minima. A size
+  mismatch is `STYLE_FAMILY_SIZE_DRIFT`, the lowest mask overlap below 800
+  permille is `STYLE_FAMILY_SILHOUETTE_DRIFT`, and the lowest palette overlap
+  below 500 permille is `STYLE_FAMILY_PALETTE_DRIFT`. Outputs follow input order.
+- `pack_asset` creates one resource pack project. `init` takes
+  `projectDir`, `namespace`, and `minecraftVersion` (all required) plus
+  optional `name` (defaults to the directory name), `description`
+  (defaults to the name), `style` (defaults to `vanilla`), and
+  `resourcePackVersion` (overrides the format the release version maps
+  to, while the release version stays in the document), with
+  `allowMinecraftNamespace` required for `namespace: minecraft`. One
+  preflighted batch writes `mc-asset.pack.json`, `pack/pack.mcmeta`, a
+  64x64 `pack/pack.png` placeholder icon, and the resource pack
+  directories, and the result reports the pinned format plus every file
+  and directory it created. The root metadata follows the target: from
+  resource pack format 65.0 it declares `min_format` and `max_format`
+  for that target and leaves the legacy `pack_format` out, below it the
+  document carries the single legacy major, and the generated document
+  is checked in memory before it is written. An unknown release version
+  or a namespace outside `[a-z][a-z0-9_.-]{0,63}` is
+  `INVALID_ARGUMENT`. An occupied path refuses the whole batch with
+  `PACK_INIT_CONFLICT` and a `conflicts` list of every relative path
+  already in place, and a symbolic link is `FILESYSTEM_ERROR` and never
+  written through; the tool takes no `force` and no `mkdir`. The project
+  document is read in strict mode by the commands that consume it: an
+  unknown field or a path leaving the project root is
+  `PACK_PROJECT_INVALID` naming the field, an unreadable path is
+  `PACK_PROJECT_NOT_FOUND`, and a newer `formatVersion` is
+  `PACK_PROJECT_UNSUPPORTED_VERSION`.
+- `pack_asset` in `catalog` mode lists the textures under a caller-given
+  vanilla tree containing `assets/`. It takes `vanillaPath` (required),
+  `category` (exact match), `page` (from 1), `pageSize` (at most 1000),
+  and `includeFamilies` (adds the mask family index). Each entry reports
+  path, category, decoded size, animation flag, and mask family key, and
+  the result reports `total` plus the current page. A tree without
+  `assets/` or a scan above budget is `PACK_CATALOG_INVALID`.
+- `pack_asset` in `extract` mode copies only `assets/` entries from a
+  caller-specified client jar into `outputDir` (required `jarPath` and
+  `outputDir`, optional `force` and `mkdir`). Absolute paths, `..`
+  segments, and encrypted entries are `PACK_ARCHIVE_INVALID`, as is a
+  damaged central directory; entry counts and decompressed bytes follow
+  the existing resource budgets. The result reports the extracted file
+  count and byte total.
+- `pack_asset` in `check` mode merges pack validation with per-texture style
+  measurement. It takes `projectPath` (required) plus optional `vanillaPath`
+  and `minecraftVersion`. Findings group by code with counts; the fix list
+  orders error codes first, then by descending count, then by code byte order.
+  The verdict fails when pack validation fails or any texture hits the color
+  budget error, otherwise warnings stay warnings.
+- `pack_asset` in `package` mode writes the built pack directory as a
+  reproducible zip. It takes `projectPath` (required) and `outputPath`
+  (required `.zip`), plus optional `force` and `mkdir`. Project documents,
+  recipe directories, lock files, dot segments, and `__MACOSX` entries never
+  ship; the zip root is `pack.mcmeta`; entries sort by UTF-8 byte order with
+  fixed timestamps. The result reports the output path, file count, and byte
+  total.
+- `pack_asset` in `build` mode executes recipe-driven asset builds for a resource pack project (§10.2). It requires `projectPath` (pointing to `mc-asset.pack.json`), and accepts optional `recipe` (a single recipe file; omitted reads every `*.recipe.json` in `recipeDir` in byte-sorted order) and optional `dryRun` (boolean). It executes the three-stage build: memory-only parse and planning, output classification against `mc-asset.lock.json` and disk state (`new`, `own-clean`, `own-modified`, `foreign`), and atomic writes followed by updating `mc-asset.lock.json`. If any planned output is `own-modified` or `foreign`, the call is refused with `PACK_BUILD_CONFLICT` and `details.conflicts`, writing nothing. Lockfile errors raise `PACK_LOCK_INVALID` or `PACK_LOCK_UNSUPPORTED_VERSION`, recipe errors raise `RECIPE_INVALID`, `RECIPE_UNSUPPORTED_VERSION`, `RECIPE_OUTPUT_CONFLICT`, `RECIPE_VERSION_UNSUPPORTED`, or `RECIPE_SOURCE_MISSING`. Build errors also raise `PACK_LOCK_INVALID` / `PACK_LOCK_UNSUPPORTED_VERSION` (lockfile), and `model` / `itemDefinition` steps generate model (`models/item/<item>.json`) and item definition (`items/<item>.json`) documents following the templates in §5.4 with `kind: model` / `kind: itemDefinition` lock entries; item definitions require resource-pack format 46.0 or higher, missing models raise `PACK_BROKEN_REFERENCE`, and a `minecraft` namespace without `override: true` is `RECIPE_INVALID`. With `dryRun: true`, planning and classification run without writing files or updating the lockfile. The result reports `mode: "build"`, `recipeId`, `outputs` array of planned paths and classifications, `completed` list, and `dryRun`.
+- `apply_asset_operations` takes an array of operation objects, each
+  with a `type` (the Core batch vocabulary: the nine pixel operations
+  `setPixel`, `clearPixel`, `drawLine`, `drawRect`, `fillRect`,
+  `floodFill`, `ellipse`, `polygonFill`, `strokeMask`, plus layer and
+  region operations, `stampRect`, `regionFromSelection`, and the rest)
+  plus its per-type arguments.
+  `atomic` defaults to true; with `atomic: false` every operation runs
+  and the result reports per-operation applied/failed statuses instead
+  of rolling back. Pixel operations accept an optional
+  `selection` expression; an empty match refuses the write with
+  `EMPTY_SELECTION` and rolls the batch back.
+- `outline` is the twenty-sixth operation `type`. It frames the
+  non-transparent pixels of one `layerId`, on the body edge (`inside`,
+  default) or on the empty cells touching the body (`outside`), in five
+  modes: `tinted` (darkened adjacent body colour, integer HSL),
+  `selective` (backlit side only, light at the top left), `uniform` (a
+  required `#RRGGBB` colour), `black`, and `strip` (an existing frame
+  becomes the neighbouring interior colour). `color` on any other mode is
+  `INVALID_ARGUMENT`; `family` accepts one of the twelve builtin families
+  and snaps the derived colour to the closer `outline` or `shadow` step of
+  the builtin vanilla ramp while `snapFamilies` is true, otherwise an
+  unknown family id is `INVALID_ARGUMENT`. `luminanceDropPermille`
+  (default 120), `saturationRatioPermille` (default 1000), and
+  `maxHueOffsetDegrees` (default 5) are integers; the last one is recorded
+  for style checks and never changes the output. It accepts the same
+  optional `selection`. The per-type table is in `docs/cli-surface.md`.
+- Selection expressions name atoms (`all`, `rect:x,y,w,h`, `region:id`,
+  `alpha[:layer]`, `color[:layer]:r,g,b,a`, `connected[:layer]:x,y`) or
+  a JSON AST object (`{"op": "union" | "intersect" | "subtract" |
+  "invert", "operands": [...]}`), capped at depth 32 and 1024 nodes.
+  `polygonFill` takes at most 4096 points; a self-intersecting ring is
+  `SELF_INTERSECTING_POLYGON`, and holes are unsupported.
+- `apply_asset_operations` accepts an optional `feedback` object
+  (`image`: `none` / `full` / `changed`; `scale`: integer 1–16;
+  `crop`: selection expression; `diff`: `none` / `summary`). Absent
+  `feedback` still returns the same report fields; its inline PNG is a
+  standard image content block instead of text bytes. With
+  `feedback`, the result carries a `feedback` object (`image`,
+  `imageIncluded`, optional `noVisibleChange`, optional `diff` with
+  `raw` / `composited` / `structural` / `outsideSelectionUnchanged`)
+  and never duplicates PNG bytes in the text block: an included image
+  travels as a standard image content block (`type: "image"`,
+  `mimeType: "image/png"`). `changed` renders the composited
+  change bounds (the crop is ignored) and reports `noVisibleChange`
+  instead of an image when nothing visible moved; guide pixels (grids,
+  checkers) never enter artwork bytes. A `crop` with `none` is
+  `INVALID_ARGUMENT`.
+- `inspect_asset` takes `inputPath` plus `mode`: `structure` returns
+  layers (bounds, area, visibility, raw RGBA color usage), regions
+  (identity, bounds, area only), and overlaps; `view` returns the
+  composited PNG as an image block plus the six-key metadata, with the
+  same crop/scale/1024px-edge rules as the top-level `inspect` command.
+  View scale defaults to 1 and is explicit when given, so the inline
+  small-image auto-scale below never applies to `view`.
+- `recolor_asset` requires either `material` or `family` (mutually exclusive: neither is `INVALID_ARGUMENT`, both is `ARGUMENT_CONFLICT`). `style` defaults to `vanilla`. `selection` limits the write scope, restoring unselected pixels verbatim.
+- `create_variants` requires at least one of `materials` or `families` (neither is `INVALID_ARGUMENT`; both coexist producing the union of both, and colliding output filenames raise `ARGUMENT_CONFLICT`). `nameTemplate` supports `{stem}` and `{name}` (defaulting to `{stem}_{name}`).
+- On the material path, flat PNG pixels map by integer luminance bands (<96 shadow, 96–159 base, ≥160 highlight) onto the target material palette. On the palette family path (`family` / `families`), role-aware sources map roles directly to the family roles (`outline`, `shadow`, `dark`, `base`, `light`, `highlight`) while `accent` and `custom` follow the six integer luminance bands; flat PNG sources map by the six bands (<43 outline, 43–85 shadow, 86–127 dark, 128–170 base, 171–213 light, ≥214 highlight); outline pixels (adjacent to transparency or canvas boundary) are forced to the target family's `outline` color; fully transparent pixels stay byte-identical including hidden RGB; translucent pixels are forced to fully opaque ramp colors. A missing region keeps `REGION_NOT_FOUND`. Each variant starts from the same pristine source; JPEG and WebP are still refused.
+- The full per-type parameter table lives in the “Batch Operations Specification”
+  section of [CLI Surface](https://raw.githubusercontent.com/smile-minecraft/mc-asset/main/docs/cli-surface.md); both surfaces share that JSON shape.
+- `scale_gui_asset` takes `size` (`N` or `WxH`), an optional
+  `mcmetaPath` (omitted means `stretch`), and optional version fields;
+  output is PNG only.
+- `optimize_asset` takes either `inputPaths` (1 to 256 explicit PNG files) or `inputDir` (a directory containing PNG files, up to 4096 PNGs, optional `recursive` defaulting to false). Giving both raises `ARGUMENT_CONFLICT`; giving neither raises `INVALID_ARGUMENT`. In directory mode:
+  - Relative paths are traversed in strict UTF-8 byte order and preserved under `outputDir`.
+  - Symbolic links are never followed: any symlink in the scan scope raises `FILESYSTEM_ERROR` (`symlink-not-supported`).
+  - Source and output directories must be disjoint and cannot contain or alias each other (`ARGUMENT_CONFLICT`).
+  - Preflight enforces budget limits before writing: at most 4096 PNGs, at most 256 MiB source size, and at most 16,777,216 total decoded pixels (`RESOURCE_LIMIT_EXCEEDED`).
+  - Non-PNG regular files (`.mcmeta` etc.) are skipped and never copied; a directory with no PNGs raises `INVALID_ARGUMENT`.
+  - Directory mode accepts only `outputDir` (which must already exist unless `mkdir` is true) or `dryRun: true`; single-file `outputPath` or embedding is refused.
+- Other `optimize_asset` fields: optional `mode` (`auto` default, `rgba`, `rgb`, `grayscale`, `grayscale-alpha`, `indexed`), `ancillary` (`preserve` default, `strip`), `dryRun`, `outputPath` (exactly one explicit input), and `outputDir`. For explicit inputs, several inputs need `outputDir` or `dryRun`; otherwise the tool raises `INVALID_ARGUMENT`. A forced `mode` that cannot hold the pixels exactly is `OPTIMIZE_MODE_NOT_EXACT`.
+- `model_asset` takes `mode` plus the fields that mode needs: `inputPath`
+  (`inspect`, `validate`, `apply`, `export`, `preview`), `spec` (`create`), `operations`
+  (`apply`, 1 to 1000), `binding` (`export`), `packPath` / `vanillaPath` /
+  `dependencyPaths` (`inspect`, `validate`, `preview`; `packPath` also `export`),
+  `outputPath`, `itemOutputPath`, and `blockstateOutputPath`. A field the
+  mode does not accept is `INVALID_ARGUMENT` naming the field and the mode.
+  Model support covers cuboid `elements` only.
+- `model_asset` preview defaults to three panels; `view: "isometric"` selects one panel and `viewDirection` sets its camera. `display` instead selects a display slot and cannot be combined with `view`. `lighting: true` applies fixed face shading based on `gui_light`; `tint` colors every face with `tintindex`, while `tints` maps individual indices to colors; `tint` and `tints` cannot be combined. `size` is 64, 128 or 256. Without `outputPngPath`, the PNG is an image block; otherwise it is written to that path. Missing textures and unsupported features are reported as partial coverage. Ambient occlusion, world lighting, shadows and game poses are not reproduced; game-client appearance is unverified.
+- `validate_pack_asset` takes an optional `vanillaPath` and ordered `dependencyPaths` (earlier entries win). Its reference checks include equipment, particle, font, sound, post-effect and waypoint-style resources as well as models and blockstates. Unsupported or unresolved checks are reported in coverage.
+- Recipe builds also generate block models and blockstates, entity templates, equipment, fonts and particles. `check` verifies generated outputs recorded in the lock; locked generated textures are excluded from hand-painted style and unreferenced-texture findings.
+- `entity_asset` supports `inspect`, `template`, `validate` and `preview`; the preview is diagnostic and has not been verified in a game client. `equipment_asset` requires a target version; only humanoid, humanoid_leggings and wings have verified template layouts, and `template: false` emits a definition alone. `font_asset` accepts exactly one of `spec` and `specPath`. `particle_asset` writes a definition and frames to `outputDir`, and overrides existing particle types rather than adding new ones. These tools expose `force` and `mkdir` like every other writing tool.
+- `transform_asset` / `animate_asset` accept `nearest` / `box` /
+  `pixel-aware` for `resizeMode`.
+- When an output path is omitted, the artifact is returned in the tool
+  result: a PNG as a standard image content block, a `.mcpx` as text.
+  A written PNG keeps the original bytes; pass an output path whenever
+  exact bytes matter, because the inline block is a display preview that
+  may be nearest-upscaled (see Inline images below).
+- Inline images: every inline PNG arrives after the JSON text block as
+  `{"type": "image", "mimeType": "image/png", "data": "<base64>"}`. The
+  text block never repeats those bytes. When an inline PNG's original
+  long edge is below 64, it is nearest-upscaled by the smallest integer
+  factor that reaches 64 (at least 2, capped at 16); the factor is
+  reported as `imageScale` in the text metadata (omitted at 1), while
+  `width` / `height` stay the source dimensions. A call with an explicit
+  display scale (`preview_asset scale`, `inspect_asset view` scale,
+  `compare_assets` scale) never auto-upscales, and a call with an output
+  path returns no image block at all.
+
+## Output semantics
+
+- `analyze_asset` adds one block to its report, `styleMetrics`: the frozen
+  integer style measurement (opaque pixels, colors, levels, dynamic range,
+  TL-BR, coverage, margin, outline pixels, outline gap and hue offset, hue
+  bins, highlight and buffer, dither, main axis, and `firstFrameOnly`). Its
+  existing fields are unchanged, and the image is still only read.
+- Read-only tools (`analyze_asset`, `validate_asset`, `palette_asset`,
+  `material_asset`, `validate_pack_asset`) return reports;
+  `validate_asset` reports `fail` with findings rather than raising.
+  In `style_asset`, `list` and `show` are read-only; `export-palette` and
+  `create` write only to their explicit output path, and the style sources
+  they read stay unchanged. `pack_asset` writes a new project directory
+  once (`init`), or builds generated textures and updates `mc-asset.lock.json` (`build`).
+- Validation reports carry `coverage: {status, skipped}`; `partial`
+  lists each skipped check with its kind and reason, and never changes
+  the exit code.
+- Mixed tools (`tile_asset`, `preview_asset`, `animate_asset`) return
+  reports in read-only modes and write only to the explicit output
+  path or directory in writing modes.
+- Producing tools return the applied count, per-operation statuses,
+  warnings, and either the explicit paths written or the inline artifacts
+  (image blocks for PNGs, text for `.mcpx` / `.json` / `.mcmeta`).
+- `optimize_asset` and `model_asset` accept `force` and `mkdir` like the other
+  writing tools, and never write in place. With both omitted an existing output
+  is `OUTPUT_EXISTS` and a missing parent directory is `FILESYSTEM_ERROR`;
+  `force` replaces a whole target atomically and `mkdir` creates missing
+  parents. Every target is checked before the first
+  byte is written; aliases of an input, symlink targets, and symlinked parent
+  directories are refused. Multi-file writes commit each target atomically rather
+  than as a transaction: if a write fails midway, files already committed stay,
+  and error details report `completed`, `failedTarget`, and `notStarted`.
+  Without an output path the result carries the PNG as a standard image
+  content block (`type: "image"`, `mimeType: "image/png"`) plus the
+  metadata text; `modelText`, `itemText`, and `blockstateText` remain
+  text fields.
+- `optimize_asset` and `model_asset` report pixel equality, structure, and
+  reference validity only. No game client renders the result, so appearance
+  and in-game behavior are not verified. `model_asset` in `preview` mode is
+  a diagnostic view, not a game renderer.
+
+## Error model
+
+A failed tool call returns one JSON text block with `isError: true`. Its
+`code` and `message` stay the frozen pair the CLI reports: the `[CODE] `
+prefix is removed and CLI-only `--force` / `--mkdir` sentences are dropped.
+MCP carries those options as the `force` and `mkdir` input fields, not as
+flags, so the message text never changes when they are supplied. `details`
+appears only when the underlying failure carries it. Clients should branch
+on `code`, not on message text.
+
+Some errors can add an optional, path-free `hint` after those fields: a
+short next step for a failure whose remedy is unambiguous. Every tool
+surface (image, model, and entity) uses the same optional hint field and the
+same conditions below, so the field has one meaning across the whole MCP
+surface. It is advisory — absence is normal and must never be treated as a
+contract violation.
+
+| Code | Condition | `hint` |
 |---|---|---|
-| `analyze_asset` | Read-only raster report: dimensions, palette, predicted alpha classification, pixel-art heuristics, recommendations. | `path` |
-| `pixelize_asset` | Runs a reference raster through the deterministic pixelize pipeline; returns PNG bytes and/or `.mcpx`. | `inputPath`, `size` |
-| `render_pixel_asset` | Renders an ASCII Grid into PNG and/or `.mcpx`, with an optional post-parse batch. | exactly one of `gridPath` / `gridText` |
-| `apply_asset_operations` | Applies a batch of pixel/layer/region operations to an `.mcpx` source in one call. | `sourcePath`, `operations` |
-| `recolor_asset` | Recolors an `.mcpx` source or flat PNG with one material or palette family, optionally scoped to a region or selection. | `sourcePath`, exactly one of `material` or `family` |
-| `create_variants` | Creates PNG and `.mcpx` variants from one pristine source for the requested materials and/or families. | `sourcePath`, at least one of `materials` or `families`, `outputDir` |
-| `validate_asset` | Read-only verdict over a PNG and an optional `.mcmeta`; `fail` is a normal result. | `path` |
-| `import_asset` | Decodes a raster (PNG/JPEG/WebP) into the canvas, with an optional batch. | `inputPath` |
-| `build_asset` | Builds an `.mcpx` source into PNG bytes and/or re-serialized source. | `sourcePath` |
-| `transform_asset` | Applies one geometry operation: `flip`, `rotate`, `crop`, `pad`, `translate`, or `resize`. | `inputPath` + exactly one geometry flag |
-| `scale_gui_asset` | Scales a GUI sprite with the mcmeta stretch/tile/nine_slice mapping; PNG only. | `inputPath`, `size` |
-| `quantize_asset` | Reduces distinct colors to a target count or an explicit palette, with reserved colors and an optional selection. | `inputPath`, one of `colors` or `palette` |
-| `cleanup_asset` | Detects, and optionally fixes, pixel defects (`isolated`, `noise`, `cluster`, `fringe`, `outlier`, `hole`, `aa`). | `inputPath` |
-| `palette_asset` | Read-only palette `extract` / `inspect` report (unique colors, distribution, roles, contrast). | `mode`, `inputPath` |
-| `material_asset` | Read-only `list` / `show` over the builtin materials. | `mode` (`name` for `show`) |
-| `tile_asset` | Seam, edge-repetition, and brightness analysis, with an optional tiled preview PNG. | `inputPath` |
-| `generate_asset` | Deterministic procedural texture from pattern, size, palette, and seed. | `pattern`, `size`, `palette`, `seed` |
-| `preview_asset` | `ascii` / `palette-map` reports, `scale` / `nine-slice` guide PNGs, or `contact-sheet` pages. | `mode` (+ mode fields) |
-| `animate_asset` | Animation sheets: `pack`, `sweep`, `unpack`, `reorder`, `resize`, `validate`, `preview`. | `mode` + that mode's input path (`layout` for `pack` / `unpack` / `preview`) |
-| `validate_pack_asset` | Read-only whole-pack scan: namespaces, models, textures, atlases, dependency/vanilla resolution, version targeting, with a coverage object in the report. | `packPath` |
-| `inspect_asset` | Read-only `structure` (layers with bounds/area/visibility/raw RGBA color usage, regions with identity/bounds/area only, overlaps) or `view` (composited PNG image block plus six-key metadata). | `inputPath`, `mode` (`structure` / `view`; view-only `crop` and `scale`) |
-| `optimize_asset` | Lossless PNG re-encoding into the smallest exact encoding (or the source kept), with a per-file report; `dryRun`, explicit `outputPath` / `outputDir`, or directory `inputDir` (up to 4096 PNGs, `recursive`). | `inputPaths` or `inputDir` |
-| `model_asset` | Java block/item model JSON (cuboid `elements` only): `inspect`, `validate`, `create`, `apply`, `export`, `preview` (diagnostic three-view, isometric or display-slot PNG), `import-bbmodel`, `export-bbmodel`. Reports structure and reference validity, not rendered appearance. | `mode` (+ the mode's fields) |
-| `mcmeta_asset` | Generates `.mcmeta` animation or GUI scaling document from PNG dimensions; optional `outputPath` (`force`, `mkdir`). Without `outputPath` returns `mcmetaText`. | `mode` (`animation` / `gui`), `inputPath` |
-| `compare_assets` | Compares two same-size PNGs: raw RGBA and visible differences, bounds, and optional diagnostic PNG (`image: "diff"`, `scale`, optional `outputPath`). | `beforePath`, `afterPath` |
-| `style_asset` | Style presets (`list`/`show`), palette export (`export-palette`), document authoring (`create`), style check (`lint`), and silhouette/palette family comparison (`audit`). | `mode` (+ mode fields) |
-| `pack_asset` | Pack project scaffolding, recipe builds, catalog, extraction, checks and zip delivery. | `mode` (+ mode fields) |
-| `entity_asset` | Inspect layouts, create templates, validate textures or render diagnostic previews. | `mode` |
-| `equipment_asset` | Generate equipment definitions and optional templates. | `namespace`, `id`, `layers`, target version |
-| `font_asset` | Build bitmap atlases, font definition and icon table. | Exactly one of `spec` or `specPath` |
-| `particle_asset` | Generate a particle definition and ordered frame textures. | `inputPath`, `outputDir`, `namespace`, `id` |
+| `OUTPUT_EXISTS` | an explicit output path is already occupied | `Use a different outputPath or remove the existing file.` |
+| `EMPTY_SELECTION` | a selection or crop expression matched no pixels | `Widen the selection expression or omit it.` |
+| `FILESYSTEM_ERROR` | the parent or output directory is missing | `Create the parent directory first.` |
+| `RESOURCE_LIMIT_EXCEEDED` | an image edge limit (crop, view, or preview) was exceeded | `Use crop/scale, or a smaller preview size.` |
+| `PACK_BUILD_CONFLICT` | planned outputs conflict with the lockfile or disk | `Run pack check and resolve the conflicting paths.` |
 
-`inspect_asset` takes `inputPath` (an `.mcpx` source or a raster image; raster reads as a single base layer) plus `mode`. `structure` takes no `crop` or `scale`. `view` accepts an optional `crop` selection expression and an optional integer `scale` 1–16 (default 1, nearest). The view returns the composited PNG as a standard image block (`type: "image"`, `mimeType: "image/png"`) plus metadata, with no duplicate `pngBase64` in the text block. Outputs wider than the 1024px edge are `RESOURCE_LIMIT_EXCEEDED` with a crop hint. The small-image auto-scale (a pre-scale long edge below 128 scales up toward 128, capped at 16) applies to `apply_asset_operations` feedback images only, never to inspect view.
+All other codes omit `hint`, and a code above omits it when the message
+points at a different cause — for example a polygon point budget, a pack
+budget, or an unreadable input. The hint never carries a caller-supplied or
+internal path; `message` and `details` remain the only fields where paths
+appear. It never suggests a CLI flag.
 
-Required-input notes that the schema alone does not show: `pixelize_asset`
-raises `INVALID_ARGUMENT` when `size` is omitted, and `animate_asset` requires
-`layout` for `pack`, `unpack`, and `preview`. `transform_asset` cannot combine
-a `selection` with a geometry operation (`ARGUMENT_CONFLICT`), and
-`optimize_asset` takes 1 to 256 explicit PNG paths or a directory (`inputDir`, up to 4096 PNGs, `recursive`, preserving relative directory structure) and never rewrites them; in directory mode, budgets (256 MiB source, 16,777,216 pixels) and non-overlapping directory checks are enforced; several explicit inputs or directory mode need `outputDir` or `dryRun`, and a forced `mode` that cannot hold the pixels exactly is `OPTIMIZE_MODE_NOT_EXACT`. `model_asset` rejects fields its `mode` does not accept with `INVALID_ARGUMENT`, and `export` with `binding.item` needs a version of pack format 46.0 or later; `preview` renders diagnostic three-view, isometric or display-slot images (`size` 64/128/256, optional `outputPngPath`; without a path the image returns as an image block). `lighting` applies fixed face shading, `tint` colors faces with a tint index, and `tints` maps indices to colors. Unsupported content yields partial coverage; world lighting, ambient occlusion, shadows and game poses are omitted. Neither tool accepts `force` or `mkdir`; an existing output is `OUTPUT_EXISTS`. Neither verifies appearance: no game client renders the result.
-`mcmeta_asset` accepts `mode` (`animation` or `gui`) and PNG `inputPath`, with mode-specific geometry and optional version gates; without `outputPath` it returns `mcmetaText`. `compare_assets` compares two same-size PNGs and reports raw/visible differences and bounds; `outputPath` requires `image: "diff"`. Both tools enforce safe-output preflights and never rewrite sources.
-`material_asset` requires `name` only for `show`. `inspect_asset` `structure`
-refuses `crop`/`scale` with `INVALID_ARGUMENT`; an empty view crop is
-`EMPTY_SELECTION`.
+## Command Reference
+
+| Category | Command | Description |
+|---|---|---|
+| **Intake & Build** | `import <image>` | Decodes PNG, JPEG, or WebP to PNG and/or `.mcpx`. |
+| | `render <grid>` | Compiles ASCII grid (`.grid`) to PNG and/or `.mcpx`. |
+| | `build [source]` | Builds `.mcpx` source file or stdin (`--stdin`) to PNG. |
+| **Transform & Geometry** | `transform <input>` | Spatial operations: `--flip`, `--rotate`, `--crop`, `--pad`, `--resize`, `--translate`. |
+| **Color & Cleanup** | `quantize <input>` | Color reduction to a count (`--colors <N>`) or an explicit palette (`--palette`), with `--keep-color`. |
+| | `cleanup <input>` | Artifact removal (`--fix isolated,noise,outlier`). |
+| | `palette extract` | Extracts palette from image. |
+| | `palette inspect` | Detailed palette analysis and role mapping. |
+| | `material list` | Lists built-in Minecraft materials. |
+| | `material show` | Shows color ramps for a material. |
+| | `recolor <source>` | Remaps `.mcpx` colors using a material ramp. |
+| | `variant <source>` | Generates multiple material variants into `--output-dir`. |
+| **Generation & Tiles** | `generate <pattern>` | Deterministic procedural texture generation (`--seed <int>`). |
+| | `tile <input>` | Seam measurement and automatic tile correction. |
+| | `preview <input>` | Visual previews: `--ascii`, `--palette-map`, `--scale <N>`, `--nine-slice`. |
+| | `gui-scale <input>` | Scales a GUI sprite to `--size <N\|WxH>` with the mcmeta stretch/tile/nine_slice mapping. |
+| **Animation** | `animate pack` | Packs frame directory into sprite sheet. |
+| | `animate unpack` | Unpacks sprite sheet into frame directory. |
+| | `animate reorder` | Re-sequences animation frames. |
+| | `animate resize` | Rescales animation frames. |
+| | `animate validate`| Validates frame counts and layout against `.mcmeta`. |
+| | `animate preview` | ASCII or diagnostic preview of animation sequence. |
+| | `mcmeta animation\|gui` | Generates `.mcmeta` animation or GUI scaling document from PNG dimensions (`--output`, `--stdout`). |
+| **Validation** | `analyze <image>` | Read-only metric analysis (colors, alpha, dimensions). |
+| | `inspect <input>` | Read-only structure report or composited view (`--mode structure\|view`, `--crop`, `--scale`). |
+| | `validate <asset>` | Validates single asset texture and optional `.mcmeta`. |
+| | `validate-pack <path>`| Validates entire resource pack root directory. |
+| | `compare <before> <after>` | Compares two same-size PNGs; reports raw RGBA and visible differences with optional diagnostic PNG (`--output`, `--stdout`, `--scale`). |
+| **Optimization & Models** | `optimize <input...>` or `--input-dir <dir>` | Lossless PNG re-encoding into the smallest exact encoding, or the source bytes kept (`--output`, `--output-dir`, `--stdout`, `--dry-run`, `--mode`, `--ancillary`, `--recursive`). |
+| | `model inspect\|validate <file>` | Read-only report on a Java block/item model JSON (structure, UV, rotation, display, references). |
+| | `model create\|apply\|export` | Builds, edits, or places a Java model (cuboid `elements`) and its item definition and blockstate. |
+| | `model preview <file>` | Diagnostic three-view, isometric or display-pose PNG; reports unsupported content. |
+| | `model import-bbmodel\|export-bbmodel` | Convert supported model data and textures to or from Blockbench projects. |
+| **Entity & resources** | `entity inspect\|template\|validate\|preview` | Inspect box-UV layouts, make templates, validate textures and preview four views. |
+| | `equipment <id>` | Generate equipment definitions and supported templates. |
+| | `font <spec>` / `particle <frames>` | Build bitmap fonts or particle definitions and textures. |
+| **Agent Interface** | `mcp` | Starts the stdio MCP server; `--toolsets <list>` selects the `core`, `textures`, `models`, or `pack` groups (repeatable, comma-separated, default `all`). |
+
+### Generate animation and GUI metadata (`mcmeta`)
+
+```sh
+mc-asset mcmeta animation sheet.png --frame-size 16 --frametime 2 --frames '[0,{"index":1,"time":4},0]' --minecraft-version 1.21.2 --output sheet.png.mcmeta
+mc-asset mcmeta gui panel.png --type nine_slice --border 4 --stretch-inner --resource-pack-version 42 --stdout
+```
+
+- **`animation`**
+  - Required: `--frame-size <N|WxH>` (a single row or column of equal frames dividing the PNG; grids are not accepted).
+  - Optional: `--frametime <int>` (default `1`), `--frames <json>` (frame indices or `{index,time}` objects with positive integer times), `--interpolate`.
+- **`gui`**
+  - Required: `--type <stretch|tile|nine_slice>`; `nine_slice` also requires `--border <N|json>` with non-negative `left`, `top`, `right`, `bottom` and a positive center.
+  - Optional: `--stretch-inner` (`nine_slice` only). GUI scaling requires pack format `16.0` (`stretch_inner` requires `42.0`); see [`docs/cli-surface.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/cli-surface.md) for version gates and output options.
+
+### Compare PNG changes (`compare`)
+
+```sh
+mc-asset compare before.png after.png --json
+mc-asset compare before.png after.png --output diff.png --scale 4
+mc-asset compare before.png after.png --stdout --json > diff.png
+```
+
+Compares two same-size PNGs and reports `rawChangedPixels`, `visibleChangedPixels`, `rawBounds`, and `visibleBounds`. With `--output` or `--stdout` (`--scale 1..16`, longest edge at most 1024px), it writes a diagnostic marker PNG where visible changes are magenta (`255,0,255,255`), raw-only alpha-zero RGB changes are cyan (`0,255,255,255`), and unchanged pixels are transparent.
+
+## Watch mode
+
+`render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below. `pack dev` is the pack-project form of the same loop: it always watches, and adds an optional safe mirror into a resource pack directory (see the pack section).
+
+- **Debounce and serialization**: filesystem events are coalesced in a 100 ms window; a change arriving while a run is in progress queues exactly one later run, so runs never overlap.
+- **Failure policy**: a failing run is logged and watching continues; a failed run never changes the final exit code. `SIGINT` closes every watcher, cancels pending work, and exits 0.
+- **Explicit outputs**: output paths never become implicit. Watch mode allows the same explicit targets to be overwritten on each re-run; `--in-place` keeps its existing rules and refuses `--force` as usual.
+- **Exact watch scope**: `render` watches the grid file (positional or `--input`) and an `--operations <path>` file; `--source` is an output and is not watched. `build` watches the `.mcpx` source (positional or `--input`) and an `--operations <path>` file; with `--stdin` there is no source file to watch. `model preview` watches the model JSON and the roots given by `--pack`, `--vanilla`, and each `--dependency`; directory roots are watched recursively so nested texture edits fire; `--texture` belongs to `model export-bbmodel` and is refused by preview, so it is not watched.
+- **One-shot fallback**: when there is no file input to watch (for example `build --stdin` without `--operations`) or every watcher fails to open (for example a missing input path), the command runs once, reports why it is not watching, and exits with that run's code instead of waiting forever.
 
 ## Batch operations
 
-`apply_asset_operations` (and `--operations` on the CLI `import`, `render`, and
-`build` commands) take a JSON array of operation objects. MCP also accepts a
-bare array or an `{"operations": [...]}` envelope.
+Batch pixel edits can be applied to `import`, `render`, and `build` via `--operations <path>` or `--operations -` (stdin).
 
+Format is JSON array of operations:
 ```json
 [
   { "type": "setPixel", "x": 0, "y": 0, "color": "#FF0000FF" },
   { "type": "drawLine", "from": [0, 0], "to": [15, 15], "color": "#00FF00FF" },
+  { "type": "drawRect", "rect": { "x": 2, "y": 2, "width": 4, "height": 4 }, "color": "#0000FFFF" },
   { "type": "fillRect", "rect": { "x": 8, "y": 8, "width": 4, "height": 4 }, "color": "#FFFF00FF" },
   { "type": "floodFill", "x": 3, "y": 3, "color": "#FF00FFFF" },
-  { "type": "clearPixel", "x": 0, "y": 0 }
+  { "type": "clearPixel", "x": 0, "y": 0 },
+  { "type": "ellipse", "rect": { "x": 1, "y": 1, "width": 6, "height": 4 }, "color": "#FF0000FF", "mode": "fill" },
+  { "type": "polygonFill", "points": [[0, 0], [4, 0], [2, 3]], "color": "#00FF00FF" },
+  { "type": "strokeMask", "layerId": "base", "source": "alpha:base", "color": "#FFFFFFFF" },
+  { "type": "outline", "layerId": "base", "mode": "tinted", "family": "gold" }
 ]
 ```
 
-There are twenty-six operation `type` values: the ten pixel operations
-`setPixel`, `clearPixel`, `drawLine`, `drawRect`, `fillRect`, `floodFill`,
-`ellipse`, `polygonFill`, `strokeMask`, and `outline`, plus layer operations
-(`createLayer`, `removeLayer`, `renameLayer`, `reorderLayer`,
-`duplicateLayer`, `mergeLayer`, `clearLayer`, `fillLayer`, `moveLayer`),
-region operations (`createRegion`, `removeRegion`, `renameRegion`,
-`reorderRegion`, `setRegionPixel`), `stampRect`, and `regionFromSelection`.
-Each object carries its per-type
-arguments; colors are `transparent`, `#RRGGBB`, or `#RRGGBBAA`. Every operation
-accepts an optional string `id`, unique within one batch.
+The same JSON shape is accepted by `apply_asset_operations` on the MCP surface: a bare array or an `{"operations": [...]}` envelope; an empty array is a valid no-op. Every operation accepts an optional string `id` (unique within one batch). `layerId` defaults to the sole layer on single-layer canvases; set it explicitly when the canvas has more than one layer (`regionFromSelection`, `mergeLayer`, and the region operations take no `layerId`). Colors are `transparent`, `#RRGGBB`, or `#RRGGBBAA`; coordinates are integers, never rounded.
 
-Execution is atomic: with `atomic` left at its default `true`, the first failing
-operation rolls the whole batch back. With `atomic: false` every operation runs
-and the result reports per-operation applied/failed statuses instead. The nine
-pixel operations accept an optional `selection` expression; only selected pixels
-are written and every unselected raw byte is restored verbatim, including hidden
-RGB under alpha 0. A selection that matches no pixels refuses the write with
-`EMPTY_SELECTION` and rolls the batch back. The full per-type parameter table lives in
-the “Batch Operations Specification” section of `docs/cli-surface.md`.
+The nine pixel operations accept an optional `selection` (a selection-expression atom string or object, same grammar as `--selection`). Only selected pixels are written; every unselected raw byte is restored verbatim, including hidden RGB under alpha 0. `fillRect` may omit `rect` when `selection` is present (the fill covers the selection bounds, clipped by the selection). The three shapes follow the frozen integer geometry and selection clipping: `ellipse` fills or outlines the ellipse inscribed in `rect` (`mode` is required, `fill` or `outline`); `polygonFill` fills the polygon named by `points`; `strokeMask` outlines the `source` selection read scope on `layerId` without painting the scope itself. `outline` takes the same optional `selection` and only paints the selected frame cells. A selection that matches no pixels refuses the write with `EMPTY_SELECTION` and rolls the batch back; the `quantize` / `cleanup` / `recolor` `--selection` paths keep their existing restore behavior instead.
 
-Compact shapes: `ellipse` takes `rect` plus `color` plus `mode` (`fill` /
-`outline`); `polygonFill` takes integer `[x, y]` `points` plus `color`, at most
-4096 points with no self-intersection and no holes; `strokeMask` takes `layerId`
-plus a `source` selection plus `color`, with an optional `selection` clip. A
-4097-point polygon fails with `RESOURCE_LIMIT_EXCEEDED` before point mapping; a
-self-intersecting ring fails with `SELF_INTERSECTING_POLYGON`.
+Selection expressions name atoms (`all`, `rect:x,y,w,h`, `region:id`, `alpha[:layer]`, `color[:layer]:r,g,b,a`, `connected[:layer]:x,y`) or a JSON AST object (`{"op": "union" | "intersect" | "subtract" | "invert", "operands": [...]}`), capped at depth 32 and 1024 nodes.
 
-Optional apply feedback: `apply_asset_operations` accepts an optional `feedback`
-object (`image`: `none` / `full` / `changed`; `scale`: integer 1–16; `crop`:
-selection expression; `diff`: `none` / `summary`). Absent `feedback` keeps the
-output fields and bytes exactly as before. With `feedback`, an included image
-travels as a standard image content block (`type: "image"`,
-`mimeType: "image/png"`) with no duplicate bytes in the text block; `changed`
-renders the composited change bounds (the crop is ignored) and reports
-`noVisibleChange` instead of an image when nothing visible moved.
+| `type` | Required keys | Optional keys | Example |
+|---|---|---|---|
+| `setPixel` | `x`, `y`, `color` | `layerId`, `selection`, `id` | `{"type": "setPixel", "x": 0, "y": 0, "color": "#FF0000FF"}` |
+| `clearPixel` | `x`, `y` | `layerId`, `selection`, `id` | `{"type": "clearPixel", "x": 0, "y": 0}` |
+| `drawLine` | `from`, `to`, `color` | `layerId`, `selection`, `id` | `{"type": "drawLine", "from": [0, 0], "to": [15, 15], "color": "#00FF00FF"}` |
+| `drawRect` | `rect`, `color` | `layerId`, `selection`, `id` | `{"type": "drawRect", "rect": {"x": 2, "y": 2, "width": 4, "height": 4}, "color": "#0000FFFF"}` |
+| `fillRect` | `color` (`rect` required unless `selection` is present) | `layerId`, `rect`, `selection`, `id` | `{"type": "fillRect", "rect": {"x": 8, "y": 8, "width": 4, "height": 4}, "color": "#FFFF00FF"}` |
+| `floodFill` | `x`, `y`, `color` | `layerId`, `selection`, `id` | `{"type": "floodFill", "x": 3, "y": 3, "color": "#FF00FFFF"}` |
+| `ellipse` | `rect`, `color`, `mode` (`fill` / `outline`) | `layerId`, `selection`, `id` | `{"type": "ellipse", "rect": {"x": 1, "y": 1, "width": 6, "height": 4}, "color": "#FF0000FF", "mode": "fill"}` |
+| `polygonFill` | `points` (array of `[x, y]` integer pairs), `color` | `layerId`, `selection`, `id` | `{"type": "polygonFill", "points": [[0, 0], [4, 0], [2, 3]], "color": "#00FF00FF"}` |
+| `strokeMask` | `layerId`, `source` (selection expression), `color` | `selection`, `id` | `{"type": "strokeMask", "layerId": "base", "source": "alpha:base", "color": "#FFFFFFFF"}` |
+| `createLayer` | (none) | `layerId` (new id), `name`, `id` | `{"type": "createLayer", "layerId": "shade"}` |
+| `removeLayer` | `layerId` | `id` | `{"type": "removeLayer", "layerId": "shade"}` |
+| `renameLayer` | `layerId`, `name` | `id` | `{"type": "renameLayer", "layerId": "shade", "name": "shadow"}` |
+| `reorderLayer` | `layerId`, `toIndex` | `id` | `{"type": "reorderLayer", "layerId": "shade", "toIndex": 0}` |
+| `duplicateLayer` | `layerId` | `newLayerId`, `name`, `id` | `{"type": "duplicateLayer", "layerId": "shade", "newLayerId": "shade-copy"}` |
+| `mergeLayer` | `sourceId`, `targetId` | `id` | `{"type": "mergeLayer", "sourceId": "shade", "targetId": "base"}` |
+| `clearLayer` | `layerId` | `id` | `{"type": "clearLayer", "layerId": "shade"}` |
+| `fillLayer` | `layerId`, `color` | `id` | `{"type": "fillLayer", "layerId": "shade", "color": "#0000FFFF"}` |
+| `moveLayer` | `layerId`, `dx`, `dy` | `id` | `{"type": "moveLayer", "layerId": "shade", "dx": 1, "dy": -1}` |
+| `createRegion` | (none) | `regionId` (new id), `name`, `id` | `{"type": "createRegion", "regionId": "mask"}` |
+| `removeRegion` | `regionId` | `id` | `{"type": "removeRegion", "regionId": "mask"}` |
+| `renameRegion` | `regionId`, `name` | `id` | `{"type": "renameRegion", "regionId": "mask", "name": "cutout"}` |
+| `reorderRegion` | `regionId`, `toIndex` | `id` | `{"type": "reorderRegion", "regionId": "mask", "toIndex": 0}` |
+| `setRegionPixel` | `regionId`, `x`, `y`, `value` | `id` | `{"type": "setRegionPixel", "regionId": "mask", "x": 1, "y": 2, "value": 1}` |
+| `stampRect` | `layerId`, `source`, one of `to` / `offset` | `transform` (`flip`: `h` / `v`; `rotate`: `0` / `90` / `180` / `270`), `merge` (`replace` default / `source-over`), `carryRegions` (default false), `selection`, `id` | `{"type": "stampRect", "layerId": "base", "source": "rect:8,8,8,8", "offset": {"dx": 0, "dy": 8}}` |
+| `regionFromSelection` | `selection`, `mode` (`create` / `update`) | `regionId`, `name`, `id` | `{"type": "regionFromSelection", "selection": "alpha:base", "mode": "create", "regionId": "body"}` |
+| `outline` | `layerId`; `color` (`#RRGGBB`) when `mode` is `uniform` | `mode` (`tinted` default / `selective` / `uniform` / `black` / `strip`), `position` (`inside` default / `outside`), `family`, `luminanceDropPermille` (default 120, 0..400), `saturationRatioPermille` (default 1000, 0..2000), `maxHueOffsetDegrees` (default 5, 0..180), `snapFamilies` (default true), `selection`, `id` | `{"type": "outline", "layerId": "base", "mode": "tinted", "family": "gold"}` |
+
+`outline` frames the non-transparent pixels of `layerId`: `inside` (default) rewrites the body edge pixels, and `outside` paints the empty cells that touch the body, the same footprint an outside stroke uses. `tinted` (default) darkens the adjacent body colour in integer HSL, dropping HSL lightness by `luminanceDropPermille` and scaling saturation by `saturationRatioPermille`; `selective` applies the same derived colour only to the backlit side, which with the light at the top left means `x >= cx` or `y >= cy` for the integer body centre; `uniform` fills the frame with `color`, which is required here and refused on every other mode; `black` fills it with opaque black; `strip` removes an existing frame by copying the darkest neighbouring interior pixel over each body edge pixel, so the body never changes size and empty pixels keep their hidden bytes. Each frame cell reads the body pixels the pass does not rewrite — the interior body pixels for `inside`, the adjacent body pixels for `outside` — and a cell with no such pixel keeps its current colour. `family` takes one of the twelve builtin families (`iron`, `gold`, `diamond`, `netherite`, `copper`, `wood`, `stone`, `emerald`, `amethyst`, `redstone`, `lapis`, `quartz`); while `snapFamilies` is true the derived colour snaps to the closer of that family's `outline` and `shadow` steps on the builtin vanilla ramp, and any other family id is `INVALID_ARGUMENT`. `maxHueOffsetDegrees` is recorded for style checks and never changes the output. All of the arithmetic is integer-only, so the same input bytes always produce the same output bytes.
+
+In `drawLine`, `from` and `to` are `[x, y]` integer pairs; in `stampRect`, `to` is `{x, y}` and `offset` is `{dx, dy}`. `rect` is always `{x, y, width, height}` with width and height at least 1; `toIndex` is 0 or a positive integer; `value` is `0` (outside) or `1` (inside). `polygonFill` takes at most 4096 points (`RESOURCE_LIMIT_EXCEEDED` beyond that); a self-intersecting ring is `SELF_INTERSECTING_POLYGON`, and holes are unsupported (nested rings read as separate outlines). `stampRect` copies the `source` read scope without clearing it (`source` decides what is read, `selection` only clips the write; `to` pins the transformed output's top-left, `offset` shifts it relative to the source bounds, and passing both is `ARGUMENT_CONFLICT`). Unknown `type` values are `INVALID_ARGUMENT`; duplicate `id` values are `DUPLICATE_OPERATION_ID`.
+
+Batch execution is atomic: the first invalid operation rolls back all changes. (`apply_asset_operations` on the MCP surface additionally accepts `atomic: false`, which runs every operation and reports per-operation applied/failed statuses instead of rolling back.)
 
 ## How failures come back
 
-The CLI signals failure with an exit code:
-
-| Exit code | Category | Meaning |
-|---|---|---|
-| 0 | Success | The command completed. |
-| 1 | Internal error | Unhandled engine failure (`INTERNAL_ERROR`). |
-| 2 | Invalid invocation | Syntax error, conflicting flags, missing parameters (`INVALID_ARGUMENT`). |
-| 3 | Validation failure | The engine ran, but the asset or pack failed validation (`VALIDATION_FAILED`). |
-| 4 | Filesystem refusal | Existing file without `--force`, or a missing directory without `--mkdir`. |
-| 5 | Unsupported / resource limit | Unsupported format or a size limit exceeded. |
-
-With `--json`, the CLI writes a `{ success, result, error }` envelope to stdout
-and sends logs to stderr.
-
-The MCP surface reports a tool failure with `isError: true` and a JSON string in
+A tool failure sets `isError: true`, and the payload is a JSON string in
 `content[0].text`:
 
 ```text
@@ -192,74 +560,85 @@ isError: true
 {"code":"INVALID_ARGUMENT","message":"Rect must be an object with x, y, width, and height.","details":{"path":"operations[1].rect"}}
 ```
 
-`code` is a registry code shared with the CLI (`INVALID_ARGUMENT`,
-`ARGUMENT_CONFLICT`, `FILESYSTEM_ERROR`, `OUTPUT_EXISTS`, …); anything that is
-not a `McAssetError` becomes `INTERNAL_ERROR`. `message` is the CLI message with
-its `[CODE] ` prefix stripped, and `details` appears only when the error carries
-context. Validation tools report `fail` with findings rather than raising, so a
-bad asset is still a normal result.
+That capture came from `apply_asset_operations` where the second operation's
+`fillRect` had no `rect` object.
+
+- `code` is a registry code shared with the CLI (`INVALID_ARGUMENT`,
+  `ARGUMENT_CONFLICT`, `FILESYSTEM_ERROR`, `OUTPUT_EXISTS`, …); a failure that
+  is not a `McAssetError` becomes `INTERNAL_ERROR`.
+- `message` is the CLI message with its leading `[CODE] ` prefix stripped.
+- `details` is present only when the error carries context, such as the
+  offending operation path.
+- `validate_asset` reports `fail` with findings instead of raising, so a bad
+  asset is still a normal result.
+
+File-rule failures to expect:
+
+- An existing explicit output path → `OUTPUT_EXISTS`.
+- A missing parent directory → `FILESYSTEM_ERROR`.
+- `apply_asset_operations` / `recolor_asset` / `create_variants` given a
+  non-`.mcpx` source → `INVALID_ARGUMENT`.
+- `create_variants` given a missing or non-directory `outputDir` →
+  `FILESYSTEM_ERROR`.
+- `render_pixel_asset` with both `gridPath` and `gridText` →
+  `ARGUMENT_CONFLICT`; with neither → `INVALID_ARGUMENT`.
 
 ## Limits
 
-- **Explicit output paths only.** Producing tools never invent filenames;
-  read-only tools never write.
-- **Output rules vary by tool.** Many tools refuse existing targets and missing parents. Tools with `force` or `mkdir` fields, including font, equipment and particle, can replace outputs or create directories when explicitly requested.
-- **Generated resources.** Equipment requires a target version; verified template layouts cover humanoid, humanoid_leggings and wings. Resource packs can override existing particle types, not add new ones. Entity and model previews have not been verified in a game client.
-- **Pack coverage.** Validation checks equipment, particle, font, sound, post-effect and waypoint-style references as well as models and blockstates; skipped checks appear in coverage. Recipe builds support block, entity, equipment, font and particle outputs. `check` verifies lock-recorded outputs and excludes recorded generated textures from hand-painted style and unreferenced-texture findings.
-- **Omitted outputs are embedded.** Without an output path, the result carries
-  `pngBase64` (PNG) or `mcpxText` (`.mcpx`) instead of writing a file. This is
-  decided per artifact.
 - **No per-pixel tool.** There is no `set_pixel`; pixel work goes through the
   ASCII Grid, the batch operations array, or the inline `.mcpx` text.
-- **Determinism.** No unseeded randomness and no floating-point drift; color
-  math is integer-only, and the same inputs plus seed produce byte-identical
-  PNG and `.mcpx` output across Bun and Node for the commands covered by
-  `scripts/compare-runtime.mjs`.
-- **Dual runtime.** `src/` uses only `node:`-compatible imports, so the bundled
-  `dist` runs under plain Node; Node.js 22 or newer is required.
-- **`validate_asset` checks one PNG.** Pack-level and atlas-aware validation is
-  `validate_pack_asset`.
-
-## Examples
-
-CLI — author, render, and validate a texture:
-
-```sh
-mc-asset render gems/gem.grid --output build/gem.png --source build/gem.mcpx
-mc-asset analyze build/gem.png
-mc-asset validate build/gem.png --profile minecraft:item
-```
-
-CLI — deterministic procedural texture and a material variant:
-
-```sh
-mc-asset generate noise --size 16 --palette stone --seed 42 --output stone.png
-mc-asset variant sword.mcpx --materials iron,gold --output-dir dist --mkdir
-```
-
-MCP — render an inline ASCII Grid:
-
-```json
-{"gridText":"[palette]\n. = transparent\nS = #ADB7C0FF\n\n[grid]\n.SS.\nSSSS\nSSSS\n.SS.\n","outputPngPath":"out/render.png"}
-```
-
-MCP — apply a batch to an editable source:
-
-```json
-{"sourcePath":"sword.mcpx","operations":[{"type":"setPixel","x":0,"y":0,"color":"#FF0000FF"}],"outputPngPath":"out/applied.png"}
-```
-
-MCP — deterministic generation and whole-pack validation:
-
-```json
-{"pattern":"checker","size":"16","palette":"iron","seed":7}
-{"packPath":"MyResourcePack","resourcePackVersion":"75"}
-```
-
----
-
-Authoritative sources: `docs/mcp-surface.md`, `docs/cli-surface.md`,
-`docs/mcp-guide.md`, and `docs/mcpx-format.md`. Last updated 2026-09-24.
+- **Output paths and overwrite rules depend on the tool.** Many tools refuse existing targets and missing parent directories. Tools whose schemas expose `force` or `mkdir`, including particle, equipment and font, can replace targets or create parents when explicitly requested.
+- **Omitted output paths return the artifact inline.** Without an output path
+  a PNG travels as a standard `type: "image"`, `mimeType: "image/png"` content
+  block and an `.mcpx` as `mcpxText`, instead of writing a file. This is
+  decided per artifact: giving only `outputPngPath` writes the PNG and still
+  returns the `.mcpx` text inline. Pass an output path when exact bytes are
+  needed; inline blocks are display previews.
+- **Inline images carry an optional scale.** Every inline PNG comes after
+  the JSON text block; its bytes never appear in that text. A source whose
+  original long edge is below 64 is nearest-upscaled by the smallest integer
+  factor reaching 64 (at least 2, capped at 16), reported as `imageScale` in
+  the text metadata (omitted at 1), while `width` / `height` stay the source
+  dimensions. An explicit display scale (`preview_asset scale`,
+  `inspect_asset view` scale, `compare_assets scale`) or an output path
+  disables auto-upscale; an output path also suppresses the image block.
+  `inspect_asset view` and `apply_asset_operations` feedback keep their own
+  rules: view defaults to scale 1, and feedback's 128px auto-scale is
+  unchanged. Anything beyond the 1024px edge is `RESOURCE_LIMIT_EXCEEDED`,
+  never a silent downscale.
+- **Full CLI parity.** The tools cover intake and source build,
+  transforms, palette and quantization, the deterministic pixelize
+  pipeline, procedural generation, tiles and previews, animation sheets,
+  and single-asset plus whole-pack validation, including
+  dependency/vanilla resolution and GUI sprite scaling; version
+  targeting travels
+  through `analyze_asset`, `validate_asset`, and `validate_pack_asset`
+  via `minecraftVersion` / `resourcePackVersion`.
+- **Models are checked for structure and references, not appearance.**
+  `model_asset` and `validate_pack_asset` verify JSON structure, UV and
+  rotation ranges, display transforms, and that referenced models and
+  textures exist. No Minecraft client rendered any model, so how a model
+  looks or behaves in the game is not verified. Only cuboid `elements` are
+  supported. `model_asset` in `preview` mode is a diagnostic view, not a
+  game renderer.
+- **`optimize_asset` is lossless by pixel comparison.** The result decodes to
+  the same pixels as the source, with different bytes. How the result looks
+  in a game client was not checked.
+- **`validate_asset` checks a single PNG.** Pack-level and atlas-aware
+  validation is `validate_pack_asset`.
+- **Determinism was verified only for the demo inputs.** Same input plus same
+  arguments produced identical results for the demo `px-8x8.png` /
+  `sword.mcpx` / `v04-anim-frames/` inputs and a clean pack. Other inputs and
+  options (WebP, `WxH` sizes, `region`, `atomic: false`, `animate` `resize`)
+  were exercised, but not re-run to confirm they reproduce identically.
+- **Runtime.** The MCP path uses only `node:` imports, so the bundled `dist`
+  runs under plain Node; CI's `node` job uses Node 22. Node.js 22 or newer is
+  required, and the `engines` field declares `>=22`.
+- **Not exercised here**: `mcmetaPath`, JPEG input, the uncaptured `mode`
+  branches (`palette` `inspect`, `material` `show`, `preview` `palette-map` /
+  `scale` / `nine-slice`, `animate` `unpack` / `reorder` / `validate` /
+  `preview`), and any error path other than the captured `INVALID_ARGUMENT`
+  and the exercised `OUTPUT_EXISTS` / `FILESYSTEM_ERROR` cases.
 
 ## Generate metadata
 
@@ -276,7 +655,13 @@ CLI requires exactly one explicit `--output <path.mcmeta>` or `--stdout`; it nev
 
 Use one of `--minecraft-version` or `--resource-pack-version`. GUI scaling requires pack format 16.0; stretch_inner requires 42.0. An incompatible target is `ARGUMENT_CONFLICT` before output. With no target, or a target outside 12.0 through 97.1, `versionChecked` is false with `VERSION_NOT_CHECKED`; this does not bypass GUI minimum versions. Animation is marked checked within that table based on the documented format and its history; this is not a per-release game-client test. See [texture animation and its history](https://minecraft.wiki/w/Resource_pack#Texture_animation) (interpolate added in 14w25a, before the supported release table), [GUI scaling](https://www.minecraft.net/en-us/article/minecraft-snapshot-23w31a), and [pack formats](https://minecraft.wiki/w/Pack_format). These checks establish metadata structure and known version compatibility, not appearance or behavior in a game client.
 
-MCP: `mcmeta_asset` accepts `mode`, `inputPath`, mode-specific fields (`frameSize`, `frametime`, `frames`, `interpolate` or `type`, `border`, `stretchInner`), version fields and optional `outputPath`, `force`, `mkdir`. Without outputPath it returns mcmetaText without writing.
+### mcmeta_asset
+
+Use `mode` (`animation` or `gui`) and `inputPath` (PNG). `animation`: `frameSize`, `frametime`, `frames`, `preset`, `holdTicks`, `interpolate`; `preset` (`hold-and-sweep`, `ping-pong`, or `pulse`) expands `frames` from a named timeline and cannot be combined with `frames`; `gui`: `type`, `border`, `stretchInner`. `minecraftVersion` / `resourcePackVersion` select the target. Fields belonging to the other mode are `INVALID_ARGUMENT`, including false values. `outputPath` writes an explicit `.mcmeta` file with optional `force` / `mkdir`; without `outputPath`, the result includes `mcmetaText` and writes nothing (`force` / `mkdir` require a path). Results include `mode`, `width`, `height`, `versionChecked`, `version`, `target`, `warnings`, and either `output` or `mcmetaText`.
+
+```json
+{"mode":"gui","inputPath":"panel.png","type":"nine_slice","border":4,"stretchInner":true,"resourcePackVersion":"42"}
+```
 
 ## Compare PNG changes
 
@@ -303,3 +688,7 @@ The report and diagnostic colors, original-coordinate bounds, 1024-pixel scaled-
 ```json
 {"beforePath":"before.png","afterPath":"after.png","image":"diff","scale":4}
 ```
+
+---
+
+Authoritative sources: `docs/mcp-surface.md`, `docs/cli-surface.md`, `docs/mcp-guide.md`, `docs/mcpx-format.md`, and `README.md`.

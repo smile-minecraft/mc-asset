@@ -12,9 +12,24 @@ Minecraft 目标版本涵盖 `1.19.3` 到 `26.3`。工具中，有十二个（`i
 
 像素工作不需要成百上千次逐像素的工具调用：像素级的创作，通过 ASCII Grid 文档、批处理操作数组，或内联返回的可编辑 `.mcpx` 源码来完成。刻意不提供 `set_pixel` 工具。
 
+## 工具分组
+
+`mc-asset mcp` 默认注册全部 31 个工具。`--toolsets <list>` 可把注册范围缩小到选定的分组；标志可重复，每个值也可以用逗号分隔，因此 `--toolsets core,pack` 与 `--toolsets core --toolsets pack` 等价。`all` 或未提供标志会加载全部；重复值按首次出现顺序去重。
+
+| 分组 | 工具 |
+|---|---|
+| `core` | `analyze_asset`、`validate_asset`、`inspect_asset`、`compare_assets`、`optimize_asset`、`palette_asset`、`material_asset` |
+| `textures` | `pixelize_asset`、`render_pixel_asset`、`apply_asset_operations`、`recolor_asset`、`create_variants`、`import_asset`、`build_asset`、`transform_asset`、`quantize_asset`、`cleanup_asset`、`tile_asset`、`generate_asset`、`preview_asset`、`animate_asset`、`scale_gui_asset`、`mcmeta_asset`、`style_asset` |
+| `models` | `model_asset`、`entity_asset`、`equipment_asset`、`particle_asset`、`font_asset` |
+| `pack` | `pack_asset`、`validate_pack_asset` |
+
+筛选只改变 `tools/list` 中出现的工具：降低客户端一开始要付出的模式与说明上下文。工具名称、输入模式与处理行为在每个分组中都保持冻结。initialize 说明会列出加载的分组（或全部分组）。未知或空的分组会在 stdio 服务器启动前报告 `INVALID_ARGUMENT`（退出码 2），纯文本与 `--json` 调用皆然。
+
+---
+
 ## 工具
 
-服务器注册了 31 个工具。
+服务器在默认 `all` 选择下注册 31 个工具（见[工具分组](#工具分组)）。
 
 | 工具 | 读取 | 写入 | 结果 |
 |---|---|---|---|
@@ -93,6 +108,22 @@ Minecraft 目标版本涵盖 `1.19.3` 到 `26.3`。工具中，有十二个（`i
 - 会产生文件的工具返回已应用的数量、各操作的状态、警告，以及实际写出的显式路径或内嵌的产物。
 - `optimize_asset` 与 `model_asset` 不接受 `force`、`mkdir` 或原地覆盖：输出已存在是 `OUTPUT_EXISTS`，缺少父目录是 `FILESYSTEM_ERROR`。第一个字节写出之前，所有目标都已检查完毕；与输入互为别名、符号链接目标，以及父目录是符号链接的情况都会被拒绝。多文件写入为逐文件原子提交，非跨文件事务：写入中途失败时已写入的文件保留，错误 details 报告 `completed`、`failedTarget` 与 `notStarted`。没有输出路径时，结果内嵌产物（`pngBase64`、`modelText`、`itemText`、`blockstateText`）。
 - `optimize_asset` 与 `model_asset` 只报告像素是否相同、结构与引用是否有效。没有游戏客户端渲染过结果，所以外观与游戏内行为都未验证。`preview` 模式的 `model_asset` 是诊断视图，不是游戏渲染器。
+
+## 错误模型
+
+工具调用失败时，会返回一个 `isError: true` 的 JSON 文本块。它的 `code` 与 `message` 保持 CLI 报告的冻结配对：移除 `[CODE] ` 前缀，并省略只有 CLI 才有的 `--force`／`--mkdir` 说明。MCP 把这些选项当作 `force` 与 `mkdir` 输入字段，而不是标志，所以提供与否都不会改变消息文本。`details` 只有底层失败携带它时才会出现。客户端应按 `code` 分支，不要按消息文本分支。
+
+部分错误可在上述字段之后多带一个不含路径的选填 `hint`：补救方式明确时，给出简短的下一步。所有工具接口（图像、模型与实体）都使用同一个选填 `hint` 字段与下列相同条件，因此这个字段在整个 MCP 接口上只有一种含义。它是建议性的：不出现是正常情况，绝不可当成契约违反。
+
+| 代码 | 条件 | `hint` |
+|---|---|---|
+| `OUTPUT_EXISTS` | 显式输出路径已被占用 | `Use a different outputPath or remove the existing file.` |
+| `EMPTY_SELECTION` | 选取范围或裁剪表达式没有匹配任何像素 | `Widen the selection expression or omit it.` |
+| `FILESYSTEM_ERROR` | 父目录或输出目录不存在 | `Create the parent directory first.` |
+| `RESOURCE_LIMIT_EXCEEDED` | 超过图像边长上限（crop、view 或 preview） | `Use crop/scale, or a smaller preview size.` |
+| `PACK_BUILD_CONFLICT` | 预定产物与锁文件或磁盘冲突 | `Run pack check and resolve the conflicting paths.` |
+
+其他代码一律不带 `hint`；上述代码在消息指向不同原因时也不带，例如多边形点数预算、资源包预算或无法读取的输入。`hint` 绝不携带调用方提供或内部的路径；`message` 与 `details` 仍是唯一会出现路径的字段，而且 `hint` 绝不建议 CLI 标志。
 
 ## 生成 mcmeta 设置
 

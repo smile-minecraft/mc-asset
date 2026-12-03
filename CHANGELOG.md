@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pack migrate` no longer writes a `minecraft:select` definition with numeric `when` values and bare model strings; 1.21.4 reads `minecraft:range_dispatch` with integer `threshold` entries and model objects. `overrides` on models outside `models/item/**`, equipment `trim_overrides` on a 46.0-to-97.1 move, and per-file JSON parse failures are reported as manual actions instead of being skipped or aborting the whole pack.
 - `pack fix` no longer creates an unversioned `pack.mcmeta`, no longer writes a modern format range for a legacy target, no longer treats a same-named directory as an existing reference target, and reports an undecodable PNG as `undecodable-png` while continuing with the rest of the batch. An unrecognised `pack` mode now lists `migrate` and `fix` among the valid modes.
 
+### Changed
+
+- Documentation tooling: `scripts/generate-llms.mjs` derives `llms.txt` and `llms-full.txt` deterministically from the English README and `docs/`, with a `generate:llms` script; `scripts/check-docs.mjs` now fails when those generated files drift and when a Traditional or Simplified Chinese README or doc loses a key section or command marker. The lagging Chinese pages now cover `--watch`, `--toolsets`, `mcp config`, shell completion, and inline PNG image blocks.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added
