@@ -182,10 +182,38 @@ function skillFiles() {
 		.sort();
 }
 
+/** Major command groups: the numbered H3 headings under the CLI command reference. */
+function commandGroups() {
+	const groups = [];
+	for (const line of section(CLI, "Command Reference").split("\n")) {
+		const match = /^###[ \t]+\d+\.[ \t]+(.+?)[ \t]*$/.exec(line);
+		if (match !== null) groups.push(unquote(match[1]));
+	}
+	if (groups.length === 0) throw new Error(`${CLI}: no command groups found`);
+	return groups;
+}
+
+/** Public module entry points: ESM exports of the package declared in package.json. */
+function sdkEntries() {
+	const pkg = JSON.parse(source("package.json"));
+	if (typeof pkg.name !== "string" || pkg.name === "") {
+		throw new Error("package.json: missing package name");
+	}
+	return Object.entries(pkg.exports ?? {})
+		.filter(
+			([, target]) =>
+				target !== null && typeof target === "object" && typeof target.import === "string",
+		)
+		.map(([key]) => (key === "." ? pkg.name : `${pkg.name}${key.replace(/^\./, "")}`))
+		.sort();
+}
+
 export function buildLlmsTxt() {
 	const names = toolNames();
 	const types = batchTypes();
 	const pixelOps = pixelOperations();
+	const groups = commandGroups();
+	const entries = sdkEntries();
 	const skills = skillFiles()
 		.map((path) => `- [${path.split("/")[1]} skill](${RAW}${path}): ${firstSentence(intro(path))}`)
 		.join("\n");
@@ -215,7 +243,9 @@ Source:
 Capabilities:
 - ${names.length} MCP tools: ${names.map((name) => `\`${name}\``).join(", ")}.
 - ${types.length} typed batch variants including ${pixelOps.length} pixel operations (${pixelOps.map((name) => `\`${name}\``).join(", ")}); the rest are layer, region, \`stampRect\`, and \`regionFromSelection\`.
-- Recent surfaces: \`--watch\` watch mode, \`--toolsets\` filtering, \`mcp config\` snippets, shell \`completion\` scripts, and inline PNG image blocks. Tool names, schemas, and CLI/MCP behaviour stay frozen.
+- ${groups.length} CLI command groups: ${groups.map((name) => `\`${name}\``).join(", ")}.
+- SDK entry points: ${entries.map((entry) => `\`${entry}\``).join(", ")}.
+- Tool names, schemas, and CLI/MCP behaviour stay frozen.
 `;
 }
 
