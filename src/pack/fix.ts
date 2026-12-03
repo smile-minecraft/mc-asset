@@ -11,7 +11,10 @@ import {
 	parseJsonDocument,
 	serializeJsonDocument,
 } from "../model/json-document.ts";
-import { normalizePackFormat } from "../profiles/versions.ts";
+import {
+	comparePackFormats,
+	normalizePackFormat,
+} from "../profiles/versions.ts";
 import { compareCodeUnits } from "./skeleton.ts";
 import { releasePackFormat } from "./versions.ts";
 
@@ -26,6 +29,9 @@ import { releasePackFormat } from "./versions.ts";
 export type PackFixCategory = "metadata" | "naming" | "optimize";
 
 const DEFAULT_CATEGORIES: readonly PackFixCategory[] = ["metadata", "naming"];
+
+/** First resource-pack format using min_format / max_format in pack.mcmeta. */
+const MODERN_METADATA_FORMAT = "65.0";
 
 /** Keys whose string value names another pack file. */
 const REFERENCE_KEYS: ReadonlySet<string> = new Set([
@@ -170,7 +176,7 @@ async function exactFileExists(root: string, path: string): Promise<boolean> {
 		if (!names.includes(segment)) return false;
 		current = join(current, segment);
 	}
-	return true;
+	return (await stat(current).catch(() => undefined))?.isFile() === true;
 }
 
 /** Candidate files one resource-location string could be naming. */
@@ -285,13 +291,18 @@ function missingMetadata(
 	const description = basename(packRoot);
 	const pack: JsonMember[] = [];
 	pack.push({ key: "description", value: stringNode(description) });
-	if (version !== undefined) {
-		const format = releasePackFormat(version);
-		if (format === undefined) {
-			fail(`Unsupported --minecraft-version "${version}".`, { version });
-		}
-		const dotted = normalizePackFormat(format);
-		const [majorText, minorText] = dotted.split(".");
+	if (version === undefined) {
+		fail("pack fix needs --minecraft-version when pack.mcmeta is missing.", {
+			flag: "--minecraft-version",
+		});
+	}
+	const format = releasePackFormat(version);
+	if (format === undefined) {
+		fail(`Unsupported --minecraft-version "${version}".`, { version });
+	}
+	const dotted = normalizePackFormat(format);
+	const [majorText, minorText] = dotted.split(".");
+	if (comparePackFormats(dotted, MODERN_METADATA_FORMAT) >= 0) {
 		const range: JsonNode = {
 			type: "array",
 			items: [
@@ -301,6 +312,8 @@ function missingMetadata(
 		};
 		pack.push({ key: "min_format", value: range });
 		pack.push({ key: "max_format", value: range });
+	} else {
+		pack.push({ key: "pack_format", value: numberNode(Number(majorText)) });
 	}
 	return {
 		type: "object",
@@ -371,10 +384,11 @@ export async function planPackFix(
 			"assets",
 			".json",
 		)) {
-			const text = await readFile(join(request.packRoot, relative), "utf8");
 			let document: JsonNode;
 			try {
-				document = parseJsonDocument(text);
+				document = parseJsonDocument(
+					await readFile(join(request.packRoot, relative), "utf8"),
+				);
 			} catch {
 				manual(
 					relative,
@@ -448,7 +462,17 @@ export async function planPackFix(
 					},
 				);
 			}
-			const decoded = decodePng(original);
+			let decoded: ReturnType<typeof decodePng>;
+			try {
+				decoded = decodePng(original);
+			} catch {
+				manual(
+					relative,
+					"undecodable-png",
+					"PNG cannot be decoded; left untouched.",
+				);
+				continue;
+			}
 			totalPixels += decoded.canvas.width * decoded.canvas.height;
 			if (totalPixels > OPTIMIZE_DIR_LIMITS.maxTotalDecodedPixels) {
 				throw new McAssetError(

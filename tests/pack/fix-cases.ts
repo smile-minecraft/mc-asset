@@ -48,20 +48,15 @@ const UNRELATED = `{
 
 export const FIX_CASES: readonly Case[] = [
 	{
-		name: "fix creates missing pack.mcmeta and pins a version only when asked",
+		name: "fix needs a version for missing metadata and writes the format the version uses",
 		run: async () => {
 			await withPack(async (root) => {
-				const plan = await planPackFix({
-					packRoot: root,
-					categories: ["metadata"],
-				});
-				assert.equal(plan.writes.length, 1);
-				assert.equal(plan.writes[0]?.path, "pack.mcmeta");
-				const report = await executePackFix(plan);
-				assert.deepEqual(report.written, ["pack.mcmeta"]);
-				const text = await read(root, "pack.mcmeta");
-				assert.match(text, /"description": "mc-asset-fix-[^"]+"/);
-				assert.equal(text.includes("pack_format"), false);
+				await assert.rejects(
+					planPackFix({ packRoot: root, categories: ["metadata"] }),
+					(error: unknown) =>
+						(error as { code?: string }).code === "INVALID_ARGUMENT",
+				);
+				assert.equal(await read(root, "pack.mcmeta").catch(() => null), null);
 			});
 			await withPack(async (root) => {
 				const plan = await planPackFix({
@@ -71,9 +66,23 @@ export const FIX_CASES: readonly Case[] = [
 				});
 				await executePackFix(plan);
 				const text = await read(root, "pack.mcmeta");
+				assert.match(text, /"description": "mc-asset-fix-[^"]+"/);
+				assert.match(text, /"pack_format": 46/);
+				assert.equal(text.includes("min_format"), false);
+				assert.equal(text.includes("max_format"), false);
+			});
+			await withPack(async (root) => {
+				const plan = await planPackFix({
+					packRoot: root,
+					categories: ["metadata"],
+					minecraftVersion: "26.2",
+				});
+				await executePackFix(plan);
+				const text = await read(root, "pack.mcmeta");
 				assert.match(text, /"min_format"/);
 				assert.match(text, /"max_format"/);
-				assert.match(text, /\[\n\s+46,\n\s+0\n\s+\]/);
+				assert.match(text, /\[\n\s+88,\n\s+0\n\s+\]/);
+				assert.equal(text.includes("pack_format"), false);
 			});
 		},
 	},
@@ -202,11 +211,93 @@ export const FIX_CASES: readonly Case[] = [
 		name: "fix with no category flag applies metadata and naming but never optimize",
 		run: async () => {
 			await withPack(async (root) => {
-				const plan = await planPackFix({ packRoot: root });
+				const plan = await planPackFix({
+					packRoot: root,
+					minecraftVersion: "1.21.4",
+				});
 				assert.deepEqual(plan.categories, ["metadata", "naming"]);
 				assert.equal(
 					plan.writes.some((write) => write.kind === "optimize"),
 					false,
+				);
+			});
+		},
+	},
+	{
+		name: "fix does not count a same-named directory as an existing reference target",
+		run: async () => {
+			await withPack(async (root) => {
+				await put(
+					root,
+					"assets/demo/models/item/ruby.json",
+					'{ "parent": "DEMO:ITEM/RUBY_PARENT" }\n',
+				);
+				await put(root, "assets/demo/models/item/ruby_parent.json", VARIANT());
+				await put(
+					root,
+					"assets/DEMO/models/ITEM/RUBY_PARENT/keep.txt",
+					"directory marker",
+				);
+				const plan = await planPackFix({
+					packRoot: root,
+					categories: ["naming"],
+				});
+				assert.deepEqual(
+					plan.writes.map((write) => write.path),
+					["assets/demo/models/item/ruby.json"],
+				);
+				const report = await executePackFix(plan);
+				assert.deepEqual(report.written, ["assets/demo/models/item/ruby.json"]);
+				assert.match(
+					await read(root, "assets/demo/models/item/ruby.json"),
+					/"parent": "demo:item\/ruby_parent"/,
+				);
+			});
+		},
+	},
+	{
+		name: "fix --optimize reports an undecodable PNG and still repairs a good one",
+		run: async () => {
+			await withPack(async (root) => {
+				const width = 16;
+				const height = 16;
+				const png = {
+					width,
+					height,
+					gamma: 0,
+					data: Buffer.alloc(width * height * 4, 0),
+				} as PNG;
+				for (let index = 0; index < width * height; index += 1) {
+					png.data.set([10, 20, 30, 255], index * 4);
+				}
+				const original = PNG.sync.write(png, { deflateLevel: 0 });
+				const broken = new TextEncoder().encode("not a png");
+				await put(root, "assets/demo/textures/item/flat.png", original);
+				await put(root, "assets/demo/textures/item/broken.png", broken);
+				const plan = await planPackFix({
+					packRoot: root,
+					categories: ["optimize"],
+				});
+				assert.ok(
+					plan.manualActions.some(
+						(action) =>
+							action.path === "assets/demo/textures/item/broken.png" &&
+							action.reason === "undecodable-png",
+					),
+				);
+				assert.deepEqual(
+					plan.writes.map((write) => write.path),
+					["assets/demo/textures/item/flat.png"],
+				);
+				const report = await executePackFix(plan);
+				assert.deepEqual(report.written, [
+					"assets/demo/textures/item/flat.png",
+				]);
+				assert.deepEqual(
+					new Uint8Array(
+						await readFile(join(root, "assets/demo/textures/item/broken.png")),
+					),
+					broken,
 				);
 			});
 		},

@@ -324,7 +324,7 @@ export async function runPack(
 		}
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
-			"pack takes init, build, catalog, extract, check, or package.",
+			"pack takes init, build, catalog, extract, check, migrate, fix, or package.",
 			{
 				mode,
 			},

@@ -155,6 +155,17 @@ function stringNode(value: string): JsonNode {
 	return { type: "string", value };
 }
 
+/** A 1.21.4+ item model node rendering one model resource location. */
+function modelNode(location: string): JsonNode {
+	return {
+		type: "object",
+		members: [
+			{ key: "type", value: stringNode("minecraft:model") },
+			{ key: "model", value: stringNode(location) },
+		],
+	};
+}
+
 function withMember(
 	node: Extract<JsonNode, { type: "object" }>,
 	key: string,
@@ -274,6 +285,25 @@ async function fileExists(path: string): Promise<boolean> {
 	}
 }
 
+interface JsonSource {
+	readonly text: string;
+	readonly document: JsonNode | undefined;
+}
+
+/** Read one pack file; a damaged or missing file is reported, never fatal. */
+async function readJsonSource(
+	root: string,
+	relative: string,
+	parse: boolean,
+): Promise<JsonSource | undefined> {
+	try {
+		const text = await readFile(join(root, relative), "utf8");
+		return { text, document: parse ? parseJsonDocument(text) : undefined };
+	} catch {
+		return undefined;
+	}
+}
+
 function releaseOrFail(version: string, flag: string): string {
 	const format = releasePackFormat(version);
 	if (format === undefined) {
@@ -282,12 +312,16 @@ function releaseOrFail(version: string, flag: string): string {
 	return format;
 }
 
-type OverrideCaseResult =
-	| { readonly ok: true; readonly value: JsonNode }
+type OverrideEntryResult =
+	| {
+			readonly ok: true;
+			readonly threshold: number;
+			readonly entry: JsonNode;
+	  }
 	| { readonly ok: false; readonly reason: string };
 
-/** Convert one legacy override predicate into one item select case. */
-function overrideCase(entry: JsonNode): OverrideCaseResult {
+/** Convert one legacy override predicate into one range_dispatch entry. */
+function overrideEntry(entry: JsonNode): OverrideEntryResult {
 	if (!isRecord(entry)) {
 		return { ok: false, reason: "entry is not an object" };
 	}
@@ -325,11 +359,12 @@ function overrideCase(entry: JsonNode): OverrideCaseResult {
 	}
 	return {
 		ok: true,
-		value: {
+		threshold: raw.value,
+		entry: {
 			type: "object",
 			members: [
-				{ key: "when", value: numberNode(raw.value) },
-				{ key: "model", value: stringNode(model.value) },
+				{ key: "threshold", value: numberNode(raw.value) },
+				{ key: "model", value: modelNode(model.value) },
 			],
 		},
 	};
@@ -433,98 +468,141 @@ export async function planPackMigration(
 		comparePackFormats(fromPackFormat, TRIM_PALETTE_FORMAT) < 0 &&
 		comparePackFormats(toPackFormat, TRIM_PALETTE_FORMAT) >= 0;
 
-	if (crossingItems || crossingEquipment) {
+	if (crossingItems || crossingEquipment || crossingTrim) {
 		const files = await walkJsonFiles(request.packRoot, "assets");
 		for (const relative of files) {
 			const itemMatch = /^assets\/([^/]+)\/models\/(.+\.json)$/.exec(relative);
-			if (crossingItems && itemMatch !== null) {
+			const equipmentMatch =
+				/^assets\/([^/]+)\/models\/equipment\/(.+\.json)$/.exec(relative);
+			const trimTarget =
+				crossingTrim && /^assets\/[^/]+\/equipment\/.+\.json$/.test(relative);
+			const parseNeeded = crossingItems && itemMatch !== null;
+			const needsText =
+				parseNeeded ||
+				(crossingEquipment && equipmentMatch !== null) ||
+				trimTarget;
+			let source: JsonSource | undefined;
+			if (needsText) {
+				source = await readJsonSource(request.packRoot, relative, parseNeeded);
+				if (source === undefined) {
+					manual(
+						relative,
+						"unreadable-json",
+						"JSON is not parseable; left untouched.",
+					);
+					continue;
+				}
+			}
+
+			if (crossingItems && itemMatch !== null && source !== undefined) {
 				const [, namespace, tail] = itemMatch;
-				const idPath = tail.startsWith("item/") ? tail.slice(5) : tail;
-				const target = `assets/${namespace}/items/${idPath}`;
-				const text = await readFile(join(request.packRoot, relative), "utf8");
-				const doc = parseJsonDocument(text);
-				if (!isRecord(doc)) continue;
-				const overrides = memberValue(doc, "overrides");
-				if (overrides !== undefined) {
-					if (overrides.type !== "array" || overrides.items.length === 0) {
-						manual(
-							relative,
-							"unexpected-overrides",
-							"overrides is not a non-empty array; left untouched.",
-						);
-					} else if (await fileExists(join(request.packRoot, target))) {
-						manual(
-							target,
-							"definition-exists",
-							`An item definition already exists; merge the overrides from ${relative} by hand.`,
-						);
-					} else {
-						const cases: JsonNode[] = [];
-						const reasons: string[] = [];
-						for (const [index, entry] of overrides.items.entries()) {
-							const converted = overrideCase(entry);
-							if (!converted.ok) {
-								reasons.push(
-									`overrides[${String(index)}]: ${converted.reason}`,
-								);
-							} else {
-								cases.push(converted.value);
-							}
-						}
-						if (reasons.length > 0) {
-							manual(relative, "unconvertible-overrides", reasons.join("; "));
+				if (tail.startsWith("item/")) {
+					const doc = source.document;
+					if (!isRecord(doc)) continue;
+					const idPath = tail.slice(5);
+					const target = `assets/${namespace}/items/${idPath}`;
+					const overrides = memberValue(doc, "overrides");
+					if (overrides !== undefined) {
+						if (overrides.type !== "array" || overrides.items.length === 0) {
+							manual(
+								relative,
+								"unexpected-overrides",
+								"overrides is not a non-empty array; left untouched.",
+							);
+						} else if (await fileExists(join(request.packRoot, target))) {
+							manual(
+								target,
+								"definition-exists",
+								`An item definition already exists; merge the overrides from ${relative} by hand.`,
+							);
 						} else {
-							const fallback = `${namespace}:${tail.slice(0, -5)}`;
-							const definition: JsonNode = {
-								type: "object",
-								members: [
-									{
-										key: "model",
-										value: {
-											type: "object",
-											members: [
-												{ key: "type", value: stringNode("minecraft:select") },
-												{
-													key: "property",
-													value: stringNode("minecraft:custom_model_data"),
-												},
-												{
-													key: "cases",
-													value: { type: "array", items: cases },
-												},
-												{ key: "fallback", value: stringNode(fallback) },
-											],
+							const entries = new Map<number, JsonNode>();
+							const reasons: string[] = [];
+							for (const [index, entry] of overrides.items.entries()) {
+								const converted = overrideEntry(entry);
+								if (!converted.ok) {
+									reasons.push(
+										`overrides[${String(index)}]: ${converted.reason}`,
+									);
+								} else {
+									// Later entries win for a repeated custom_model_data value.
+									entries.set(converted.threshold, converted.entry);
+								}
+							}
+							if (reasons.length > 0) {
+								manual(relative, "unconvertible-overrides", reasons.join("; "));
+							} else {
+								const fallback = `${namespace}:${tail.slice(0, -5)}`;
+								const definition: JsonNode = {
+									type: "object",
+									members: [
+										{
+											key: "model",
+											value: {
+												type: "object",
+												members: [
+													{
+														key: "type",
+														value: stringNode("minecraft:range_dispatch"),
+													},
+													{
+														key: "property",
+														value: stringNode("minecraft:custom_model_data"),
+													},
+													{
+														key: "entries",
+														value: {
+															type: "array",
+															items: [...entries.entries()]
+																.sort((a, b) =>
+																	a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+																)
+																.map(([, entry]) => entry),
+														},
+													},
+													{ key: "fallback", value: modelNode(fallback) },
+												],
+											},
 										},
-									},
-								],
-							};
-							changes.push({
-								kind: "item-definition",
-								path: target,
-								detail: `converted ${String(cases.length)} custom_model_data override(s) from ${relative}`,
-								text: serializeJsonDocument(definition),
-							});
-							const cleaned = serializeJsonDocument({
-								type: "object",
-								members: doc.members.filter(
-									(entry) => entry.key !== "overrides",
-								),
-							});
-							if (cleaned !== text) {
+									],
+								};
 								changes.push({
-									kind: "model-cleanup",
-									path: relative,
-									detail: "removed overrides migrated to an items/ definition",
-									text: cleaned,
+									kind: "item-definition",
+									path: target,
+									detail: `converted ${String(entries.size)} custom_model_data override(s) from ${relative}`,
+									text: serializeJsonDocument(definition),
 								});
+								const cleaned = serializeJsonDocument({
+									type: "object",
+									members: doc.members.filter(
+										(entry) => entry.key !== "overrides",
+									),
+								});
+								if (cleaned !== source.text) {
+									changes.push({
+										kind: "model-cleanup",
+										path: relative,
+										detail:
+											"removed overrides migrated to an items/ definition",
+										text: cleaned,
+									});
+								}
 							}
 						}
 					}
+				} else if (memberValue(source.document, "overrides") !== undefined) {
+					manual(
+						relative,
+						"overrides-outside-item-model",
+						"overrides on a non-item model need a manual item definition; left untouched.",
+					);
 				}
 			}
-			const equipmentMatch =
-				/^assets\/([^/]+)\/models\/equipment\/(.+\.json)$/.exec(relative);
-			if (crossingEquipment && equipmentMatch !== null) {
+			if (
+				crossingEquipment &&
+				equipmentMatch !== null &&
+				source !== undefined
+			) {
 				const [, namespace, leaf] = equipmentMatch;
 				const target = `assets/${namespace}/equipment/${leaf}`;
 				if (await fileExists(join(request.packRoot, target))) {
@@ -539,17 +617,13 @@ export async function planPackMigration(
 						path: target,
 						from: relative,
 						detail: `moved equipment definition from ${relative}`,
-						text: await readFile(join(request.packRoot, relative), "utf8"),
+						text: source.text,
 					});
 					removals.push(relative);
 				}
 			}
-			if (
-				crossingTrim &&
-				/^assets\/[^/]+\/equipment\/.+\.json$/.test(relative)
-			) {
-				const text = await readFile(join(request.packRoot, relative), "utf8");
-				if (text.includes("trim_overrides")) {
+			if (trimTarget && source !== undefined) {
+				if (source.text.includes("trim_overrides")) {
 					manual(
 						relative,
 						"trim-overrides",

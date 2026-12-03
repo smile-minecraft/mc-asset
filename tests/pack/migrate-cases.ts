@@ -74,6 +74,24 @@ async function exists(root: string, relative: string): Promise<boolean> {
 	}
 }
 
+interface RangeDispatchNode {
+	readonly type: string;
+	readonly property: string;
+	readonly entries: ReadonlyArray<{
+		readonly threshold: number;
+		readonly model: { readonly type: string; readonly model: string };
+	}>;
+	readonly fallback: { readonly type: string; readonly model: string };
+}
+
+async function readDefinition(
+	root: string,
+	relative: string,
+): Promise<{ readonly model: RangeDispatchNode }> {
+	const text = await readFile(join(root, ...relative.split("/")), "utf8");
+	return JSON.parse(text) as { model: RangeDispatchNode };
+}
+
 const LEGACY_MCMETA = `{
   "pack": {
     "description": "Legacy Pack",
@@ -160,12 +178,29 @@ export const MIGRATE_CASES: readonly Case[] = [
 					join(root, "assets/demo/items/ruby.json"),
 					"utf8",
 				);
-				assert.match(definition, /"type": "minecraft:select"/);
-				assert.match(definition, /"property": "minecraft:custom_model_data"/);
-				assert.match(definition, /"when": 1/);
-				assert.match(definition, /"when": 2/);
-				assert.match(definition, /"model": "demo:item\/ruby_var1"/);
-				assert.match(definition, /"fallback": "demo:item\/ruby"/);
+				const parsed = await readDefinition(
+					root,
+					"assets/demo/items/ruby.json",
+				);
+				assert.equal(parsed.model.type, "minecraft:range_dispatch");
+				assert.equal(parsed.model.property, "minecraft:custom_model_data");
+				assert.deepEqual(
+					parsed.model.entries.map((entry) => entry.threshold),
+					[1, 2],
+				);
+				assert.deepEqual(
+					parsed.model.entries.map((entry) => entry.model),
+					[
+						{ type: "minecraft:model", model: "demo:item/ruby_var1" },
+						{ type: "minecraft:model", model: "demo:item/ruby_var2" },
+					],
+				);
+				assert.deepEqual(parsed.model.fallback, {
+					type: "minecraft:model",
+					model: "demo:item/ruby",
+				});
+				assert.equal(definition.includes("minecraft:select"), false);
+				assert.equal(definition.includes('"when"'), false);
 				const model = await readFile(
 					join(root, "assets/demo/models/item/ruby.json"),
 					"utf8",
@@ -330,6 +365,150 @@ export const MIGRATE_CASES: readonly Case[] = [
 				assert.deepEqual(
 					(await readdir(join(root, "assets/demo/models/item"))).sort(),
 					["ruby.json", "ruby_var1.json", "ruby_var2.json"],
+				);
+			});
+		},
+	},
+	{
+		name: "migrate sorts range_dispatch entries and the last duplicate wins",
+		run: async () => {
+			await withPack(async (root) => {
+				await put(root, "pack.mcmeta", LEGACY_MCMETA);
+				await put(
+					root,
+					"assets/demo/models/item/dup.json",
+					`{
+  "parent": "minecraft:item/generated",
+  "overrides": [
+    { "predicate": { "custom_model_data": 9 }, "model": "demo:item/nine_old" },
+    { "predicate": { "custom_model_data": 2 }, "model": "demo:item/two" },
+    { "predicate": { "custom_model_data": 9 }, "model": "demo:item/nine_new" },
+    { "predicate": { "custom_model_data": 5 }, "model": "demo:item/five" }
+  ]
+}
+`,
+				);
+				const plan = await planPackMigration({
+					packRoot: root,
+					fromVersion: "1.21.3",
+					toVersion: "1.21.4",
+				});
+				await executePackMigration(plan);
+				const text = await readFile(
+					join(root, "assets/demo/items/dup.json"),
+					"utf8",
+				);
+				const parsed = await readDefinition(root, "assets/demo/items/dup.json");
+				assert.deepEqual(
+					parsed.model.entries.map((entry) => entry.threshold),
+					[2, 5, 9],
+				);
+				assert.deepEqual(
+					parsed.model.entries.map((entry) => entry.model.model),
+					["demo:item/two", "demo:item/five", "demo:item/nine_new"],
+				);
+				assert.equal(text.match(/"threshold": 9/g)?.length, 1);
+				assert.equal(text.includes("demo:item/nine_old"), false);
+			});
+		},
+	},
+	{
+		name: "migrate reports overrides on non-item models as manual work",
+		run: async () => {
+			await withPack(async (root) => {
+				await put(root, "pack.mcmeta", LEGACY_MCMETA);
+				const relative = "assets/demo/models/block/special.json";
+				const before = `{
+  "parent": "minecraft:block/cube_all",
+  "overrides": [
+    { "predicate": { "custom_model_data": 1 }, "model": "demo:block/special_var" }
+  ]
+}
+`;
+				await put(root, relative, before);
+				const plan = await planPackMigration({
+					packRoot: root,
+					fromVersion: "1.21.3",
+					toVersion: "1.21.4",
+				});
+				assert.ok(
+					plan.manualActions.some(
+						(action) =>
+							action.path === relative &&
+							action.reason === "overrides-outside-item-model",
+					),
+				);
+				assert.equal(
+					plan.changes.some(
+						(change) => change.path === "assets/demo/items/special.json",
+					),
+					false,
+				);
+				await executePackMigration(plan);
+				assert.equal(
+					await readFile(join(root, ...relative.split("/")), "utf8"),
+					before,
+				);
+			});
+		},
+	},
+	{
+		name: "migrate flags trim overrides without an item or equipment crossing",
+		run: async () => {
+			await withPack(async (root) => {
+				await put(
+					root,
+					"pack.mcmeta",
+					'{ "pack": { "description": "Modern", "pack_format": 64 } }\n',
+				);
+				await put(
+					root,
+					"assets/demo/equipment/armor.json",
+					'{ "layers": {}, "trim_overrides": {} }\n',
+				);
+				const plan = await planPackMigration({
+					packRoot: root,
+					fromVersion: "1.21.8",
+					toVersion: "26.3",
+				});
+				assert.ok(
+					plan.manualActions.some(
+						(action) =>
+							action.path === "assets/demo/equipment/armor.json" &&
+							action.reason === "trim-overrides",
+					),
+				);
+			});
+		},
+	},
+	{
+		name: "migrate skips an unreadable JSON file and migrates the rest",
+		run: async () => {
+			await withPack(async (root) => {
+				await legacyPack(root);
+				const broken = "assets/demo/models/item/broken.json";
+				const before = "{ not json\n";
+				await put(root, broken, before);
+				const plan = await planPackMigration({
+					packRoot: root,
+					fromVersion: "1.21.3",
+					toVersion: "1.21.4",
+				});
+				assert.ok(
+					plan.manualActions.some(
+						(action) =>
+							action.path === broken && action.reason === "unreadable-json",
+					),
+				);
+				assert.ok(
+					plan.changes.some(
+						(change) => change.path === "assets/demo/items/ruby.json",
+					),
+				);
+				await executePackMigration(plan);
+				assert.equal(
+					await readFile(join(root, ...broken.split("/")), "utf8"),
+					before,
 				);
 			});
 		},

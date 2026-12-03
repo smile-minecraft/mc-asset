@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runPack } from "../../src/cli/cmd-pack.ts";
 import { runCliInProcess } from "../support/cli-runner.ts";
 
 /**
@@ -89,19 +90,57 @@ test("pack migrate exposes --from-version, --to-version and --dry-run through th
 		expect(applied.code).toBe(0);
 		const report = resultOf(applied);
 		expect((report.written as unknown[]).length).toBeGreaterThan(0);
-		expect(
+		const definition = JSON.parse(
 			await readFile(join(root, "assets/demo/items/old.json"), "utf8"),
-		).toContain("minecraft:select");
+		) as {
+			model: {
+				type: string;
+				entries: Array<{
+					threshold: number;
+					model: { type: string; model: string };
+				}>;
+				fallback: { type: string; model: string };
+			};
+		};
+		expect(definition.model.type).toBe("minecraft:range_dispatch");
+		expect(definition.model.entries).toEqual([
+			{
+				threshold: 4,
+				model: { type: "minecraft:model", model: "demo:item/variant" },
+			},
+		]);
+		expect(definition.model.fallback).toEqual({
+			type: "minecraft:model",
+			model: "demo:item/old",
+		});
 	});
 });
 
-test("pack fix exposes category switches and --dry-run through the CLI", async () => {
+test("pack fix exposes category switches and requires a version for new metadata", async () => {
 	await withPack(async (root) => {
+		const noVersion = await runCliInProcess([
+			"pack",
+			"fix",
+			root,
+			"--metadata",
+			"--dry-run",
+			"--json",
+		]);
+		expect(noVersion.code).not.toBe(0);
+		expect(Buffer.from(noVersion.stdout).toString("utf8")).toContain(
+			"--minecraft-version",
+		);
+		expect(
+			await readFile(join(root, "pack.mcmeta"), "utf8").catch(() => null),
+		).toBeNull();
+
 		const dry = await runCliInProcess([
 			"pack",
 			"fix",
 			root,
 			"--metadata",
+			"--minecraft-version",
+			"1.21.4",
 			"--dry-run",
 			"--json",
 		]);
@@ -127,8 +166,29 @@ test("pack fix exposes category switches and --dry-run through the CLI", async (
 		expect(applied.code).toBe(0);
 		const report = resultOf(applied);
 		expect(report.categories).toEqual(["metadata"]);
-		expect(await readFile(join(root, "pack.mcmeta"), "utf8")).toContain(
-			'"max_format"',
-		);
+		const text = await readFile(join(root, "pack.mcmeta"), "utf8");
+		expect(text).toContain('"pack_format": 46');
+		expect(text).not.toContain('"max_format"');
 	});
+});
+
+test("unrecognised pack modes list migrate and fix in the error", async () => {
+	const output: string[] = [];
+	const code = await runPack("unknown", ".", {}, false, {
+		stdout: {
+			write(chunk: string | Uint8Array): boolean {
+				output.push(String(chunk));
+				return true;
+			},
+		},
+		stderr: {
+			write(chunk: string | Uint8Array): boolean {
+				output.push(String(chunk));
+				return true;
+			},
+		},
+	});
+	expect(code).not.toBe(0);
+	expect(output.join("")).toContain("migrate");
+	expect(output.join("")).toContain("fix");
 });
