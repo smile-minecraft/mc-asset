@@ -289,6 +289,32 @@ The server registers 31 tools.
   and in-game behavior are not verified. `model_asset` in `preview` mode is
   a diagnostic view, not a game renderer.
 
+## Error model
+
+A failed tool call returns one JSON text block with `isError: true`. Its
+`code` and `message` stay the frozen pair the CLI reports: the `[CODE] `
+prefix is removed and CLI-only `--force` / `--mkdir` sentences are dropped,
+because MCP has no such flags. `details` appears only when the underlying
+failure carries it. Clients should branch on `code`, not on message text.
+
+Some errors can add an optional, path-free `hint` after those fields: a
+short next step for a failure whose remedy is unambiguous. It is advisory —
+absence is normal and must never be treated as a contract violation.
+
+| Code | Condition | `hint` |
+|---|---|---|
+| `OUTPUT_EXISTS` | an explicit output path is already occupied | `Use a different outputPath or remove the existing file.` |
+| `EMPTY_SELECTION` | a selection or crop expression matched no pixels | `Widen the selection expression or omit it.` |
+| `FILESYSTEM_ERROR` | the parent or output directory is missing | `Create the parent directory first.` |
+| `RESOURCE_LIMIT_EXCEEDED` | an image edge limit (crop, view, or preview) was exceeded | `Use crop/scale, or a smaller preview size.` |
+| `PACK_BUILD_CONFLICT` | planned outputs conflict with the lockfile or disk | `Run pack check and resolve the conflicting paths.` |
+
+All other codes omit `hint`, and a code above omits it when the message
+points at a different cause — for example a polygon point budget, a pack
+budget, or an unreadable input. The hint never carries a caller-supplied or
+internal path; `message` and `details` remain the only fields where paths
+appear. It never suggests a CLI flag.
+
 ## Generate metadata with mcmeta
 
 Generate an animation or GUI scaling document from a PNG:
