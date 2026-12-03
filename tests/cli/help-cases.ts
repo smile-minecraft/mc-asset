@@ -75,6 +75,10 @@ const EXAMPLES: ReadonlyArray<{ path: readonly string[]; example: string }> = [
 			"mc-asset render sprite.grid --output sprite.png --source sprite.mcpx",
 	},
 	{
+		path: ["render"],
+		example: "mc-asset render sprite.grid --output sprite.png --watch",
+	},
+	{
 		path: ["build"],
 		example: "mc-asset build sprite.mcpx --output sprite.png",
 	},
@@ -96,6 +100,11 @@ const EXAMPLES: ReadonlyArray<{ path: readonly string[]; example: string }> = [
 		path: ["model", "preview"],
 		example:
 			"mc-asset model preview shrine.json --pack ./pack --size 128 --output shrine-preview.png",
+	},
+	{
+		path: ["model", "preview"],
+		example:
+			"mc-asset model preview shrine.json --pack ./pack --output shrine-preview.png --watch",
 	},
 	{
 		path: ["pack", "build"],

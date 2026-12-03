@@ -7,6 +7,7 @@
 - [Global Flags](#global-flags)
 - [Common File Flags (File-Producing Commands)](#common-file-flags-file-producing-commands)
   - [Safety & Filesystem Guarantees](#safety--filesystem-guarantees)
+- [Watch Mode (`--watch`)](#watch-mode---watch)
 - [Command Reference](#command-reference)
   - [1. Intake, Authoring & Source Build](#1-intake-authoring--source-build)
   - [2. Spatial & Geometric Transformations](#2-spatial--geometric-transformations)
@@ -67,6 +68,17 @@ All commands that produce or modify files adhere to strict path and safety rules
 
 ---
 
+## Watch Mode (`--watch`)
+
+`render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below.
+
+- **Debounce and serialization**: filesystem events are coalesced in a 100 ms window; a change arriving while a run is in progress queues exactly one later run, so runs never overlap.
+- **Failure policy**: a failing run is logged and watching continues; a failed run never changes the final exit code. `SIGINT` closes every watcher, cancels pending work, and exits 0.
+- **Explicit outputs**: output paths never become implicit. Watch mode allows the same explicit targets to be overwritten on each re-run; `--in-place` keeps its existing rules and refuses `--force` as usual.
+- **Exact watch scope**: `render` watches the grid file (positional or `--input`) and an `--operations <path>` file; `--source` is an output and is not watched. `build` watches the `.mcpx` source (positional or `--input`) and an `--operations <path>` file; with `--stdin` there is no source file to watch. `model preview` watches the model JSON and the roots given by `--pack`, `--vanilla`, and each `--dependency`; `--texture` belongs to `model export-bbmodel` and is refused by preview, so it is not watched.
+
+---
+
 ## Command Reference
 
 ### 1. Intake, Authoring & Source Build
@@ -85,8 +97,8 @@ All commands that produce or modify files adhere to strict path and safety rules
 
 ```text
 import <image> [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
-render <grid>  [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
-build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
+render <grid>  [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] [--watch] <file flags>
+build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] [--watch] <file flags>
 pack init <dir> --namespace <ns> --minecraft-version <version> [--name <name>] [--description <text>]
        [--style <id|path>] [--resource-pack-version <N>] [--allow-minecraft-namespace]
 pack build [--project <file>] [--recipe <file>] [--dry-run] [--json]
@@ -119,6 +131,7 @@ pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 - `--source <path>` saves the editable `.mcpx` text source.
 - `--in-place` rewrites the input file in-place (implies force for that target).
 - `build --stdin` together with `--operations -` is `ARGUMENT_CONFLICT`.
+- `render --watch` watches the grid file and an `--operations <path>` file (not `--source`, which is an output). `build --watch` watches the `.mcpx` source and an `--operations <path>` file; with `--stdin` only an operations file can be watched. See [Watch Mode](#watch-mode---watch) for debounce, serialization, failure, and exit-code rules.
 - For the editable `.mcpx` v1 and `.grid` grammar, canonical section order, compact/token grid rules, and error codes, see [`docs/mcpx-format.md`](mcpx-format.md).
 
 ---
@@ -387,7 +400,7 @@ model preview  <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
                       [--minecraft-version <v>] [--resource-pack-version <n>]
                       [--size <64|128|256>] [--view <view>] [--view-direction <direction>]
                        [--display <slot>] [--lighting] [--tint <color> | --tints <json>]
-                       (--output <png> | --stdout) [--force] [--mkdir] [--json]
+                       (--output <png> | --stdout) [--force] [--mkdir] [--json] [--watch]
 ```
 
 - `optimize` input: either explicit PNG paths (1 to 256 files; no globs, no directories) or `--input-dir <dir>` (`[--recursive]`, up to 4096 PNGs). Providing both raises `ARGUMENT_CONFLICT`; providing neither raises `INVALID_ARGUMENT`. `--recursive` without `--input-dir` raises `ARGUMENT_CONFLICT`.
@@ -410,6 +423,7 @@ model preview  <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
 - `model preview` defaults to three panels (`front`, `right`, `top`), each `--size` pixels (64, 128, or 256; default 64). `--view isometric` selects one panel; `--view-direction` selects `south-east` (default), `south-west`, `north-west`, or `north-east` and requires the isometric view. The default PNG is `size * 3` by `size`: front shows the north face, right the east face, and top the up face with north at the top. Parent chains and texture variables use the existing resolution context. The renderer supports rotated elements and translucent faces. Missing textures use a checkerboard and raise a warning; skipped or clipped content appears in the report. Exactly one of `--output` or `--stdout` is required (`OUTPUT_REQUIRED` or `ARGUMENT_CONFLICT` otherwise); an unsupported size is `INVALID_ARGUMENT`. The model and textures are read-only.
 - `--display` selects `gui`, `firstperson_righthand`, `thirdperson_righthand`, `head`, `ground`, or `fixed` and cannot be combined with `--view`. `--lighting` applies fixed face-shading factors; `gui_light: front` is flat. `--tint <#RRGGBB>` colors every face with a `tintindex`, while `--tints <json>` maps indices to colors; these two options are exclusive. The report lists effects it could not apply, including GUI shader lighting. Preview appearance, lighting, and in-game behavior have not been verified in a Minecraft client.
 - Shared write protection (`optimize` and `model`): every target is checked before the first byte is written. Outputs that alias an input or another output, directory targets, symlink targets (dangling ones included, even with `--force`), symlinked parent directories, and paths outside `--pack` for `model export` are refused. Existing files raise `OUTPUT_EXISTS` unless `--force` applies. Each file is still committed by an atomic rename.
+- `model preview --watch` watches the model JSON plus the `--pack`, `--vanilla`, and each `--dependency` root; `--texture` is refused by preview and is not watched. See [Watch Mode](#watch-mode---watch) for debounce, serialization, failure, and exit-code rules.
 - Reports verify structure and reference validity only. Nothing renders a model in the game client, so appearance, lighting, and in-game behavior are not verified. `model preview` is a diagnostic view, not a game renderer.
 
 ---

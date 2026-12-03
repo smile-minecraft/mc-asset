@@ -291,6 +291,8 @@ Options:
   --profile <name>     Asset profile (generic, minecraft:item, minecraft:block,
                        minecraft:gui, minecraft:particle).
   --operations <path>  Batch operations JSON file ("-" reads stdin).
+  --watch              Re-run when the source or operations file changes; stop
+                       with Ctrl+C (SIGINT).
   -h, --help           display help for command
 `;
 
