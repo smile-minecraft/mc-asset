@@ -656,7 +656,8 @@ isError: true
 
 - **没有逐像素工具。** 不存在 `set_pixel`；像素工作要通过 ASCII Grid、批处理操作数组或内联的 `.mcpx` 文本来做。
 - **输出路径和覆盖规则因工具而异。** 许多工具会拒绝已存在的目标或缺少上级目录的路径。提供 `force` 或 `mkdir` 字段的工具（包括粒子、装备和字体）可以按明确要求覆盖文件或创建目录。
-- **省略输出路径会内联产物。** 没有输出路径时，结果会带 `pngBase64`（PNG）或 `mcpxText`（`.mcpx`），而不写入文件。这是逐个产物决定的：只给 `outputPngPath` 会写出 PNG，并仍在结果中内联 `.mcpx` 文本。
+- **省略输出路径会内联产物。** 没有输出路径时，PNG 会以标准 `type: "image"`、`mimeType: "image/png"` 的 image block 返回，`.mcpx` 则以 `mcpxText` 返回，而不写入文件。这是逐个产物决定的：只给 `outputPngPath` 会写出 PNG，并仍在结果中内联 `.mcpx` 文本。需要精确字节时请给输出路径；内联块只是显示预览。
+- **内联图像可指定缩放。** 每张内联 PNG 都接在 JSON 文本块之后，字节不会重复出现在文本里。原图长边小于 64 时，以最小整数倍（至少 2，上限 16）最近邻放大到 64，并在文本元数据中报告 `imageScale`（为 1 时省略），`width`／`height` 仍是原图尺寸。明确的显示缩放（`preview_asset` 的 `scale`、`inspect_asset view` 的 `scale`、`compare_assets` 的 `scale`）或输出路径会停用自动放大；输出路径同时不再返回 image block。`inspect_asset view` 与 `apply_asset_operations` 的附图各有自己的规则：view 默认缩放 1，附图的 128px 自动放大不变。任一边超过 1024px 一律是 `RESOURCE_LIMIT_EXCEEDED`，不会静默缩图。
 - **与 CLI 完全对等。** 工具覆盖素材输入与源码构建、空间变换、调色板与减色、确定性像素化管线、程序化生成、平铺与预览、动画 sprite sheet，以及单个资产与整个资源包的验证（含依赖／原版解析与 GUI 精灵图缩放）；版本目标设置通过 `analyze_asset`、`validate_asset`、`validate_pack_asset` 的 `minecraftVersion`／`resourcePackVersion` 传入。
 - **查看与附图都是图片块，不另存副本。** `inspect_asset` 的 `view` 与 `apply_asset_operations` 的附图都不会再以 `pngBase64` 重复一份 PNG；字节走标准的 `type: "image"`、`mimeType: "image/png"` 块。查看缩放默认 1；长边自动放大（缩放前不足 128 才向 128 放大，上限 16）只适用于附图。超过 1024px 边长一律是 `RESOURCE_LIMIT_EXCEEDED`，不会默默缩图。
 - **模型只检查结构与引用，不检查外观。** `model_asset` 与 `validate_pack_asset` 验证 JSON 结构、UV 与旋转范围、display 变换，以及被引用的模型与贴图是否存在。没有任何 Minecraft 客户端渲染过模型，所以模型在游戏里的外观与行为都未验证。只支持长方体 `elements`。`preview` 模式的 `model_asset` 是诊断视图，不是游戏渲染器。

@@ -486,6 +486,8 @@ mc-asset validate-pack "$PACK"
 
 `mc-asset mcp` 会启动一个 stdio MCP 服务器，底层和 CLI 共用同一个核心，因此 AI 助手调用工具和在终端运行命令会得到相同结果。服务器共提供 31 个工具，列表如下。
 
+可用 `mc-asset mcp --toolsets <list>` 只加载选定的工具分组，降低 `tools/list` 的上下文开销。该标志可重复并用逗号分隔（例如 `--toolsets core,pack`）；分组为 `core`、`textures`、`models` 与 `pack`，默认的 `all` 加载全部。工具名称、输入规格与行为不变，initialize 说明会报告加载的分组；未知或空的分组会在服务器启动前返回 `INVALID_ARGUMENT`（退出码 2）。确切分组见 [`docs/mcp-surface.zh-CN.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-surface.zh-CN.md#工具分组)。
+
 ### 提供的 MCP 工具
 
 | 工具名称 | 功能说明 |
@@ -522,11 +524,11 @@ mc-asset validate-pack "$PACK"
 | `style_asset` | 风格预设、自定义风格编写、调色板导出、风格检查与家族审计。 |
 | `pack_asset` | 资源包项目管理：创建骨架（`init`）、配方批量构建（`build`）、贴图盘点（`catalog`）、素材提取（`extract`）、排序修复列表（`check`）与可重现 zip 打包（`package`）。 |
 
-`inspect_asset` 有两种模式：`structure` 报告图层、区域、颜色用量与重叠；`view` 把合成后的画布以 PNG 图像块返回，可选 `crop` 与 `scale`（1–16）。边长超过 1024px 的 view 会被拒绝并提示改用裁剪，不会自动缩小。`apply_asset_operations` 可以带可选的 `feedback` 对象（见[实践 7](#实践-7批量编辑与视觉反馈build-与-apply_asset_operations)）；不带时结果完全不变。[`docs/mcp-guide.zh-CN.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-guide.zh-CN.md) 收录了每个工具实际调用的输入与返回示例。
+`inspect_asset` 有两种模式：`structure` 报告图层、区域、颜色用量与重叠；`view` 把合成后的画布以标准 PNG image block（`type: "image"`）返回，可选 `crop` 与 `scale`（1–16），文本中不会重复一份 PNG 字节。边长超过 1024px 的 view 会被拒绝并提示改用裁剪，不会自动缩小。`apply_asset_operations` 可以带可选的 `feedback` 对象（见[实践 7](#实践-7批量编辑与视觉反馈build-与-apply_asset_operations)）；不带时结果完全不变。[`docs/mcp-guide.zh-CN.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-guide.zh-CN.md) 收录了每个工具实际调用的输入与返回示例。
 
 ### 配置方式
 
-每个客户端运行的都是同一个 stdio 命令：`npx -y mc-asset mcp`。各客户端的配置文件位置可能随版本调整，找不到时请查阅该客户端的文档。
+每个客户端运行的都是同一个 stdio 命令：`npx -y mc-asset mcp`。各客户端的配置文件位置可能随版本调整，找不到时请查阅该客户端的文档。`mc-asset mcp config <client>` 可直接打印 `claude-code`、`claude-desktop`、`cursor` 或 `opencode` 的对应配置片段，不读取环境也不写入文件。
 
 #### Claude Code
 
@@ -622,7 +624,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | **实体与资源** | `entity inspect\|template\|validate\|preview` | 查看 box-UV 布局、制作模板、校验贴图并预览四个视角。 |
 | | `equipment <id>` | 生成装备定义及支持的模板。 |
 | | `font <spec>` / `particle <frames>` | 构建位图字体或粒子定义与贴图。 |
-| **AI 助手接口** | `mcp` | 启动 stdio MCP 服务器。 |
+| **AI 助手接口** | `mcp` | 启动 stdio MCP 服务器；`--toolsets <list>` 选择 `core`、`textures`、`models` 或 `pack` 分组（可重复、逗号分隔，默认 `all`）。 |
 
 ### 生成动画与 GUI 设置（`mcmeta`）
 

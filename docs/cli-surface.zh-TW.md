@@ -7,6 +7,7 @@
 - [全域旗標](#全域旗標)
 - [通用檔案旗標（會產生檔案的指令）](#通用檔案旗標會產生檔案的指令)
   - [安全與檔案系統保證](#安全與檔案系統保證)
+- [監看模式（`--watch`）](#監看模式--watch)
 - [指令參考](#指令參考)
   - [1. 匯入、編寫與來源建置](#1-匯入編寫與來源建置)
   - [2. 空間與幾何變換](#2-空間與幾何變換)
@@ -16,8 +17,10 @@
   - [6. 動畫與精靈圖集](#6-動畫與精靈圖集)
   - [7. 檢查、驗證與資源包核對](#7-檢查驗證與資源包核對)
   - [8. Model Context Protocol（MCP）伺服器](#8-model-context-protocolmcp伺服器)
+    - [8.1. 用戶端設定片段](#81-用戶端設定片段)
   - [9. PNG 最佳化與 Java 模型](#9-png-最佳化與-java-模型)
   - [10. 實體貼圖、裝備、字型與粒子](#10-實體貼圖裝備字型與粒子)
+  - [11. Shell 自動補全](#11-shell-自動補全)
   - [配方步驟與驗證範圍](#配方步驟與驗證範圍)
 - [批次操作規格（`--operations`）](#批次操作規格--operations)
 - [狀態碼註冊表](#狀態碼註冊表)
@@ -66,6 +69,18 @@
 
 ---
 
+## 監看模式（`--watch`）
+
+`render`、`build` 與 `model preview` 接受 `--watch`。加上旗標後，指令會先執行一次，之後每當被監看的輸入變動就重跑同一個動作；未加旗標時，行為與狀態碼完全依照下方說明。
+
+- **防抖與序列化**：檔案系統事件在 100 ms 視窗內合併；執行期間到達的變動只排入一次後續執行，因此執行不會重疊。
+- **失敗策略**：執行失敗會記錄並繼續監看，失敗的執行不會改變最終狀態碼。`SIGINT` 會關閉所有監看器、取消待處理工作並以狀態碼 0 結束。
+- **明確輸出**：輸出路徑絕不隱含。監看模式允許每次重跑覆寫同一個明確目標；`--in-place` 維持原有規則，仍拒絕 `--force`。
+- **確切監看範圍**：`render` 監看網格檔（位置引數或 `--input`）與 `--operations <path>` 檔；`--source` 是輸出，不監看。`build` 監看 `.mcpx` 來源（位置引數或 `--input`）與 `--operations <path>` 檔；使用 `--stdin` 時沒有來源檔可監看。`model preview` 監看模型 JSON，以及 `--pack`、`--vanilla` 與每個 `--dependency` 根目錄；目錄根會遞迴監看，巢狀貼圖變動也會觸發。`--texture` 屬於 `model export-bbmodel`，preview 不接受，也不監看。
+- **單次降級**：沒有可監看的檔案輸入時（例如沒有 `--operations` 的 `build --stdin`），或所有監看器都無法開啟時（例如輸入路徑不存在），指令只執行一次、說明為何不監看，並以該次執行的狀態碼結束，不會一直等待。
+
+---
+
 ## 指令參考
 
 ### 1. 匯入、編寫與來源建置
@@ -84,8 +99,8 @@
 
 ```text
 import <image> [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
-render <grid>  [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
-build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
+render <grid>  [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] [--watch] <file flags>
+build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] [--watch] <file flags>
 pack init <dir> --namespace <ns> --minecraft-version <version> [--name <name>] [--description <text>]
        [--style <id|path>] [--resource-pack-version <N>] [--allow-minecraft-namespace]
 pack build [--project <file>] [--recipe <file>] [--dry-run] [--json]
@@ -118,6 +133,7 @@ pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 - `--source <path>` 會儲存可編輯的 `.mcpx` 文字來源。
 - `--in-place` 直接改寫輸入檔（對該目標等同 force）。
 - `build --stdin` 與 `--operations -` 同時使用會回報 `ARGUMENT_CONFLICT`。
+- `render --watch` 監看網格檔與 `--operations <path>` 檔（不監看 `--source`，那是輸出）；`build --watch` 監看 `.mcpx` 來源與 `--operations <path>` 檔，搭配 `--stdin` 時只能監看操作檔。防抖、序列化、失敗與狀態碼規則見[監看模式](#監看模式--watch)。
 - 關於可編輯的 `.mcpx` v1 與 `.grid` 語法、規範段落順序、精簡／標記網格規則及錯誤碼，請參閱 [`docs/mcpx-format.zh-TW.md`](mcpx-format.zh-TW.md)。
 
 ---
@@ -319,10 +335,10 @@ compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--for
 ### 8. Model Context Protocol（MCP）伺服器
 
 ```text
-mc-asset mcp
+mc-asset mcp [--toolsets <list>]...
 ```
 
-啟動原生 Model Context Protocol（MCP）stdio 伺服器，供 LLM Agent 整合，提供原生工具，不需要另外啟動子行程：
+啟動原生 Model Context Protocol（MCP）stdio 伺服器，供 LLM Agent 整合，提供原生工具，不需要另外啟動子行程。`--toolsets` 可重複並用逗號分隔；有效群組為 `core`、`textures`、`models` 與 `pack`，未指定旗標時預設 `all` 載入全部。重複值依首次出現順序去重，initialize 指示會回報載入的群組。例如 `mc-asset mcp --toolsets core,pack` 只註冊這兩個群組，降低 `tools/list` 的上下文成本；工具名稱、輸入規格與處理行為都不變。未知或空的群組會在 stdio 伺服器啟動前回報 `INVALID_ARGUMENT`（狀態碼 2），`--json` 使用標準錯誤信封。預設 `all` 列出的工具如下：
 - `analyze_asset`
 - `pixelize_asset`
 - `render_pixel_asset`
@@ -348,6 +364,22 @@ mc-asset mcp
 - `model_asset`
 - `mcmeta_asset`
 - `compare_assets`
+
+#### 8.1. 用戶端設定片段
+
+```text
+mc-asset mcp config <claude-code|claude-desktop|cursor|opencode> [--json]
+```
+
+在 stdout 印出確定、可直接複製的 MCP 用戶端設定片段，不寫入檔案，也不讀取環境或家目錄。每個片段都以 `mc-asset` 指令加 `mcp` 參數啟動本機伺服器，不含工作目錄或機器專屬路徑。支援的名稱對應 README「設定方式」章節的四個用戶端：`claude-code`、`claude-desktop`、`cursor`、`opencode`。
+
+使用 `--json` 時，stdout 攜帶標準成功信封 `{"success":true,"result":{"client":"…","snippet":"…"}}`。未知用戶端會回報 `INVALID_ARGUMENT`（狀態碼 2）：`--json` 錯誤信封的 `error.details.client` 與 `error.details.supported` 會列出完整用戶端清單，兩個通道都不會輸出片段位元組。
+
+各用戶端的片段形狀：
+
+- `claude-code`：`claude mcp add mc-asset -- mc-asset mcp` shell 指令。
+- `claude-desktop` 與 `cursor`：含 `"command": "mc-asset"` 與 `"args": ["mcp"]` 的 `mcpServers` JSON 項目。
+- `opencode`：含 `"type": "local"` 與 `"command": ["mc-asset", "mcp"]` 的 `mcp` 項目。
 
 ---
 
@@ -386,7 +418,7 @@ model preview  <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
                       [--minecraft-version <v>] [--resource-pack-version <n>]
                       [--size <64|128|256>] [--view <view>] [--view-direction <direction>]
                        [--display <slot>] [--lighting] [--tint <color> | --tints <json>]
-                       (--output <png> | --stdout) [--force] [--mkdir] [--json]
+                       (--output <png> | --stdout) [--force] [--mkdir] [--json] [--watch]
 ```
 
 - `optimize` 的輸入：可傳入明確的 PNG 路徑清單（1 至 256 個檔案；不展開萬用字元、不走目錄），或傳入 `--input-dir <dir>`（可選 `--recursive`，最多 4096 個 PNG）。兩者都給會回報 `ARGUMENT_CONFLICT`；都沒給回報 `INVALID_ARGUMENT`。未指定 `--input-dir` 卻給 `--recursive` 回報 `ARGUMENT_CONFLICT`。
@@ -409,6 +441,7 @@ model preview  <file> [--pack <dir>] [--vanilla <dir>] [--dependency <dir>]...
 - `model preview` 預設畫出 `front`、`right`、`top` 三個面板，`--size` 可選 64、128、256，預設 64。`--view isometric` 改用單張等角視圖；`--view-direction` 可選 `south-east`（預設）、`south-west`、`north-west`、`north-east`，只適用等角視圖。預設 PNG 的寬為 `size * 3`、高為 `size`：正面顯示北面、右側顯示東面、頂面顯示上面且北方在上。父鏈與貼圖變數沿用既有的解析方式。預覽支援元素旋轉與半透明面；缺少貼圖時使用棋盤格並發出警告，略過或裁切的內容會列在報告中。`--output` 與 `--stdout` 必須恰好選一個，否則分別回報 `OUTPUT_REQUIRED` 或 `ARGUMENT_CONFLICT`；不支援的大小回報 `INVALID_ARGUMENT`。模型和貼圖只會被讀取。
 - `--display` 可選 `gui`、`firstperson_righthand`、`thirdperson_righthand`、`head`、`ground`、`fixed`，不能與 `--view` 併用。`--lighting` 套用固定的面光照係數；`--tint <#RRGGBB>` 為有 `tintindex` 的面染色，`--tints <json>` 則依索引指定顏色，兩者不能併用。報告會列出未套用的效果，包括 GUI 著色器光照。遊戲用戶端的外觀與光照尚未驗證。
 - 共用的寫入保護（`optimize` 與 `model`）：第一個位元組寫出之前，所有目標都已檢查完畢。與輸入或其他輸出互為別名、目標是目錄、目標是符號連結（含懸空的，帶 `--force` 也一樣）、直接父目錄是符號連結，以及 `model export` 時位於 `--pack` 之外的路徑，都會被拒絕。已存在的檔案除非 `--force` 適用，否則回報 `OUTPUT_EXISTS`。每個檔案仍以原子改名提交。
+- `model preview --watch` 監看模型 JSON，以及 `--pack`、`--vanilla` 和每個 `--dependency` 根目錄；`--texture` 為 preview 所拒絕，也不監看。防抖、序列化、失敗與狀態碼規則見[監看模式](#監看模式--watch)。
 - 報告只驗證結構與引用是否有效。沒有任何東西在遊戲用戶端裡渲染過模型，所以外觀、光照與遊戲內行為都未驗證。`model preview` 是診斷視圖，不是遊戲渲染器。
 
 ---
@@ -432,6 +465,16 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 - `font` 讀取列有圖示路徑、尺寸與字元的規格，依高度和基線分組。單組可用 `--atlas`，多組用 `--output-dir`；定義和字元對照表另指定路徑。`particle` 接受單一 PNG、`.mcpx` 或影格目錄，依檔名 UTF-8 位元組排序；新增影格可能改變後續編號，舊檔不會刪除，也不會向原版資源樹確認粒子 ID。
 - `model import-bbmodel` 匯入 Java 方塊／物品的立方體專案，內嵌 PNG 寫到 `--textures` 指定的根目錄；`model export-bbmodel` 以可重複的 `--texture` 指定貼圖。壓縮專案與非立方體元素會被拒絕。轉換後的遊戲畫面尚未驗證。
 - 錯誤碼包括 `ENTITY_LAYOUT_INVALID`、`ENTITY_LAYOUT_UNSUPPORTED_VERSION`、`ENTITY_LAYOUT_OVERLAP`、`ENTITY_TEXTURE_SIZE_MISMATCH`、`EQUIPMENT_INVALID`、`EQUIPMENT_VERSION_UNSUPPORTED`、`FONT_INVALID`、`FONT_CODEPOINT_CONFLICT`、`FONT_UNSUPPORTED_VERSION`、`BBMODEL_UNSUPPORTED_FORMAT`、`BBMODEL_UNSUPPORTED_VERSION`、`BBMODEL_INVALID_DOCUMENT`、`BBMODEL_INVALID_TEXTURE`、`BBMODEL_MISSING_TEXTURE`。
+
+### 11. Shell 自動補全
+
+```text
+mc-asset completion <bash|zsh|fish> [--json]
+```
+
+在 stdout 印出指定 shell 的確定性、無依賴補全腳本。可從 shell 設定檔載入（`source <(mc-asset completion bash)`），把 zsh 輸出以 `_mc-asset` 之名放到 `fpath`，或將 fish 輸出存成 `~/.config/fish/completions/mc-asset.fish`。腳本涵蓋既有 31 個頂層指令加上 `completion` 本身，並建議 `--json`、`--profile`、`--material`、`--preset`、`--minecraft-version`、`--force`、`--mkdir`、`--output` 與 `--output-dir`。腳本不含機器專屬狀態，因此同一個 shell 永遠產生逐位元組相同的輸出。
+
+使用 `--json` 時，stdout 攜帶標準成功信封 `{"success":true,"result":{"shell":"bash","script":"..."}}`，而不是可直接 source 的腳本。不支援的 shell 回報 `INVALID_ARGUMENT`（狀態碼 2）：純文字輸出記錄 `error [INVALID_ARGUMENT] ...`，`--json` 則輸出含 `error.code` 與 `error.details.shell` 的標準錯誤信封。失敗時不輸出任何腳本位元組。
 
 ### 配方步驟與驗證範圍
 
