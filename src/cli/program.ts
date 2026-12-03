@@ -48,6 +48,7 @@ import { type PreviewOptions, runPreview } from "./cmd-preview.ts";
 import { type QuantizeOptions, runQuantize } from "./cmd-quantize.ts";
 import { type RecolorOptions, runRecolor } from "./cmd-recolor.ts";
 import { type RenderOptions, runRender } from "./cmd-render.ts";
+import { runStudio, type StudioOptions } from "./cmd-studio.ts";
 import { runStyle, type StyleOptions } from "./cmd-style.ts";
 import { runTile, type TileOptions } from "./cmd-tile.ts";
 import { runTransform, type TransformOptions } from "./cmd-transform.ts";
@@ -348,6 +349,7 @@ const HELP_GROUP_BY_COMMAND: Readonly<Partial<Record<string, string>>> = {
 	tile: HELP_GROUPS.GENERATION_TILES,
 	generate: HELP_GROUPS.GENERATION_TILES,
 	preview: HELP_GROUPS.GENERATION_TILES,
+	studio: HELP_GROUPS.GENERATION_TILES,
 	animate: HELP_GROUPS.ANIMATION,
 	inspect: HELP_GROUPS.VALIDATION,
 	mcp: HELP_GROUPS.AGENT_INTERFACE,
@@ -2356,6 +2358,34 @@ Examples:
 			},
 		);
 
+	program
+		.command("studio <path>")
+		.description(
+			"Serve a local read-only workbench on 127.0.0.1 that previews a texture, model, or resource pack and refreshes live on file changes.",
+		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset studio ./pack --open
+  mc-asset studio sprite.mcpx --port 4310`,
+		)
+		.option(
+			"--port <n>",
+			"Port on 127.0.0.1 (0, the default, picks a free port).",
+			singleUseOption("--port"),
+		)
+		.option("--open", "Open the workbench in the default browser.")
+		.action(async (path: string, options: StudioOptions, command: Command) => {
+			const globals = command.optsWithGlobals<{ json?: boolean }>();
+			const code = await runStudio(
+				path,
+				options,
+				globals.json === true,
+				realStreams(),
+			);
+			process.exitCode = code;
+		});
 	program
 		.command("completion <shell>")
 		.description("Print a shell completion script (bash, zsh, or fish).")

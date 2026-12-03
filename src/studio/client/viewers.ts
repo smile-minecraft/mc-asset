@@ -1,0 +1,744 @@
+/// <reference lib="dom" />
+import {
+	addLayer,
+	createCanvas,
+	deriveAnimationGeometry,
+	extractAnimationSection,
+	flattenCanvas,
+	ISOMETRIC_DIRECTIONS,
+	type McmetaAnimationFrame,
+	type ModelPreviewReport,
+	type PixelCanvas,
+	PREVIEW_DISPLAY_SLOTS,
+	parseGridFile,
+	parseMcpx,
+	renderTile,
+	replaceLayerPixels,
+	scaleGuiSprite,
+} from "../../sdk/browser.ts";
+import {
+	errorMessage,
+	getJson,
+	getPixels,
+	getText,
+	h,
+	hexColor,
+	pixelCanvas,
+} from "./dom.ts";
+
+/** Everything a viewer may touch; owned by the app shell. */
+export interface ViewerHost {
+	readonly path: string;
+	readonly pack: boolean;
+	readonly files: ReadonlySet<string>;
+	readonly toolbar: HTMLElement;
+	readonly stage: HTMLElement;
+	readonly inspect: HTMLElement;
+	/** Integer zoom for a picture of the given size (honours fit/explicit zoom). */
+	zoomFor(width: number, height: number): number;
+	status(message: string, isError?: boolean): void;
+	/** Per-file view options that survive live reloads. */
+	memory: Map<string, unknown>;
+	/** Re-run the current viewer (after an option changed). */
+	rerender(): void;
+	/** Register a cleanup run before the next render (timers). */
+	onDispose(callback: () => void): void;
+	/** Extension hook: editors may add tools to raster sources. */
+	readonly rasterExtras?: RasterExtras | undefined;
+}
+
+export interface RasterExtras {
+	/** Called after a raster source is painted; may wire pointer tools. */
+	attach(context: RasterContext): void;
+}
+
+export interface RasterContext {
+	readonly host: ViewerHost;
+	readonly canvas: PixelCanvas;
+	readonly text: string;
+	readonly element: HTMLCanvasElement;
+	readonly zoom: number;
+}
+
+function remember<T>(host: ViewerHost, key: string, fallback: T): T {
+	const stored = host.memory.get(`${host.path}::${key}`);
+	return stored === undefined ? fallback : (stored as T);
+}
+
+function store(host: ViewerHost, key: string, value: unknown): void {
+	host.memory.set(`${host.path}::${key}`, value);
+}
+
+function segmented<T extends string>(
+	label: string,
+	options: readonly { value: T; label: string }[],
+	current: T,
+	onPick: (value: T) => void,
+): HTMLElement {
+	return h("div", { className: "group", role: "group", "aria-label": label }, [
+		...options.map((option) =>
+			h(
+				"button",
+				{
+					type: "button",
+					"aria-pressed": String(option.value === current),
+					onclick: () => onPick(option.value),
+				},
+				[option.label],
+			),
+		),
+	]);
+}
+
+function kv(rows: readonly [string, string][]): HTMLElement {
+	return h(
+		"dl",
+		{ className: "kv" },
+		rows.flatMap(([key, value]) => [h("dt", {}, [key]), h("dd", {}, [value])]),
+	);
+}
+
+function section(title: string, children: (Node | string)[]): HTMLElement {
+	return h("section", {}, [h("h2", {}, [title]), ...children]);
+}
+
+function swatch(color: { r: number; g: number; b: number; a: number }) {
+	const inner = h("i");
+	inner.style.background = `rgba(${color.r},${color.g},${color.b},${color.a / 255})`;
+	return h("span", { className: "swatch", title: hexColor(color) }, [inner]);
+}
+
+/** Flatten a canvas with per-layer visibility overrides (the source is untouched). */
+function flattenVisible(
+	canvas: PixelCanvas,
+	hidden: ReadonlySet<string>,
+): Uint8Array {
+	const view: PixelCanvas = {
+		...canvas,
+		layers: canvas.layers.map((layer) => ({
+			...layer,
+			visible: layer.visible && !hidden.has(layer.id),
+		})),
+	};
+	return flattenCanvas(view);
+}
+
+/** Dim every pixel whose colour is not in `keep` (integer-only alpha quarter). */
+function dimExcept(rgba: Uint8Array, keep: readonly number[]): Uint8Array {
+	const out = new Uint8Array(rgba);
+	for (let index = 0; index < out.length; index += 4) {
+		const key =
+			(((out[index] ?? 0) << 24) |
+				((out[index + 1] ?? 0) << 16) |
+				((out[index + 2] ?? 0) << 8) |
+				(out[index + 3] ?? 0)) >>>
+			0;
+		if (!keep.includes(key)) {
+			out[index + 3] = (out[index + 3] ?? 0) >> 2;
+		}
+	}
+	return out;
+}
+
+function colorKey(color: { r: number; g: number; b: number; a: number }) {
+	return ((color.r << 24) | (color.g << 16) | (color.b << 8) | color.a) >>> 0;
+}
+
+/**
+ * Show engine-produced PNG bytes as-is. The browser decodes them for display
+ * only; pixel data the client computes with comes from `/api/pixels`.
+ */
+function showPng(
+	host: ViewerHost,
+	png: Uint8Array,
+	width: number,
+	height: number,
+): HTMLImageElement {
+	const url = URL.createObjectURL(
+		new Blob([png as Uint8Array<ArrayBuffer>], { type: "image/png" }),
+	);
+	host.onDispose(() => URL.revokeObjectURL(url));
+	const zoom = host.zoomFor(width, height);
+	const img = h("img", { src: url, alt: host.path, width, height });
+	img.style.width = `${width * zoom}px`;
+	img.style.height = `${height * zoom}px`;
+	img.style.imageRendering = "pixelated";
+	host.stage.replaceChildren(img);
+	return img;
+}
+
+/** Decoded texture pixels (decoded server-side by the core PNG codec). */
+async function loadTexture(path: string): Promise<PixelCanvas> {
+	const pixels = await getPixels(path);
+	const canvas = createCanvas(pixels.width, pixels.height);
+	const layer = addLayer(canvas, { id: "base" });
+	replaceLayerPixels(canvas, layer.id, pixels.rgba);
+	return canvas;
+}
+
+function tileReport(
+	host: ViewerHost,
+	canvas: PixelCanvas,
+	hidden: ReadonlySet<string>,
+): void {
+	const view: PixelCanvas = {
+		...canvas,
+		layers: canvas.layers.map((layer) => ({
+			...layer,
+			visible: layer.visible && !hidden.has(layer.id),
+		})),
+	};
+	const result = renderTile(view, { preview: "4x4" });
+	showPng(host, result.png, canvas.width * 4, canvas.height * 4);
+	host.inspect.append(
+		section("Tile seams", [
+			kv([
+				["horizontal", result.seam.horizontal.score],
+				["vertical", result.seam.vertical.score],
+				["corner", result.seam.corner.score],
+				["repetition", result.repeat.score],
+			]),
+		]),
+	);
+}
+
+/** `.mcpx` / `.grid`: layers, palette roles, image or 4x4 tile. */
+export async function viewRasterSource(host: ViewerHost): Promise<void> {
+	const text = await getText(host.path);
+	const canvas = host.path.endsWith(".grid")
+		? parseGridFile(text)
+		: parseMcpx(text);
+	const hidden = new Set(remember<string[]>(host, "hidden", []));
+	const highlight = remember<string | null>(host, "highlight", null);
+	const mode = remember<"image" | "tile">(host, "mode", "image");
+	host.toolbar.append(
+		segmented(
+			"View",
+			[
+				{ value: "image", label: "Image" },
+				{ value: "tile", label: "Tile 4×4" },
+			],
+			mode,
+			(value) => {
+				store(host, "mode", value);
+				host.rerender();
+			},
+		),
+	);
+	const entries = canvas.palette?.entries ?? [];
+	host.inspect.append(
+		section("Source", [
+			kv([
+				["size", `${canvas.width}×${canvas.height}`],
+				["layers", String(canvas.layers.length)],
+				["palette", String(entries.length)],
+			]),
+		]),
+		section("Layers", [
+			h(
+				"ul",
+				{ className: "layers" },
+				canvas.layers.map((layer) =>
+					h("li", {}, [
+						h("input", {
+							type: "checkbox",
+							id: `layer-${layer.id}`,
+							checked: layer.visible && !hidden.has(layer.id),
+							disabled: !layer.visible,
+							onchange: (event: Event) => {
+								const box = event.target as HTMLInputElement;
+								if (box.checked) hidden.delete(layer.id);
+								else hidden.add(layer.id);
+								store(host, "hidden", [...hidden]);
+								host.rerender();
+							},
+						}),
+						h("label", { for: `layer-${layer.id}` }, [
+							layer.name ?? layer.id,
+							layer.visible ? "" : " (hidden in source)",
+						]),
+					]),
+				),
+			),
+		]),
+	);
+	if (entries.length > 0) {
+		host.inspect.append(
+			section("Palette", [
+				h(
+					"ul",
+					{ className: "palette" },
+					entries.map((entry) =>
+						h(
+							"li",
+							{
+								tabindex: "0",
+								role: "button",
+								"aria-pressed": String(highlight === entry.id),
+								title: "Highlight pixels with this colour",
+								onclick: () => {
+									store(
+										host,
+										"highlight",
+										highlight === entry.id ? null : entry.id,
+									);
+									host.rerender();
+								},
+								onkeydown: (event: KeyboardEvent) => {
+									if (event.key === "Enter" || event.key === " ") {
+										event.preventDefault();
+										(event.currentTarget as HTMLElement).click();
+									}
+								},
+							},
+							[
+								swatch(entry.color),
+								h("span", {}, [entry.id]),
+								h("span", {}, [hexColor(entry.color)]),
+								h("span", { className: "role" }, [entry.role ?? ""]),
+							],
+						),
+					),
+				),
+				h("p", { className: "note" }, [
+					"Click an entry to highlight its pixels; roles come from the source.",
+				]),
+			]),
+		);
+	}
+	if (mode === "tile") {
+		tileReport(host, canvas, hidden);
+		return;
+	}
+	let rgba = flattenVisible(canvas, hidden);
+	if (highlight !== null) {
+		const entry = entries.find((candidate) => candidate.id === highlight);
+		if (entry !== undefined) {
+			const role = entry.role;
+			const keep = entries
+				.filter((candidate) =>
+					role === undefined || role === "custom"
+						? candidate.id === entry.id
+						: candidate.role === role,
+				)
+				.map((candidate) => colorKey(candidate.color));
+			rgba = dimExcept(rgba, keep);
+		}
+	}
+	const zoom = host.zoomFor(canvas.width, canvas.height);
+	const element = pixelCanvas(canvas.width, canvas.height, rgba, zoom);
+	host.stage.replaceChildren(element);
+	host.rasterExtras?.attach({ host, canvas, text, element, zoom });
+}
+
+interface McmetaInfo {
+	readonly text: string;
+	readonly document: unknown;
+	readonly animated: boolean;
+	readonly guiScaling: boolean;
+}
+
+async function loadMcmeta(host: ViewerHost): Promise<McmetaInfo | undefined> {
+	const metaPath = `${host.path}.mcmeta`;
+	if (!host.files.has(metaPath)) return undefined;
+	const text = await getText(metaPath);
+	let document: unknown;
+	try {
+		document = JSON.parse(text);
+	} catch {
+		host.status(`${metaPath}: not valid JSON`, true);
+		return undefined;
+	}
+	const record =
+		typeof document === "object" && document !== null
+			? (document as Record<string, unknown>)
+			: {};
+	const gui = record.gui as Record<string, unknown> | undefined;
+	return {
+		text,
+		document,
+		animated: record.animation !== undefined,
+		guiScaling:
+			typeof gui === "object" && gui !== null && gui.scaling !== undefined,
+	};
+}
+
+type PngMode = "image" | "tile" | "animation" | "nine-slice";
+
+/** PNG textures: image, 4x4 tile, `.mcmeta` animation, GUI nine-slice. */
+export async function viewPng(host: ViewerHost): Promise<void> {
+	const canvas = await loadTexture(host.path);
+	const meta = await loadMcmeta(host);
+	const options: { value: PngMode; label: string }[] = [
+		{ value: "image", label: "Image" },
+		{ value: "tile", label: "Tile 4×4" },
+	];
+	if (meta?.animated === true)
+		options.push({ value: "animation", label: "Animation" });
+	if (meta?.guiScaling === true)
+		options.push({ value: "nine-slice", label: "GUI scaling" });
+	const preferred: PngMode =
+		meta?.animated === true
+			? "animation"
+			: meta?.guiScaling === true
+				? "nine-slice"
+				: "image";
+	let mode = remember<PngMode>(host, "mode", preferred);
+	if (!options.some((option) => option.value === mode)) mode = preferred;
+	host.toolbar.append(
+		segmented("View", options, mode, (value) => {
+			store(host, "mode", value);
+			host.rerender();
+		}),
+	);
+	host.inspect.append(
+		section("Texture", [
+			kv([
+				["size", `${canvas.width}×${canvas.height}`],
+				["mcmeta", meta === undefined ? "none" : `${host.path}.mcmeta`],
+			]),
+		]),
+	);
+	if (mode === "tile") {
+		tileReport(host, canvas, new Set());
+		return;
+	}
+	if (mode === "animation" && meta !== undefined) {
+		playAnimation(host, canvas, meta);
+		return;
+	}
+	if (mode === "nine-slice" && meta !== undefined) {
+		nineSlice(host, canvas, meta);
+		return;
+	}
+	const rgba = flattenCanvas(canvas);
+	host.stage.replaceChildren(
+		pixelCanvas(
+			canvas.width,
+			canvas.height,
+			rgba,
+			host.zoomFor(canvas.width, canvas.height),
+		),
+	);
+}
+
+/** Ticks are 1/20 s, as in the game. */
+const TICK_MS = 50;
+
+function playAnimation(
+	host: ViewerHost,
+	canvas: PixelCanvas,
+	meta: McmetaInfo,
+): void {
+	const animation = extractAnimationSection(meta.document);
+	const geometry = deriveAnimationGeometry(
+		canvas.width,
+		canvas.height,
+		animation,
+	);
+	const frames: McmetaAnimationFrame[] = animation.hasExplicitFrames
+		? animation.frames
+		: Array.from({ length: geometry.frameCount }, (_, index) => ({ index }));
+	const frametime = animation.frametime ?? 1;
+	const sheet = flattenCanvas(canvas);
+	const { frameWidth, frameHeight, layout } = geometry;
+	const frameRgba = (index: number): Uint8Array => {
+		const out = new Uint8Array(frameWidth * frameHeight * 4);
+		const originX = layout === "horizontal" ? index * frameWidth : 0;
+		const originY = layout === "horizontal" ? 0 : index * frameHeight;
+		for (let y = 0; y < frameHeight; y += 1) {
+			const start = ((originY + y) * canvas.width + originX) * 4;
+			out.set(
+				sheet.subarray(start, start + frameWidth * 4),
+				y * frameWidth * 4,
+			);
+		}
+		return out;
+	};
+	const zoom = host.zoomFor(frameWidth, frameHeight);
+	const element = pixelCanvas(frameWidth, frameHeight, frameRgba(0), zoom);
+	host.stage.replaceChildren(element);
+	const ctx = element.getContext("2d");
+	let position = 0;
+	let playing = remember<boolean>(host, "playing", true);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const label = h("span", { className: "badge" });
+	const draw = (): void => {
+		const frame = frames[position] ?? { index: 0 };
+		const rgba = frameRgba(frame.index);
+		const clamped = new Uint8ClampedArray(rgba.length);
+		clamped.set(rgba);
+		ctx?.putImageData(new ImageData(clamped, frameWidth, frameHeight), 0, 0);
+		label.textContent = `frame ${position + 1}/${frames.length} · index ${frame.index} · ${frame.time ?? frametime}t`;
+	};
+	const schedule = (): void => {
+		if (!playing) return;
+		const frame = frames[position] ?? { index: 0 };
+		timer = setTimeout(
+			() => {
+				position = (position + 1) % frames.length;
+				draw();
+				schedule();
+			},
+			(frame.time ?? frametime) * TICK_MS,
+		);
+	};
+	const playButton = h(
+		"button",
+		{
+			type: "button",
+			"aria-pressed": String(playing),
+			onclick: () => {
+				playing = !playing;
+				store(host, "playing", playing);
+				playButton.setAttribute("aria-pressed", String(playing));
+				playButton.textContent = playing ? "Pause" : "Play";
+				if (timer !== undefined) clearTimeout(timer);
+				schedule();
+			},
+		},
+		[playing ? "Pause" : "Play"],
+	);
+	const step = (delta: number) => () => {
+		position = (position + delta + frames.length) % frames.length;
+		draw();
+	};
+	host.toolbar.append(
+		h("div", { className: "group" }, [
+			playButton,
+			h("button", { type: "button", onclick: step(-1) }, ["◀"]),
+			h("button", { type: "button", onclick: step(1) }, ["▶"]),
+			label,
+		]),
+	);
+	host.inspect.append(
+		section("Animation", [
+			kv([
+				["frame", `${frameWidth}×${frameHeight}`],
+				["layout", layout],
+				["frames", String(frames.length)],
+				["frametime", `${frametime} tick(s)`],
+				["interpolate", String(animation.interpolate === true)],
+			]),
+			animation.interpolate === true
+				? h("p", { className: "note" }, [
+						"Interpolation is shown as hard cuts in this preview.",
+					])
+				: "",
+		]),
+	);
+	draw();
+	schedule();
+	host.onDispose(() => {
+		if (timer !== undefined) clearTimeout(timer);
+	});
+}
+
+function nineSlice(
+	host: ViewerHost,
+	canvas: PixelCanvas,
+	meta: McmetaInfo,
+): void {
+	const size = remember<{ w: number; h: number }>(host, "size", {
+		w: canvas.width * 2,
+		h: canvas.height * 2,
+	});
+	const result = scaleGuiSprite(canvas, meta.text, `${size.w}x${size.h}`);
+	showPng(host, result.png, result.width, result.height);
+	const slider = (axis: "w" | "h", label: string) => {
+		const value = h("span", {}, [String(size[axis])]);
+		const input = h("input", {
+			type: "range",
+			min: "1",
+			max: "256",
+			value: String(size[axis]),
+			"aria-label": `${label} in pixels`,
+			oninput: (event: Event) => {
+				value.textContent = (event.target as HTMLInputElement).value;
+			},
+			onchange: (event: Event) => {
+				const next = Number((event.target as HTMLInputElement).value);
+				store(host, "size", { ...size, [axis]: next });
+				host.rerender();
+			},
+		});
+		return h("div", { className: "range" }, [label, input, value]);
+	};
+	const scaling = result.scaling;
+	const rows: [string, string][] = [
+		["scaling", scaling.kind],
+		["output", `${result.width}×${result.height}`],
+	];
+	if (scaling.kind === "nine_slice") {
+		const border = scaling.border;
+		rows.push([
+			"border",
+			`L${border.left} T${border.top} R${border.right} B${border.bottom}`,
+		]);
+		rows.push(["stretch_inner", String(scaling.stretchInner)]);
+	}
+	host.inspect.append(
+		section("GUI scaling", [
+			slider("w", "width"),
+			slider("h", "height"),
+			kv(rows),
+			...result.warnings.map((warning) =>
+				h("p", { className: "note" }, [`${warning.code}: ${warning.message}`]),
+			),
+		]),
+	);
+}
+
+type ModelViewKey = string;
+
+function modelViewOptions(): { value: ModelViewKey; label: string }[] {
+	return [
+		{ value: "three-view", label: "Three-view" },
+		...ISOMETRIC_DIRECTIONS.map((direction) => ({
+			value: `iso:${direction}`,
+			label: `Isometric ${direction}`,
+		})),
+		...PREVIEW_DISPLAY_SLOTS.map((slot) => ({
+			value: `display:${slot}`,
+			label: `Display ${slot}`,
+		})),
+	];
+}
+
+/**
+ * Java block/item model JSON: three-view, isometric and display poses. The
+ * preview is rendered by the same engine on the server, which resolves
+ * parents and textures through the realpath-checked pack context.
+ */
+export async function viewModel(host: ViewerHost): Promise<void> {
+	const viewKey = remember<ModelViewKey>(host, "view", "three-view");
+	const size = remember<64 | 128 | 256>(host, "size", 128);
+	const lighting = remember<boolean>(host, "lighting", false);
+	const select = h(
+		"select",
+		{
+			"aria-label": "Model view",
+			onchange: (event: Event) => {
+				store(host, "view", (event.target as HTMLSelectElement).value);
+				host.rerender();
+			},
+		},
+		modelViewOptions().map((option) =>
+			h("option", { value: option.value, selected: option.value === viewKey }, [
+				option.label,
+			]),
+		),
+	);
+	const sizeSelect = h(
+		"select",
+		{
+			"aria-label": "Panel size",
+			onchange: (event: Event) => {
+				store(host, "size", Number((event.target as HTMLSelectElement).value));
+				host.rerender();
+			},
+		},
+		[64, 128, 256].map((value) =>
+			h("option", { value: String(value), selected: value === size }, [
+				`${value}px`,
+			]),
+		),
+	);
+	const lightBox = h("input", {
+		type: "checkbox",
+		checked: lighting,
+		onchange: (event: Event) => {
+			store(host, "lighting", (event.target as HTMLInputElement).checked);
+			host.rerender();
+		},
+	});
+	host.toolbar.append(
+		h("div", { className: "group" }, [
+			h("label", {}, ["View", select]),
+			h("label", {}, ["Size", sizeSelect]),
+			h("label", {}, [lightBox, "Lighting"]),
+		]),
+	);
+	const query = new URLSearchParams({
+		path: host.path,
+		view: viewKey,
+		size: String(size),
+		lighting: String(lighting),
+	});
+	const result = await getJson<{ report: ModelPreviewReport; png: string }>(
+		`/api/model-preview?${query}`,
+	);
+	const png = Uint8Array.from(atob(result.png), (char) => char.charCodeAt(0));
+	const report = result.report;
+	showPng(host, png, report.image.width, report.image.height);
+	const rows: [string, string][] = [
+		["image", `${report.image.width}×${report.image.height}`],
+		["panels", report.panels.map((panel) => panel.name).join(", ")],
+		["coverage", report.coverage.status],
+	];
+	if (report.display !== undefined) {
+		rows.push(["display", report.display.slot]);
+		rows.push(["rotation", report.display.rotation.join(", ")]);
+		rows.push(["translation", report.display.translation.join(", ")]);
+		rows.push(["scale", report.display.scale.join(", ")]);
+		rows.push(["applied", String(report.display.applied)]);
+	}
+	host.inspect.append(
+		section("Model", [kv(rows)]),
+		section("Warnings", [
+			report.warnings.length === 0
+				? h("p", { className: "note" }, ["None."])
+				: h(
+						"ul",
+						{},
+						report.warnings.map((warning) =>
+							h("li", { className: "note" }, [
+								`${warning.code}: ${warning.message}`,
+							]),
+						),
+					),
+			report.unapplied.length === 0
+				? ""
+				: h("p", { className: "note" }, [
+						`Not rendered: ${report.unapplied.join(", ")}`,
+					]),
+		]),
+	);
+}
+
+const TEXT_PREVIEW_LIMIT = 256 * 1024;
+
+/** Anything else that is small text (blockstates, pack.mcmeta, lang). */
+export async function viewText(host: ViewerHost, size: number): Promise<void> {
+	if (size > TEXT_PREVIEW_LIMIT) {
+		host.stage.replaceChildren(
+			h("p", { className: "empty" }, ["File is too large to preview."]),
+		);
+		return;
+	}
+	const text = await getText(host.path);
+	host.stage.replaceChildren(h("pre", {}, [text]));
+}
+
+export function viewUnsupported(host: ViewerHost): void {
+	host.stage.replaceChildren(
+		h("p", { className: "empty" }, [
+			"No preview for this file type. Studio previews .mcpx, .grid, .png (with .mcmeta), and model .json files.",
+		]),
+	);
+}
+
+/** Pick the viewer for a path. */
+export function viewerKind(
+	path: string,
+): "raster" | "png" | "model" | "mcmeta" | "text" | "other" {
+	const lower = path.toLowerCase();
+	if (lower.endsWith(".mcpx") || lower.endsWith(".grid")) return "raster";
+	if (lower.endsWith(".png")) return "png";
+	if (lower.endsWith(".png.mcmeta")) return "mcmeta";
+	if (lower.endsWith(".json") && /(^|\/)models\//.test(lower)) return "model";
+	if (/\.(json|mcmeta|txt|md|lang|properties)$/.test(lower)) return "text";
+	return "other";
+}
+
+export { errorMessage };

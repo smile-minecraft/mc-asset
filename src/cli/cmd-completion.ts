@@ -8,7 +8,7 @@ export const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
 
 /**
- * The 31 pre-existing top-level commands plus the completion command itself.
+ * The 32 pre-existing top-level commands plus the completion command itself.
  * Hidden framework probes and commander's built-in `help` are deliberately
  * excluded: neither is part of the documented CLI surface.
  */
@@ -44,6 +44,7 @@ export const COMPLETION_COMMANDS = [
 	"font",
 	"entity",
 	"equipment",
+	"studio",
 	"completion",
 ] as const;
 

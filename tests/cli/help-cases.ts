@@ -66,6 +66,7 @@ const EXPECTED_GROUPS: Readonly<Record<string, string>> = {
 	completion: "Agent Interface",
 	optimize: "Optimization & Models",
 	compare: "Validation",
+	studio: "Generation & Tiles",
 };
 
 const EXAMPLES: ReadonlyArray<{ path: readonly string[]; example: string }> = [
@@ -191,7 +192,7 @@ export const HELP_CASES: HelpCase[] = [
 			for (const [name, heading] of Object.entries(EXPECTED_GROUPS)) {
 				check.equal(groups.get(name), heading, `${name} group`);
 			}
-			check.equal(groups.size, 33, "31 commands, completion, and help");
+			check.equal(groups.size, 34, "32 commands, completion, and help");
 		},
 	},
 	{
