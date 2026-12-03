@@ -1,0 +1,83 @@
+{
+	"name": "mc-asset-vscode",
+	"displayName": "mc-asset: .mcpx and .grid",
+	"description": "Syntax highlighting, palette color swatches, and a live pixel preview for mc-asset .mcpx and .grid files.",
+	"version": "0.1.0",
+	"publisher": "smile-minecraft",
+	"license": "MIT",
+	"private": true,
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/smile-minecraft/mc-asset.git",
+		"directory": "editors/vscode"
+	},
+	"engines": {
+		"vscode": "^1.90.0"
+	},
+	"categories": ["Programming Languages", "Visualization"],
+	"main": "./dist/extension.js",
+	"activationEvents": [],
+	"contributes": {
+		"languages": [
+			{
+				"id": "mcpx",
+				"aliases": ["mc-asset mcpx", "mcpx"],
+				"extensions": [".mcpx"],
+				"configuration": "./language-configuration.json"
+			},
+			{
+				"id": "mc-asset-grid",
+				"aliases": ["mc-asset grid", "grid"],
+				"extensions": [".grid"],
+				"configuration": "./language-configuration.json"
+			}
+		],
+		"grammars": [
+			{
+				"language": "mcpx",
+				"scopeName": "source.mcpx",
+				"path": "./syntaxes/mcpx.tmLanguage.json"
+			},
+			{
+				"language": "mc-asset-grid",
+				"scopeName": "source.mcpx-grid",
+				"path": "./syntaxes/grid.tmLanguage.json"
+			}
+		],
+		"commands": [
+			{
+				"command": "mcAsset.showPreview",
+				"title": "Open Pixel Preview to the Side",
+				"category": "mc-asset",
+				"icon": "$(open-preview)"
+			}
+		],
+		"menus": {
+			"editor/title": [
+				{
+					"command": "mcAsset.showPreview",
+					"when": "editorLangId == mcpx || editorLangId == mc-asset-grid",
+					"group": "navigation"
+				}
+			],
+			"commandPalette": [
+				{
+					"command": "mcAsset.showPreview",
+					"when": "editorLangId == mcpx || editorLangId == mc-asset-grid"
+				}
+			]
+		}
+	},
+	"scripts": {
+		"build": "node scripts/build.mjs",
+		"typecheck": "tsc --noEmit -p .",
+		"test": "node --test test/colors.node.ts",
+		"package": "node scripts/build.mjs && vsce package --no-dependencies --out dist/mc-asset-vscode.vsix"
+	},
+	"devDependencies": {
+		"@types/node": "22.20.7",
+		"@types/vscode": "1.90.0",
+		"@vscode/vsce": "4.1.1",
+		"typescript": "7.0.2"
+	}
+}

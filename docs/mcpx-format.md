@@ -13,6 +13,7 @@ This document defines the grammar, sections, and constraints of the two text for
 - [5. The Lightweight `.grid` Format](#5-the-lightweight-grid-format)
 - [6. Full Example](#6-full-example)
 - [7. Error Codes](#7-error-codes)
+- [8. Editor Support](#8-editor-support)
 - [Related Documents](#related-documents)
 
 ---
@@ -302,6 +303,14 @@ Every error carries `details.line` (1-based) and, where it applies, `details.sec
 | `MCPX_PALETTE_OVERFLOW` | 2 | Serializing a canvas with more colors than the grid form holds (63 compact, 4096 tokenized). |
 | `MCPX_UNSUPPORTED_VERSION` | 5 | Header names an integer version other than `1`. |
 | `RESOURCE_LIMIT_EXCEEDED` | 5 | More than 64 layers or 256 regions, or the canvas exceeds the 512 MB memory budget. |
+
+---
+
+## 8. Editor Support
+
+The repository ships a lightweight VS Code / Cursor extension in [`editors/vscode/`](../editors/vscode/README.md). It adds TextMate highlighting for `.mcpx` and `.grid` (header, section headers, key/value lines, palette symbols, colors and roles, `;` comments, grid and mask cells), inline color swatches with a picker that writes canonical `#RRGGBBAA`, and a side preview that re-renders while you type, with integer zoom, checker / dark / light backgrounds, and per-layer visibility toggles. The preview parses and composites with the browser-safe SDK, so its pixels match `mc-asset render`; parse errors appear with their error code from section 7.
+
+The extension is not on the Marketplace. Build a local `.vsix` from `editors/vscode/` with `bun install --frozen-lockfile` and `bun run package`, then install it with `code --install-extension dist/mc-asset-vscode.vsix` (or `cursor --install-extension`). It has its own `package.json`, so none of its dependencies reach the `mc-asset` npm package or the CLI bundle.
 
 ---
 

@@ -13,6 +13,7 @@
 - [5. 轻量 `.grid` 格式](#5-轻量-grid-格式)
 - [6. 完整示例](#6-完整示例)
 - [7. 错误代码](#7-错误代码)
+- [8. 编辑器支持](#8-编辑器支持)
 - [相关文档](#相关文档)
 
 ---
@@ -302,6 +303,14 @@ name = tip_bounds
 | `MCPX_PALETTE_OVERFLOW` | 2 | 序列化时画布颜色数超过网格写法的容量（紧凑 63 色、标记 4096 色）。 |
 | `MCPX_UNSUPPORTED_VERSION` | 5 | 文件头的版本号是 `1` 以外的整数。 |
 | `RESOURCE_LIMIT_EXCEEDED` | 5 | 图层超过 64 个或区域超过 256 个，或画布超出 512 MB 内存预算。 |
+
+---
+
+## 8. 编辑器支持
+
+仓库在 [`editors/vscode/`](../editors/vscode/README.md) 附带轻量的 VS Code / Cursor 扩展。它为 `.mcpx` 与 `.grid` 提供 TextMate 语法高亮（标头、节区标题、键值行、调色板符号、颜色与角色、`;` 注释、grid 与 mask 格子），在每个调色板颜色旁显示色块，颜色选择器会写回标准的 `#RRGGBBAA`，并提供侧边预览：输入时实时重新渲染，支持整数缩放、棋盘格／暗色／亮色底与逐图层显示开关。预览以浏览器安全 SDK 解析与合成，像素与 `mc-asset render` 一致；解析错误会附上第 7 节的错误代码。
+
+此扩展未上架 Marketplace。请在 `editors/vscode/` 执行 `bun install --frozen-lockfile` 与 `bun run package` 构建本地 `.vsix`，再用 `code --install-extension dist/mc-asset-vscode.vsix`（或 `cursor --install-extension`）安装。它有自己的 `package.json`，任何依赖都不会进入 `mc-asset` npm 包或 CLI bundle。
 
 ---
 
