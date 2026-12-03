@@ -9,8 +9,6 @@ import {
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { McAssetError } from "../core/errors.ts";
-import type { PixelCanvas } from "../core/types.ts";
-import { decodePng, flattenCanvas } from "../io/png.ts";
 import { createFsModelContext } from "../model/context.ts";
 import { ISOMETRIC_DIRECTIONS } from "../model/geometry/index.ts";
 import {
@@ -478,52 +476,6 @@ export async function startStudioServer(
 				send(res, 200, bytes, contentTypeFor(target.rel), {
 					"X-Content-SHA256": sha256Hex(new Uint8Array(bytes)),
 				});
-				return;
-			}
-			case "/api/pixels": {
-				// Decode with the core PNG codec so the client computes with the
-				// exact bytes the CLI sees (no browser colour management or
-				// premultiplication): 8-byte big-endian width/height, then RGBA.
-				const target = await resolveInsideRoot(
-					root,
-					url.searchParams.get("path"),
-				);
-				if (!target.rel.toLowerCase().endsWith(".png")) {
-					throw new StudioHttpError(
-						400,
-						"NOT_A_PNG",
-						"Pixels are available for .png files only.",
-					);
-				}
-				const info = await stat(target.absolute);
-				if (info.size > STUDIO_MAX_FILE_BYTES) {
-					throw new StudioHttpError(
-						413,
-						"FILE_TOO_LARGE",
-						`File is larger than ${STUDIO_MAX_FILE_BYTES} bytes.`,
-					);
-				}
-				let canvas: PixelCanvas;
-				try {
-					canvas = decodePng(
-						new Uint8Array(await readFile(target.absolute)),
-					).canvas;
-				} catch (error) {
-					throw new StudioHttpError(
-						422,
-						"UNDECODABLE_PNG",
-						error instanceof Error
-							? error.message.replace(/^\[[A-Z_]+\] /, "")
-							: String(error),
-					);
-				}
-				const rgba = flattenCanvas(canvas);
-				const body = new Uint8Array(8 + rgba.length);
-				const view = new DataView(body.buffer);
-				view.setUint32(0, canvas.width);
-				view.setUint32(4, canvas.height);
-				body.set(rgba, 8);
-				send(res, 200, body, "application/octet-stream");
 				return;
 			}
 			case "/api/model-preview": {

@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 import {
-	addLayer,
-	createCanvas,
+	decodePng,
 	deriveAnimationGeometry,
 	extractAnimationSection,
 	flattenCanvas,
@@ -13,13 +12,12 @@ import {
 	parseGridFile,
 	parseMcpx,
 	renderTile,
-	replaceLayerPixels,
 	scaleGuiSprite,
 } from "../../sdk/browser.ts";
 import {
 	errorMessage,
+	getBytes,
 	getJson,
-	getPixels,
 	getText,
 	getTextWithHash,
 	h,
@@ -160,7 +158,7 @@ function colorKey(color: { r: number; g: number; b: number; a: number }) {
 
 /**
  * Show engine-produced PNG bytes as-is. The browser decodes them for display
- * only; pixel data the client computes with comes from `/api/pixels`.
+ * only; pixel data the client computes with comes from `decodePng` over `/api/file`.
  */
 function showPng(
 	host: ViewerHost,
@@ -181,13 +179,9 @@ function showPng(
 	return img;
 }
 
-/** Decoded texture pixels (decoded server-side by the core PNG codec). */
+/** Decoded texture pixels (decoded client-side by the browser-safe PNG codec). */
 async function loadTexture(path: string): Promise<PixelCanvas> {
-	const pixels = await getPixels(path);
-	const canvas = createCanvas(pixels.width, pixels.height);
-	const layer = addLayer(canvas, { id: "base" });
-	replaceLayerPixels(canvas, layer.id, pixels.rgba);
-	return canvas;
+	return decodePng(await getBytes(path)).canvas;
 }
 
 function tileReport(
@@ -559,26 +553,135 @@ function nineSlice(
 	canvas: PixelCanvas,
 	meta: McmetaInfo,
 ): void {
-	const size = remember<{ w: number; h: number }>(host, "size", {
+	let size = remember<{ w: number; h: number }>(host, "size", {
 		w: canvas.width * 2,
 		h: canvas.height * 2,
 	});
-	const staged = remember<NineBorder | null>(host, "border", null);
-	const mcmetaText =
-		staged === null ? meta.text : withBorder(meta.document, staged);
-	const result = scaleGuiSprite(canvas, mcmetaText, `${size.w}x${size.h}`);
-	showPng(host, result.png, result.width, result.height);
-	if (result.scaling.kind === "nine_slice") {
-		host.stage.prepend(
-			borderEditor(
-				host,
-				canvas,
-				meta,
-				authoredBorder(meta.document) ?? result.scaling.border,
-				staged,
+	let staged = remember<NineBorder | null>(host, "border", null);
+	let previewUrl: string | undefined;
+	host.onDispose(() => {
+		if (previewUrl !== undefined) URL.revokeObjectURL(previewUrl);
+	});
+	const previewImg = h("img", { alt: host.path });
+	previewImg.style.imageRendering = "pixelated";
+	const actionsWrap = h("div", { className: "nine-actions" });
+	const inspectDetails = h("div");
+	let resetGuides: (() => void) | undefined;
+
+	const updatePreview = (): void => {
+		const mcmetaText =
+			staged === null ? meta.text : withBorder(meta.document, staged);
+		const result = scaleGuiSprite(canvas, mcmetaText, `${size.w}x${size.h}`);
+		const nextUrl = URL.createObjectURL(
+			new Blob([result.png as Uint8Array<ArrayBuffer>], { type: "image/png" }),
+		);
+		if (previewUrl !== undefined) URL.revokeObjectURL(previewUrl);
+		previewUrl = nextUrl;
+		const zoom = host.zoomFor(result.width, result.height);
+		previewImg.src = nextUrl;
+		previewImg.width = result.width;
+		previewImg.height = result.height;
+		previewImg.style.width = `${result.width * zoom}px`;
+		previewImg.style.height = `${result.height * zoom}px`;
+
+		const scaling = result.scaling;
+		const rows: [string, string][] = [
+			["scaling", scaling.kind],
+			["output", `${result.width}×${result.height}`],
+		];
+		if (scaling.kind === "nine_slice") {
+			const border = scaling.border;
+			rows.push([
+				"border",
+				`L${border.left} T${border.top} R${border.right} B${border.bottom}`,
+			]);
+			rows.push(["stretch_inner", String(scaling.stretchInner)]);
+			const shown = staged ?? authoredBorder(meta.document) ?? border;
+			const changed =
+				staged !== null &&
+				(staged.left !== border.left ||
+					staged.top !== border.top ||
+					staged.right !== border.right ||
+					staged.bottom !== border.bottom);
+			actionsWrap.replaceChildren(
+				h("span", { className: "badge" }, [
+					`L${shown.left} T${shown.top} R${shown.right} B${shown.bottom}${staged === null ? "" : " (staged)"}`,
+				]),
+				staged === null
+					? ""
+					: h(
+							"button",
+							{
+								type: "button",
+								onclick: () => {
+									staged = null;
+									store(host, "border", null);
+									resetGuides?.();
+									updatePreview();
+								},
+							},
+							["Reset"],
+						),
+				host.writable && changed
+					? h(
+							"button",
+							{
+								type: "button",
+								onclick: async () => {
+									const written = await postJson<{ hash: string }>(
+										"/api/mcmeta-border",
+										{
+											path: meta.path,
+											baseHash: meta.hash,
+											border: shown,
+										},
+									);
+									if (written.ok) {
+										store(host, "border", null);
+										host.status(`${meta.path}: border written`);
+										host.rerender();
+									} else {
+										host.status(`${meta.path}: ${written.error}`, true);
+									}
+								},
+							},
+							[`Write border to ${meta.path.split("/").pop() ?? meta.path}`],
+						)
+					: "",
+			);
+		}
+		inspectDetails.replaceChildren(
+			kv(rows),
+			...result.warnings.map((warning) =>
+				h("p", { className: "note" }, [`${warning.code}: ${warning.message}`]),
 			),
 		);
+	};
+
+	const initial = scaleGuiSprite(
+		canvas,
+		staged === null ? meta.text : withBorder(meta.document, staged),
+		`${size.w}x${size.h}`,
+	);
+	if (initial.scaling.kind === "nine_slice") {
+		const editor = borderEditor(
+			canvas,
+			authoredBorder(meta.document) ?? initial.scaling.border,
+			staged,
+			actionsWrap,
+			(next) => {
+				staged = next;
+				store(host, "border", next);
+				updatePreview();
+			},
+		);
+		resetGuides = editor.reset;
+		host.stage.replaceChildren(editor.element, previewImg);
+	} else {
+		host.stage.replaceChildren(previewImg);
 	}
+	updatePreview();
+
 	const slider = (axis: "w" | "h", label: string) => {
 		const value = h("span", {}, [String(size[axis])]);
 		const input = h("input", {
@@ -592,33 +695,18 @@ function nineSlice(
 			},
 			onchange: (event: Event) => {
 				const next = Number((event.target as HTMLInputElement).value);
-				store(host, "size", { ...size, [axis]: next });
-				host.rerender();
+				size = { ...size, [axis]: next };
+				store(host, "size", size);
+				updatePreview();
 			},
 		});
 		return h("div", { className: "range" }, [label, input, value]);
 	};
-	const scaling = result.scaling;
-	const rows: [string, string][] = [
-		["scaling", scaling.kind],
-		["output", `${result.width}×${result.height}`],
-	];
-	if (scaling.kind === "nine_slice") {
-		const border = scaling.border;
-		rows.push([
-			"border",
-			`L${border.left} T${border.top} R${border.right} B${border.bottom}`,
-		]);
-		rows.push(["stretch_inner", String(scaling.stretchInner)]);
-	}
 	host.inspect.append(
 		section("GUI scaling", [
 			slider("w", "width"),
 			slider("h", "height"),
-			kv(rows),
-			...result.warnings.map((warning) =>
-				h("p", { className: "note" }, [`${warning.code}: ${warning.message}`]),
-			),
+			inspectDetails,
 		]),
 	);
 }
@@ -659,23 +747,22 @@ function withBorder(document: unknown, border: NineBorder): string {
 }
 
 /**
- * The source sprite with four draggable guide lines. Dragging stages a new
- * border (previewed immediately on the scaled sprite); with `--allow-write`
- * the staged border can be written back to the `.mcmeta`.
+ * The source sprite with four draggable guide lines. Dragging or nudging with
+ * arrow keys updates the staged border in place so focus stays on the guide.
  */
 function borderEditor(
-	host: ViewerHost,
 	canvas: PixelCanvas,
-	meta: McmetaInfo,
 	current: NineBorder,
 	staged: NineBorder | null,
-): HTMLElement {
+	actions: HTMLElement,
+	onBorderChange: (border: NineBorder) => void,
+): { element: HTMLElement; reset: () => void } {
 	const { width, height } = canvas;
 	const zoom = Math.max(
 		4,
 		Math.min(32, Math.floor(192 / Math.max(width, height, 1))),
 	);
-	const border: NineBorder = { ...(staged ?? current) };
+	let border: NineBorder = { ...(staged ?? current) };
 	const sprite = pixelCanvas(width, height, flattenCanvas(canvas), zoom);
 	const wrap = h(
 		"div",
@@ -687,12 +774,6 @@ function borderEditor(
 		right: h("div", { className: "guide v", "data-side": "right" }),
 		top: h("div", { className: "guide h", "data-side": "top" }),
 		bottom: h("div", { className: "guide h", "data-side": "bottom" }),
-	};
-	const place = (): void => {
-		guides.left.style.left = `${border.left * zoom}px`;
-		guides.right.style.left = `${(width - border.right) * zoom}px`;
-		guides.top.style.top = `${border.top * zoom}px`;
-		guides.bottom.style.top = `${(height - border.bottom) * zoom}px`;
 	};
 	// A border never reaches the opposite one: nine_slice needs at least one
 	// inner pixel (left + right < width, top + bottom < height).
@@ -707,10 +788,21 @@ function borderEditor(
 						? height - border.bottom - 1
 						: height - border.top - 1,
 		);
+	const place = (): void => {
+		guides.left.style.left = `${border.left * zoom}px`;
+		guides.right.style.left = `${(width - border.right) * zoom}px`;
+		guides.top.style.top = `${border.top * zoom}px`;
+		guides.bottom.style.top = `${(height - border.bottom) * zoom}px`;
+		for (const side of ["left", "right", "top", "bottom"] as const) {
+			guides[side].setAttribute("aria-valuemax", String(borderLimit(side)));
+			guides[side].setAttribute("aria-valuenow", String(border[side]));
+		}
+	};
 	for (const side of ["left", "right", "top", "bottom"] as const) {
 		const guide = guides[side];
 		guide.setAttribute("role", "slider");
 		guide.setAttribute("aria-label", `${side} border`);
+		guide.setAttribute("aria-valuemin", "0");
 		guide.tabIndex = 0;
 		let dragging = false;
 		guide.addEventListener("pointerdown", (event) => {
@@ -741,8 +833,7 @@ function borderEditor(
 		guide.addEventListener("pointerup", () => {
 			if (!dragging) return;
 			dragging = false;
-			store(host, "border", { ...border });
-			host.rerender();
+			onBorderChange({ ...border });
 		});
 		guide.addEventListener("keydown", (event) => {
 			const delta =
@@ -758,63 +849,19 @@ function borderEditor(
 				0,
 				Math.min(borderLimit(side), border[side] + sign),
 			);
-			store(host, "border", { ...border });
-			host.rerender();
+			place();
+			onBorderChange({ ...border });
 		});
 		wrap.append(guide);
 	}
 	place();
-	const changed =
-		staged !== null &&
-		(staged.left !== current.left ||
-			staged.top !== current.top ||
-			staged.right !== current.right ||
-			staged.bottom !== current.bottom);
-	const actions = h("div", { className: "nine-actions" }, [
-		h("span", { className: "badge" }, [
-			`L${border.left} T${border.top} R${border.right} B${border.bottom}${staged === null ? "" : " (staged)"}`,
-		]),
-		staged === null
-			? ""
-			: h(
-					"button",
-					{
-						type: "button",
-						onclick: () => {
-							store(host, "border", null);
-							host.rerender();
-						},
-					},
-					["Reset"],
-				),
-		host.writable && changed
-			? h(
-					"button",
-					{
-						type: "button",
-						onclick: async () => {
-							const result = await postJson<{ hash: string }>(
-								"/api/mcmeta-border",
-								{
-									path: meta.path,
-									baseHash: meta.hash,
-									border,
-								},
-							);
-							if (result.ok) {
-								store(host, "border", null);
-								host.status(`${meta.path}: border written`);
-							} else {
-								host.status(`${meta.path}: ${result.error}`, true);
-							}
-							host.rerender();
-						},
-					},
-					[`Write border to ${meta.path.split("/").pop() ?? meta.path}`],
-				)
-			: "",
-	]);
-	return h("div", { className: "nine-wrap" }, [wrap, actions]);
+	return {
+		element: h("div", { className: "nine-wrap" }, [wrap, actions]),
+		reset: () => {
+			border = { ...current };
+			place();
+		},
+	};
 }
 
 type ModelViewKey = string;

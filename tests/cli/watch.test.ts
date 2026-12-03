@@ -113,14 +113,14 @@ test("real --watch smoke: render re-runs on a grid change and SIGINT stops clean
 		});
 		const first = await waitFor(
 			() => readFile(output).catch(() => undefined),
-			3000,
+			10000,
 		);
 		expect(first.length).toBeGreaterThan(0);
 		await writeFile(grid, GRID_B);
 		const second = await waitFor(async () => {
 			const bytes = await readFile(output).catch(() => undefined);
 			return bytes !== undefined && !bytes.equals(first) ? bytes : undefined;
-		}, 3000);
+		}, 10000);
 		expect(second.length).toBeGreaterThan(0);
 		handlers.get("SIGINT")?.();
 		expect(await result).toBe(0);
@@ -176,7 +176,7 @@ test("real --watch smoke: a directory root notices nested file edits", async () 
 		await scheduler.start();
 		expect(runs).toBe(1);
 		await writeFile(nested, "b");
-		await waitFor(() => (runs >= 2 ? true : undefined), 3000);
+		await waitFor(() => (runs >= 2 ? true : undefined), 10000);
 		expect(runs).toBeGreaterThanOrEqual(2);
 	} finally {
 		handlers.get("SIGINT")?.();

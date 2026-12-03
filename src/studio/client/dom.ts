@@ -101,22 +101,6 @@ export async function getBytes(path: string): Promise<Uint8Array> {
 	return new Uint8Array(await response.arrayBuffer());
 }
 
-/** `/api/pixels`: 8-byte big-endian width/height header, then straight RGBA. */
-export async function getPixels(
-	path: string,
-): Promise<{ width: number; height: number; rgba: Uint8Array }> {
-	const response = await checked(
-		await fetch(`/api/pixels?path=${encodeURIComponent(path)}`, {
-			cache: "no-store",
-		}),
-	);
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const width = view.getUint32(0);
-	const height = view.getUint32(4);
-	return { width, height, rgba: bytes.subarray(8, 8 + width * height * 4) };
-}
-
 /** File text plus the server's sha256 of the exact bytes (the write base). */
 export async function getTextWithHash(
 	path: string,

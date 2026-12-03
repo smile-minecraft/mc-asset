@@ -513,4 +513,57 @@ export const MIGRATE_CASES: readonly Case[] = [
 			});
 		},
 	},
+	{
+		name: "migrate preserves pack.mcmeta field order at top level and inside pack",
+		run: async () => {
+			await withPack(async (root) => {
+				await legacyPack(root);
+				const planLegacy = await planPackMigration({
+					packRoot: root,
+					fromVersion: "1.21.3",
+					toVersion: "1.21.4",
+				});
+				await executePackMigration(planLegacy);
+				const mcmeta46 = await readFile(join(root, "pack.mcmeta"), "utf8");
+				const topPack = mcmeta46.indexOf('"pack"');
+				const topCustom = mcmeta46.indexOf('"customTop"');
+				assert.ok(
+					topPack >= 0 && topCustom > topPack,
+					"pack stays before customTop",
+				);
+				const descPos = mcmeta46.indexOf('"description"');
+				const fmtPos = mcmeta46.indexOf('"pack_format"');
+				const legacyFieldPos = mcmeta46.indexOf('"customLegacyField"');
+				assert.ok(
+					descPos >= 0 && fmtPos > descPos && legacyFieldPos > fmtPos,
+					"pack_format stays in place between description and customLegacyField",
+				);
+
+				await put(
+					root,
+					"pack.mcmeta",
+					LEGACY_MCMETA.replace('"pack_format": 42', '"pack_format": 64'),
+				);
+				const planModern = await planPackMigration({
+					packRoot: root,
+					fromVersion: "1.21.8",
+					toVersion: "1.21.11",
+				});
+				await executePackMigration(planModern);
+				const mcmeta75 = await readFile(join(root, "pack.mcmeta"), "utf8");
+				assert.ok(
+					mcmeta75.indexOf('"pack"') < mcmeta75.indexOf('"customTop"'),
+					"pack stays before customTop when migrating to min_format/max_format",
+				);
+				const minPos = mcmeta75.indexOf('"min_format"');
+				const maxPos = mcmeta75.indexOf('"max_format"');
+				assert.ok(
+					mcmeta75.indexOf('"description"') < minPos &&
+						minPos < maxPos &&
+						maxPos < mcmeta75.indexOf('"customLegacyField"'),
+					"min_format/max_format replace pack_format in place before customLegacyField",
+				);
+			});
+		},
+	},
 ];
