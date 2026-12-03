@@ -979,6 +979,7 @@ export const EQUIPMENT_CASES: readonly EquipmentCase[] = [
 				"font",
 				"entity",
 				"equipment",
+				"studio",
 				"completion",
 			]);
 		},

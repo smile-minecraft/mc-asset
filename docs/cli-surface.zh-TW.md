@@ -21,6 +21,7 @@
   - [9. PNG 最佳化與 Java 模型](#9-png-最佳化與-java-模型)
   - [10. 實體貼圖、裝備、字型與粒子](#10-實體貼圖裝備字型與粒子)
   - [11. Shell 自動補全](#11-shell-自動補全)
+  - [12. 本機預覽工作台（`studio`）](#12-本機預覽工作台studio)
   - [配方步驟與驗證範圍](#配方步驟與驗證範圍)
 - [批次操作規格（`--operations`）](#批次操作規格--operations)
 - [狀態碼註冊表](#狀態碼註冊表)
@@ -491,9 +492,34 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 mc-asset completion <bash|zsh|fish> [--json]
 ```
 
-在 stdout 印出指定 shell 的確定性、無依賴補全腳本。可從 shell 設定檔載入（`source <(mc-asset completion bash)`），把 zsh 輸出以 `_mc-asset` 之名放到 `fpath`，或將 fish 輸出存成 `~/.config/fish/completions/mc-asset.fish`。腳本涵蓋既有 31 個頂層指令加上 `completion` 本身，並建議 `--json`、`--profile`、`--material`、`--preset`、`--minecraft-version`、`--force`、`--mkdir`、`--output` 與 `--output-dir`。腳本不含機器專屬狀態，因此同一個 shell 永遠產生逐位元組相同的輸出。
+在 stdout 印出指定 shell 的確定性、無依賴補全腳本。可從 shell 設定檔載入（`source <(mc-asset completion bash)`），把 zsh 輸出以 `_mc-asset` 之名放到 `fpath`，或將 fish 輸出存成 `~/.config/fish/completions/mc-asset.fish`。腳本涵蓋其他 32 個頂層指令加上 `completion` 本身，並建議 `--json`、`--profile`、`--material`、`--preset`、`--minecraft-version`、`--force`、`--mkdir`、`--output` 與 `--output-dir`。腳本不含機器專屬狀態，因此同一個 shell 永遠產生逐位元組相同的輸出。
 
 使用 `--json` 時，stdout 攜帶標準成功信封 `{"success":true,"result":{"shell":"bash","script":"..."}}`，而不是可直接 source 的腳本。不支援的 shell 回報 `INVALID_ARGUMENT`（狀態碼 2）：純文字輸出記錄 `error [INVALID_ARGUMENT] ...`，`--json` 則輸出含 `error.code` 與 `error.details.shell` 的標準錯誤信封。失敗時不輸出任何腳本位元組。
+
+### 12. 本機預覽工作台（`studio`）
+
+```text
+mc-asset studio <path> [--port <n>] [--open]
+```
+
+為單一貼圖、模型或整個資源包啟動本機唯讀的網頁工作台，並與磁碟上的檔案保持同步。`<path>` 可以是目錄（工作台根目錄），也可以是單一檔案（其所在目錄成為根目錄，並先開啟該檔案）。伺服器只綁定 `127.0.0.1`；`--port` 指定連接埠（預設 `0`，由作業系統挑選空閒連接埠），`--open` 會同時用預設瀏覽器開啟網址。網址印在 stderr，工作階段持續到按下 Ctrl+C；和 `pack dev` 一樣不輸出 JSON 信封，因為工作階段會比任何單一結果活得更久。
+
+工作台可以檢視：
+
+- **`.mcpx` / `.grid` 來源：** 逐圖層顯示開關，以及附帶各項角色的編寫調色盤；點選一項會把角色不同的像素調暗。
+- **PNG 貼圖：** 棋盤格、暗色或亮色底、整數縮放，以及與 `tile` 相同接縫與重複分數的 4×4 平鋪檢視。若存在 `<texture>.png.mcmeta`，`animation` 區段會依 `frametime`、`frames` 順序與逐幀 `time` 播放（interpolate 以硬切換呈現），`gui.scaling` 區段則提供以 `gui-scale` 對應方式算出的寬高互動拉桿。
+- **`models/` 下的模型 JSON：** 三視圖、四個等角方向與每個 `--display` 欄位，可選擇打光並顯示預覽報告，渲染引擎與 `model preview` 相同；在資源包內時，父模型與貼圖會透過資源包解析。
+- **資源包**（根目錄有 `pack.mcmeta` 或 `assets/`）：資產清單加上 `validate-pack` 診斷；點選帶路徑的診斷項會開啟該資產。
+
+根目錄下的任何變更（來自編輯器、代理或其他 `mc-asset` 指令）都會經由 Server-Sent Events 推送到瀏覽器，目前的檢視會重新渲染，資產清單與資源包診斷也會一併更新。
+
+安全性：
+
+- 只提供 `GET` 請求，工作台從不寫入。
+- 所有檔案 API 只接受相對於根目錄的路徑。絕對路徑、磁碟代號、反斜線、空白、`.` 與 `..` 片段一律拒絕；跟隨符號連結後的真實路徑也必須留在真實根目錄內，因此指向根目錄外的連結同樣會被拒絕。資產清單不跟隨目錄連結，並隱藏指向根目錄外的檔案連結。
+- `Host` 不是 `127.0.0.1:<port>` 或 `localhost:<port>`（DNS rebinding），或 `Origin` 來自其他網站的請求，一律以 `403` 拒絕。頁面附帶嚴格的 Content-Security-Policy，且不送出任何跨來源標頭。
+
+瀏覽器端程式碼隨 CLI bundle 一起出貨，並透過瀏覽器安全 SDK（`mc-asset/browser`）解析與渲染，不從 CDN 載入任何東西。PNG 像素與模型預覽由伺服器以核心編解碼器與渲染器計算，因此工作台顯示的內容與 CLI 逐位元組一致。
 
 ### 配方步驟與驗證範圍
 

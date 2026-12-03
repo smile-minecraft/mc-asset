@@ -21,6 +21,7 @@
   - [9. PNG Optimization & Java Models](#9-png-optimization--java-models)
   - [10. Entity textures, equipment, fonts and particles](#10-entity-textures-equipment-fonts-and-particles)
   - [11. Shell completion](#11-shell-completion)
+  - [12. Local preview workbench (`studio`)](#12-local-preview-workbench-studio)
   - [Recipe steps and validation coverage](#recipe-steps-and-validation-coverage)
 - [Batch Operations Specification (`--operations`)](#batch-operations-specification---operations)
 - [Exit Code Registry](#exit-code-registry)
@@ -502,9 +503,34 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 mc-asset completion <bash|zsh|fish> [--json]
 ```
 
-Prints a deterministic, dependency-free completion script for the named shell to stdout. Source it from a shell profile (`source <(mc-asset completion bash)`), place the zsh output on the `fpath` as `_mc-asset`, or save the fish output as `~/.config/fish/completions/mc-asset.fish`. The scripts cover all 31 pre-existing top-level commands plus `completion` itself, and suggest `--json`, `--profile`, `--material`, `--preset`, `--minecraft-version`, `--force`, `--mkdir`, `--output`, and `--output-dir`. They hold no machine-specific state, so the same shell always produces byte-identical output.
+Prints a deterministic, dependency-free completion script for the named shell to stdout. Source it from a shell profile (`source <(mc-asset completion bash)`), place the zsh output on the `fpath` as `_mc-asset`, or save the fish output as `~/.config/fish/completions/mc-asset.fish`. The scripts cover all 32 other top-level commands plus `completion` itself, and suggest `--json`, `--profile`, `--material`, `--preset`, `--minecraft-version`, `--force`, `--mkdir`, `--output`, and `--output-dir`. They hold no machine-specific state, so the same shell always produces byte-identical output.
 
 With `--json`, stdout carries the standard success envelope `{"success":true,"result":{"shell":"bash","script":"..."}}` instead of a directly sourceable script. An unsupported shell is `INVALID_ARGUMENT` (exit 2): plain output logs `error [INVALID_ARGUMENT] ...`, while `--json` emits the standard error envelope with `error.code` and `error.details.shell`. No script bytes are emitted on failure.
+
+### 12. Local preview workbench (`studio`)
+
+```text
+mc-asset studio <path> [--port <n>] [--open]
+```
+
+Starts a local, read-only web workbench for a texture, a model, or a whole resource pack, and keeps it in sync with the files on disk. `<path>` is a directory (the workbench root) or a single file (its directory becomes the root and the file opens first). The server binds `127.0.0.1` only; `--port` picks the port (default `0`, a free port chosen by the OS) and `--open` also opens the URL in the default browser. The URL is printed on stderr, the session runs until Ctrl+C, and, like `pack dev`, no JSON envelope is emitted because the session outlives any single result.
+
+What the workbench shows:
+
+- **`.mcpx` / `.grid` sources:** per-layer visibility toggles and the authoring palette with each entry's role; clicking an entry dims every pixel that does not share its role.
+- **PNG textures:** checker, dark, or light backgrounds, integer zoom, and a 4×4 tile view with the same seam and repetition scores as `tile`. When `<texture>.png.mcmeta` exists, an `animation` section plays with its `frametime`, `frames` order, and per-frame `time` (interpolation is shown as hard cuts), and a `gui.scaling` section gets interactive width and height sliders rendered with the `gui-scale` mapping.
+- **Model JSON under `models/`:** the three-view, the four isometric directions, and every `--display` slot, with optional lighting and the preview report, rendered by the same engine as `model preview`. Inside a resource pack, parents and textures resolve through the pack.
+- **Resource packs** (a root with `pack.mcmeta` or `assets/`): the asset list plus the `validate-pack` findings; clicking a finding with a path opens that asset.
+
+Every change under the root (from an editor, an agent, or another `mc-asset` command) is pushed to the browser over Server-Sent Events and the open view re-renders; the asset list and pack findings refresh too.
+
+Safety:
+
+- Only `GET` requests are served; the workbench never writes.
+- Every file API takes a root-relative path. Absolute paths, drive letters, backslashes, empty, `.` and `..` segments are refused, and the real path (after following symbolic links) must stay inside the real root, so a link that points outside the root is refused as well. The asset list never follows directory links and hides file links that leave the root.
+- Requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), or whose `Origin` is another site, are refused with `403`. The page is served with a strict Content-Security-Policy and no cross-origin headers.
+
+The browser code is part of the CLI bundle and uses the browser-safe SDK (`mc-asset/browser`) for parsing and rendering; nothing is loaded from a CDN. PNG pixels and model previews are computed by the server with the core codec and renderer, so what the workbench shows matches the CLI byte for byte.
 
 ### Recipe steps and validation coverage
 
