@@ -59,6 +59,7 @@
 		"generate:llms": "node scripts/generate-llms.mjs",
 		"lint": "biome check .",
 		"build": "node scripts/build.mjs",
+		"smoke:browser": "node scripts/browser-smoke.mjs",
 		"release": "node scripts/release-artifacts.mjs"
 	},
 	"dependencies": {
