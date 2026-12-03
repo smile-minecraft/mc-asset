@@ -173,6 +173,13 @@ import type { ValidateFinding, ValidateReport } from "../validate/checks.ts";
 import { validateCanvas } from "../validate/checks.ts";
 import { scanPack } from "../validate/pack.ts";
 import { errorHint } from "./error-hints.ts";
+import {
+	type InlinePngArtifact,
+	inlinePngArtifacts,
+	inlinePngResult,
+	type McpContentBlock,
+	pngImageBlock,
+} from "./image-block.ts";
 import type {
 	CompareAssetsInput,
 	FontAssetInput,
@@ -188,17 +195,14 @@ import type {
  * deterministic JSON text block (fixed key order, no timestamps).
  *
  * Output rule: an artifact is written to disk only when its explicit path
- * is provided; otherwise it is embedded in the result (PNG as base64,
- * `.mcpx` as text). Missing parents are FILESYSTEM_ERROR without
+ * is provided; otherwise PNG bytes travel as a standard image content
+ * block and `.mcpx` as text. Missing parents are FILESYSTEM_ERROR without
  * auto-creation, and existing files are OUTPUT_EXISTS without overwrite.
  */
 
 export interface McpTextResult {
 	[k: string]: unknown;
-	content: Array<
-		| { type: "text"; text: string }
-		| { type: "image"; data: string; mimeType: string }
-	>;
+	content: McpContentBlock[];
 	isError?: boolean | undefined;
 }
 
@@ -325,10 +329,6 @@ export function errorResult(error: unknown): McpTextResult {
 
 function textResult(value: Record<string, unknown>): McpTextResult {
 	return { content: [{ type: "text", text: JSON.stringify(value) }] };
-}
-
-function pngBase64(bytes: Uint8Array): string {
-	return Buffer.from(bytes).toString("base64");
 }
 
 /**
@@ -494,23 +494,27 @@ export async function handlePixelizeAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			preset: report.preset,
-			presetDetail: describePixelizePreset(report.preset),
-			width: report.width,
-			height: report.height,
-			colors: report.colors,
-			colorCount: report.colorCount,
-			stages: report.stages,
-			warnings,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				preset: report.preset,
+				presetDetail: describePixelizePreset(report.preset),
+				width: report.width,
+				height: report.height,
+				colors: report.colors,
+				colorCount: report.colorCount,
+				stages: report.stages,
+				warnings,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -575,20 +579,24 @@ export async function handleRenderPixelAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			applied,
-			operations,
-			warnings,
-			width: canvas.width,
-			height: canvas.height,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied,
+				operations,
+				warnings,
+				width: canvas.width,
+				height: canvas.height,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -632,10 +640,11 @@ function assertBatchPointBudgets(operations: unknown): void {
  * original error code plus the batch position in details.
  *
  * Without `feedback` the result shape is frozen (applied, failed,
- * operations, warnings, then the PNG and source artifacts). With
- * `feedback` the PNG bytes never embed as `pngBase64`: an included image
- * travels as a standard image content block instead, and the `feedback`
- * object carries the flags plus the optional diff summary.
+ * operations, warnings, then the PNG and source artifacts): an inline PNG
+ * travels as a standard image content block, and a written PNG keeps its
+ * path in the text block. With `feedback` an included image likewise
+ * travels as an image block instead of duplicate text bytes, and the
+ * `feedback` object carries the flags plus the optional diff summary.
  */
 export async function handleApplyAssetOperations(
 	args: ApplyAssetOperationsInput,
@@ -680,18 +689,22 @@ export async function handleApplyAssetOperations(
 			);
 		}
 		if (feedback === undefined) {
-			return textResult({
-				applied: report.applied,
-				failed: report.failed,
-				operations: report.operations,
-				warnings: [],
-				...(args.outputPngPath !== undefined
-					? { output: args.outputPngPath }
-					: { pngBase64: pngBase64(pngBytes) }),
-				...(args.outputMcpxPath !== undefined
-					? { source: args.outputMcpxPath }
-					: { mcpxText }),
-			});
+			return inlinePngResult(
+				{
+					applied: report.applied,
+					failed: report.failed,
+					operations: report.operations,
+					warnings: [],
+					...(args.outputPngPath !== undefined
+						? { output: args.outputPngPath }
+						: {}),
+					...(args.outputMcpxPath !== undefined
+						? { source: args.outputMcpxPath }
+						: { mcpxText }),
+				},
+				pngBytes,
+				{ outputPath: args.outputPngPath },
+			);
 		}
 		const body: Record<string, unknown> = {
 			applied: report.applied,
@@ -712,11 +725,7 @@ export async function handleApplyAssetOperations(
 			{ type: "text", text: JSON.stringify(body) },
 		];
 		if (feedback.pngBytes !== undefined) {
-			content.push({
-				type: "image",
-				data: pngBase64(feedback.pngBytes),
-				mimeType: "image/png",
-			});
+			content.push(pngImageBlock(feedback.pngBytes));
 		}
 		return { content };
 	} catch (error) {
@@ -729,7 +738,7 @@ export async function handleApplyAssetOperations(
  * reads as a single base layer, the same intake the CLI commands use).
  * Structure returns the frozen layer/region report; view returns the
  * composited PNG as a standard image block plus the six-key metadata and
- * never embeds the same bytes as `pngBase64`. Nothing here writes.
+ * never embeds the same bytes in the text block. Nothing here writes.
  */
 export async function handleInspectAsset(
 	args: InspectAssetInput,
@@ -764,11 +773,7 @@ export async function handleInspectAsset(
 		return {
 			content: [
 				{ type: "text", text: JSON.stringify(view.metadata) },
-				{
-					type: "image",
-					data: pngBase64(view.pngBytes),
-					mimeType: "image/png",
-				},
+				pngImageBlock(view.pngBytes),
 			],
 		};
 	} catch (error) {
@@ -862,19 +867,23 @@ export async function handleRecolorAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			...(hasMaterial ? { material } : { family }),
-			...(regionId !== undefined ? { region: regionId } : {}),
-			pixelsChanged,
-			warnings,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				...(hasMaterial ? { material } : { family }),
+				...(regionId !== undefined ? { region: regionId } : {}),
+				pixelsChanged,
+				warnings,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -1216,18 +1225,22 @@ export async function handleImportAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			applied,
-			operations,
-			warnings,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied,
+				operations,
+				warnings,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -1280,18 +1293,22 @@ export async function handleBuildAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			applied,
-			operations,
-			warnings,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied,
+				operations,
+				warnings,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -1532,21 +1549,25 @@ export async function handleTransformAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			applied: 0,
-			operations: [],
-			warnings,
-			geometry: detail,
-			width: canvas.width,
-			height: canvas.height,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied: 0,
+				operations: [],
+				warnings,
+				geometry: detail,
+				width: canvas.width,
+				height: canvas.height,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -1624,28 +1645,32 @@ export async function handleQuantizeAsset(
 			mcpxText,
 			policy.mkdir,
 		);
-		return textResult({
-			profile,
-			applied: 0,
-			operations: [],
-			warnings,
-			...(scope.kind === "colors" ? { colors: scope.colors } : {}),
-			...(resolvedPalette === undefined
-				? {}
-				: { palette: resolvedPalette.label }),
-			colorCount,
-			modifiedPixels,
-			...(scope.keepColors.length > 0
-				? { keepColors: scope.keepColors.map((color) => ({ ...color })) }
-				: {}),
-			...(selection.kind !== "all" ? { selection: args.selection } : {}),
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied: 0,
+				operations: [],
+				warnings,
+				...(scope.kind === "colors" ? { colors: scope.colors } : {}),
+				...(resolvedPalette === undefined
+					? {}
+					: { palette: resolvedPalette.label }),
+				colorCount,
+				modifiedPixels,
+				...(scope.keepColors.length > 0
+					? { keepColors: scope.keepColors.map((color) => ({ ...color })) }
+					: {}),
+				...(selection.kind !== "all" ? { selection: args.selection } : {}),
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -1743,23 +1768,27 @@ export async function handleCleanupAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			applied: 0,
-			operations: [],
-			warnings,
-			detected,
-			fixed,
-			modifiedPixels,
-			...(fix !== undefined ? { fix: [...fix] } : {}),
-			...(selection.kind !== "all" ? { selection: args.selection } : {}),
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied: 0,
+				operations: [],
+				warnings,
+				detected,
+				fixed,
+				modifiedPixels,
+				...(fix !== undefined ? { fix: [...fix] } : {}),
+				...(selection.kind !== "all" ? { selection: args.selection } : {}),
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -1959,20 +1988,24 @@ export async function handleTileAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			width,
-			height,
-			...(previewTimes !== undefined ? { preview: args.preview } : {}),
-			seam: tileSeamJson(seam),
-			repeat: tileRepeatJson(repeat),
-			corrections,
-			...(corrected !== undefined ? { corrected } : {}),
-			warnings,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				width,
+				height,
+				...(previewTimes !== undefined ? { preview: args.preview } : {}),
+				seam: tileSeamJson(seam),
+				repeat: tileRepeatJson(repeat),
+				corrections,
+				...(corrected !== undefined ? { corrected } : {}),
+				warnings,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -2058,23 +2091,27 @@ export async function handleGenerateAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			profile,
-			applied: 0,
-			operations: [],
-			warnings,
-			pattern,
-			seed,
-			width: generated.width,
-			height: generated.height,
-			palette: resolved.label,
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-			...(args.outputMcpxPath !== undefined
-				? { source: args.outputMcpxPath }
-				: { mcpxText }),
-		});
+		return inlinePngResult(
+			{
+				profile,
+				applied: 0,
+				operations: [],
+				warnings,
+				pattern,
+				seed,
+				width: generated.width,
+				height: generated.height,
+				palette: resolved.label,
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+				...(args.outputMcpxPath !== undefined
+					? { source: args.outputMcpxPath }
+					: { mcpxText }),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -2198,17 +2235,24 @@ export async function handlePreviewAsset(
 					mcpWriteOptions(args),
 				);
 			}
-			return textResult({
-				mode: "scale",
-				profile,
-				width: outWidth,
-				height: outHeight,
-				scale: args.scale,
-				warnings,
-				...(args.outputPngPath !== undefined
-					? { output: args.outputPngPath }
-					: { pngBase64: pngBase64(pngBytes) }),
-			});
+			return inlinePngResult(
+				{
+					mode: "scale",
+					profile,
+					width: outWidth,
+					height: outHeight,
+					scale: args.scale,
+					warnings,
+					...(args.outputPngPath !== undefined
+						? { output: args.outputPngPath }
+						: {}),
+				},
+				pngBytes,
+				{
+					outputPath: args.outputPngPath,
+					explicitScale: true,
+				},
+			);
 		}
 		if (args.mode === "nine-slice") {
 			if (args.inputPath === undefined || args.inputPath === "") {
@@ -2308,13 +2352,17 @@ export async function handlePreviewAsset(
 					mcpWriteOptions(args),
 				);
 			}
-			return textResult({
-				...result,
-				warnings,
-				...(args.outputPngPath !== undefined
-					? { output: args.outputPngPath }
-					: { pngBase64: pngBase64(pngBytes) }),
-			});
+			return inlinePngResult(
+				{
+					...result,
+					warnings,
+					...(args.outputPngPath !== undefined
+						? { output: args.outputPngPath }
+						: {}),
+				},
+				pngBytes,
+				{ outputPath: args.outputPngPath },
+			);
 		}
 		if (args.mode === "contact-sheet") {
 			if (args.inputPath !== undefined && args.inputPath !== "") {
@@ -2353,7 +2401,8 @@ export async function handlePreviewAsset(
 					"Multi-page contact sheet outputPngPath must contain {page}.",
 				);
 			}
-			const pages = [];
+			const pages: Array<Record<string, unknown>> = [];
+			const images: InlinePngArtifact[] = [];
 			for (let i = 0; i < report.pages.length; i += 1) {
 				const page = report.pages[i];
 				if (page === undefined) continue;
@@ -2365,18 +2414,26 @@ export async function handlePreviewAsset(
 					await writeMcpArtifact(target, pngBytes, mcpWriteOptions(args));
 					pages.push({ path: target, labelFallbacks: page.labelFallbacks });
 				} else {
-					pages.push({
-						pngBase64: pngBase64(pngBytes),
+					const metadata: Record<string, unknown> = {
 						labelFallbacks: page.labelFallbacks,
-					});
+					};
+					pages.push(metadata);
+					images.push({ bytes: pngBytes, metadata });
 				}
 			}
-			return textResult({
-				mode: "contact-sheet",
-				pageCount: report.pageCount,
-				labelFallbacks: report.labelFallbacks,
-				pages,
-			});
+			return inlinePngArtifacts(
+				{
+					mode: "contact-sheet",
+					pageCount: report.pageCount,
+					labelFallbacks: report.labelFallbacks,
+					pages,
+				},
+				images,
+				{
+					outputPath: args.outputPngPath,
+					explicitScale: args.scale !== undefined,
+				},
+			);
 		}
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
@@ -2487,21 +2544,25 @@ export async function handleAnimateAsset(
 					mcpWriteOptions(args),
 				);
 			}
-			return textResult({
-				mode: "pack",
-				profile,
-				frameCount: frameSet.frames.length,
-				frameWidth: frameSet.frameWidth,
-				frameHeight: frameSet.frameHeight,
-				layout,
-				...(columns !== undefined ? { columns } : {}),
-				width: sheet.width,
-				height: sheet.height,
-				warnings: loaded.warnings,
-				...(args.outputPngPath !== undefined
-					? { output: args.outputPngPath }
-					: { pngBase64: pngBase64(pngBytes) }),
-			});
+			return inlinePngResult(
+				{
+					mode: "pack",
+					profile,
+					frameCount: frameSet.frames.length,
+					frameWidth: frameSet.frameWidth,
+					frameHeight: frameSet.frameHeight,
+					layout,
+					...(columns !== undefined ? { columns } : {}),
+					width: sheet.width,
+					height: sheet.height,
+					warnings: loaded.warnings,
+					...(args.outputPngPath !== undefined
+						? { output: args.outputPngPath }
+						: {}),
+				},
+				pngBytes,
+				{ outputPath: args.outputPngPath },
+			);
 		}
 		if (args.mode === "sweep") {
 			if (args.inputPath === undefined || args.inputPath === "") {
@@ -2558,26 +2619,30 @@ export async function handleAnimateAsset(
 				});
 				await writeMcmetaOutput(plan, document, policy.mkdir);
 			}
-			return textResult({
-				mode: "sweep",
-				profile,
-				frameCount: sweep.frameSet.frames.length,
-				frameWidth: sweep.frameSet.frameWidth,
-				frameHeight: sweep.frameSet.frameHeight,
-				layout: "vertical",
-				angle,
-				width,
-				color: colorSource,
-				sheetWidth: sheet.width,
-				sheetHeight: sheet.height,
-				...(args.outputPngPath !== undefined
-					? { output: args.outputPngPath }
-					: { pngBase64: pngBase64(pngBytes) }),
-				...(args.outputMcmetaPath !== undefined
-					? { outputMcmeta: args.outputMcmetaPath, mcmetaText: document }
-					: { mcmetaText: document }),
-				warnings: [],
-			});
+			return inlinePngResult(
+				{
+					mode: "sweep",
+					profile,
+					frameCount: sweep.frameSet.frames.length,
+					frameWidth: sweep.frameSet.frameWidth,
+					frameHeight: sweep.frameSet.frameHeight,
+					layout: "vertical",
+					angle,
+					width,
+					color: colorSource,
+					sheetWidth: sheet.width,
+					sheetHeight: sheet.height,
+					...(args.outputPngPath !== undefined
+						? { output: args.outputPngPath }
+						: {}),
+					...(args.outputMcmetaPath !== undefined
+						? { outputMcmeta: args.outputMcmetaPath, mcmetaText: document }
+						: { mcmetaText: document }),
+					warnings: [],
+				},
+				pngBytes,
+				{ outputPath: args.outputPngPath },
+			);
 		}
 		if (args.mode === "unpack") {
 			const layout = parseAnimationLayout(args.layout);
@@ -3021,24 +3086,28 @@ export async function handleScaleGuiAsset(
 				mcpWriteOptions(args),
 			);
 		}
-		return textResult({
-			size: `${size.width}x${size.height}`,
-			width: size.width,
-			height: size.height,
-			scaling: { type: scaling.kind },
-			...(scaling.kind === "nine_slice"
-				? { stretchInner: scaling.stretchInner }
-				: {}),
-			version: versionReportShape(target),
-			target: formatVersionTarget(target),
-			warnings,
-			...(args.mcmetaPath !== undefined && args.mcmetaPath !== ""
-				? { mcmeta: basename(args.mcmetaPath) }
-				: {}),
-			...(args.outputPngPath !== undefined
-				? { output: args.outputPngPath }
-				: { pngBase64: pngBase64(pngBytes) }),
-		});
+		return inlinePngResult(
+			{
+				size: `${size.width}x${size.height}`,
+				width: size.width,
+				height: size.height,
+				scaling: { type: scaling.kind },
+				...(scaling.kind === "nine_slice"
+					? { stretchInner: scaling.stretchInner }
+					: {}),
+				version: versionReportShape(target),
+				target: formatVersionTarget(target),
+				warnings,
+				...(args.mcmetaPath !== undefined && args.mcmetaPath !== ""
+					? { mcmeta: basename(args.mcmetaPath) }
+					: {}),
+				...(args.outputPngPath !== undefined
+					? { output: args.outputPngPath }
+					: {}),
+			},
+			pngBytes,
+			{ outputPath: args.outputPngPath },
+		);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -3114,16 +3183,7 @@ export async function handleCompareAssets(args: CompareAssetsInput) {
 		await writeCompare(args, prepared);
 		const result = textResult({ ...prepared.report });
 		if (prepared.png !== undefined && args.outputPath === undefined) {
-			return {
-				content: [
-					...result.content,
-					{
-						type: "image" as const,
-						mimeType: "image/png" as const,
-						data: Buffer.from(prepared.png).toString("base64"),
-					},
-				],
-			};
+			return { content: [...result.content, pngImageBlock(prepared.png)] };
 		}
 		return result;
 	} catch (error) {
@@ -3449,7 +3509,20 @@ export async function handleFontAsset(
 			...(args.mkdir === undefined ? {} : { mkdir: args.mkdir }),
 			requireArtifactPaths: false,
 		});
-		return textResult({ ...outcome.result });
+		const images: InlinePngArtifact[] = [];
+		const atlases = outcome.result.atlases.map((atlas) => {
+			const { pngBase64, ...metadata } = atlas;
+			if (pngBase64 !== undefined) {
+				images.push({
+					bytes: Buffer.from(pngBase64, "base64"),
+					metadata,
+				});
+			}
+			return metadata;
+		});
+		return inlinePngArtifacts({ ...outcome.result, atlases }, images, {
+			outputPath: args.atlasPath ?? args.atlasDirPath,
+		});
 	} catch (error) {
 		return errorResult(error);
 	}

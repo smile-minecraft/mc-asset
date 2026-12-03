@@ -308,7 +308,7 @@ describe("inspect_asset and feedback over direct handlers", () => {
 		}
 	});
 
-	test("apply without feedback keeps the exact legacy shape and bytes", async () => {
+	test("apply without feedback returns an image block and no pngBase64", async () => {
 		const args = {
 			sourcePath: SWORD_MCPX,
 			operations: [
@@ -331,11 +331,16 @@ describe("inspect_asset and feedback over direct handlers", () => {
 			"failed",
 			"operations",
 			"warnings",
-			"pngBase64",
 			"mcpxText",
+			"imageScale",
 		]);
+		expect(one.imageScale).toBe(16);
 		expect(one).toEqual(two);
 		expect("feedback" in one).toBe(false);
+		expect("pngBase64" in one).toBe(false);
+		expect(first.content.length).toBe(2);
+		expect(first.content[1]?.type).toBe("image");
+		expect(first.content[1]).toEqual(second.content[1]);
 	});
 
 	test("apply with feedback full omits pngBase64 and returns an image block", async () => {

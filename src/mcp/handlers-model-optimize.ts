@@ -7,6 +7,7 @@ import {
 import { McAssetError } from "../core/errors.ts";
 import { errorHint } from "./error-hints.ts";
 import type { McpTextResult } from "./handlers.ts";
+import { inlinePngResult, pngImageBlock } from "./image-block.ts";
 import type { ModelAssetInput, OptimizeAssetInput } from "./schema.ts";
 
 /** Same shape as the textResult in handlers.ts: one JSON text block, no isError. */
@@ -187,14 +188,8 @@ export async function handleOptimizeAsset(
 			force: input.force === true,
 			mkdir: input.mkdir === true,
 		});
-		return textResult(
-			outcome.artifact === undefined
-				? outcome.result
-				: {
-						...outcome.result,
-						pngBase64: Buffer.from(outcome.artifact).toString("base64"),
-					},
-		);
+		if (outcome.artifact === undefined) return textResult(outcome.result);
+		return inlinePngResult(outcome.result, outcome.artifact);
 	} catch (error) {
 		return errorResult(error);
 	}
@@ -263,11 +258,7 @@ export async function handleModelAsset(
 			return {
 				content: [
 					{ type: "text", text: JSON.stringify(report) },
-					{
-						type: "image",
-						data: Buffer.from(png).toString("base64"),
-						mimeType: "image/png",
-					},
+					pngImageBlock(png),
 				],
 			};
 		}

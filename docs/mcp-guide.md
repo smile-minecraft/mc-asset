@@ -208,9 +208,9 @@ embedded):
 
 Without `feedback` the shape above is frozen: `applied`, `failed`, the
 per-operation `operations` array, `warnings`, then the PNG and source
-artifacts (explicit paths, or embedded `pngBase64` / `mcpxText`). Passing
+artifacts (explicit paths, or an inline image block / `mcpxText`). Passing
 `feedback` is optional and only adds to that shape — leaving it out keeps the
-output fields and bytes exactly as before.
+same output fields and the same written bytes.
 
 `feedback` takes `image` (`none` / `full` / `changed`), `scale` (integer
 1–16), `crop` (a selection expression), and `diff` (`none` / `summary`):
@@ -219,9 +219,10 @@ output fields and bytes exactly as before.
   crop; `"changed"` ignores the crop and renders the composited change bounds,
   reporting `noVisibleChange: true` instead of an image when nothing visible
   moved. A `crop` combined with `none` is `INVALID_ARGUMENT`.
-- An included image is never embedded as `pngBase64`: it travels as a second,
+- An included image is never embedded as text: it travels as a second,
   standard image content block (`type: "image"`, `mimeType: "image/png"`) with
-  no duplicate bytes in the text block.
+  no duplicate bytes in the text block. The same rule applies to every tool
+  that returns an inline PNG; pass an output path when exact bytes matter.
 - An omitted `scale` auto-scales from the pre-scale long edge only: an edge
   below 128 scales up toward 128, capped at 16. Outputs beyond the 1024px edge
   refuse with `RESOURCE_LIMIT_EXCEEDED` instead of downsampling. Guide pixels
@@ -365,11 +366,11 @@ Call:
 {"inputPath":"px-8x8.png"}
 ```
 
-Result (verbatim; `pngBase64` and the `.mcpx` palette and grid are
+Result (text block; PNG bytes travel in a following image block; the `.mcpx` palette and grid are
 truncated — the full palette holds all 64 colors, `0`–`T0002`):
 
 ```text
-{"profile":"generic","applied":0,"operations":[],"warnings":[],"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAgAAAAI… (truncated) …","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 8\nheight = 8\n\n[palette]\n0 = #03ED20FF\n… 63 more palette entries (1–T0002) …\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid tokens]\no 7 F N V d l u\n… 7 more grid rows …"}
+{"profile":"generic","applied":0,"operations":[],"warnings":[],"mcpxText":"mcpx 1\n\n[canvas]\nwidth = 8\nheight = 8\n\n[palette]\n0 = #03ED20FF\n… 63 more palette entries (1–T0002) …\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid tokens]\no 7 F N V d l u\n… 7 more grid rows …"}
 ```
 
 ### build_asset
@@ -384,10 +385,10 @@ Call:
 {"sourcePath":"sword.mcpx"}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"profile":"generic","applied":0,"operations":[],"warnings":[],"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAE… (truncated) …","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 4\nheight = 4\n\n[palette]\n. = #00000000\nR = #FF0000FF\nG = #00FF00FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n.RR.\nRGGR\nRGGR\n.RR.\n"}
+{"profile":"generic","applied":0,"operations":[],"warnings":[],"mcpxText":"mcpx 1\n\n[canvas]\nwidth = 4\nheight = 4\n\n[palette]\n. = #00000000\nR = #FF0000FF\nG = #00FF00FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n.RR.\nRGGR\nRGGR\n.RR.\n"}
 ```
 
 ### transform_asset
@@ -400,10 +401,10 @@ Call:
 {"inputPath":"sword.mcpx","flip":"h"}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"profile":"generic","applied":0,"operations":[],"warnings":[],"geometry":"flip:h","width":4,"height":4,"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAE… (truncated) …","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 4\nheight = 4\n\n[palette]\n. = #00000000\nR = #FF0000FF\nG = #00FF00FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n.RR.\nRGGR\nRGGR\n.RR.\n"}
+{"profile":"generic","applied":0,"operations":[],"warnings":[],"geometry":"flip:h","width":4,"height":4,"mcpxText":"mcpx 1\n\n[canvas]\nwidth = 4\nheight = 4\n\n[palette]\n. = #00000000\nR = #FF0000FF\nG = #00FF00FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n.RR.\nRGGR\nRGGR\n.RR.\n"}
 ```
 
 ### quantize_asset
@@ -431,10 +432,10 @@ Call:
 {"inputPath":"px-8x8.png","colors":4}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"profile":"generic","applied":0,"operations":[],"warnings":[],"colors":4,"colorCount":4,"modifiedPixels":64,"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAgAAAAI… (truncated) …","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 8\nheight = 8\n\n[palette]\n0 = #2A6353E7\n1 = #5D8787FF\n2 = #B9417FFF\n3 = #C0C0B0FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n20002222\n00002222\n00011233\n00111333\n01113333\n11133330\n11333320\n11322220\n"}
+{"profile":"generic","applied":0,"operations":[],"warnings":[],"colors":4,"colorCount":4,"modifiedPixels":64,"mcpxText":"mcpx 1\n\n[canvas]\nwidth = 8\nheight = 8\n\n[palette]\n0 = #2A6353E7\n1 = #5D8787FF\n2 = #B9417FFF\n3 = #C0C0B0FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n20002222\n00002222\n00011233\n00111333\n01113333\n11133330\n11333320\n11322220\n"}
 ```
 
 ### cleanup_asset
@@ -450,10 +451,10 @@ Call:
 {"inputPath":"sword.mcpx"}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"profile":"generic","applied":0,"operations":[],"warnings":[],"detected":{"isolated":0,"noise":0,"cluster":0,"fringe":0,"outlier":0,"hole":0,"aa":0},"fixed":{"isolated":0,"noise":0,"cluster":0,"fringe":0,"outlier":0,"hole":0,"aa":0},"modifiedPixels":0,"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAE… (truncated) …","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 4\nheight = 4\n\n[palette]\n. = #00000000\nR = #FF0000FF\nG = #00FF00FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n.RR.\nRGGR\nRGGR\n.RR.\n"}
+{"profile":"generic","applied":0,"operations":[],"warnings":[],"detected":{"isolated":0,"noise":0,"cluster":0,"fringe":0,"outlier":0,"hole":0,"aa":0},"fixed":{"isolated":0,"noise":0,"cluster":0,"fringe":0,"outlier":0,"hole":0,"aa":0},"modifiedPixels":0,"mcpxText":"mcpx 1\n\n[canvas]\nwidth = 4\nheight = 4\n\n[palette]\n. = #00000000\nR = #FF0000FF\nG = #00FF00FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n.RR.\nRGGR\nRGGR\n.RR.\n"}
 ```
 
 ### palette_asset
@@ -496,7 +497,7 @@ Result (verbatim):
 
 Seam and edge report over a raster image or `.mcpx`, with optional
 match axes. With `preview` (e.g. `2x2`) the tiled preview PNG is
-embedded as `pngBase64`.
+returned as a standard image content block.
 
 Call:
 
@@ -504,17 +505,17 @@ Call:
 {"inputPath":"px-8x8.png","preview":"2x2"}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"profile":"generic","width":8,"height":8,"preview":"2x2","seam":{"horizontal":{"raw":422822,"pairs":8,"score":"0.203202"},"vertical":{"raw":494206,"pairs":8,"score":"0.237508"},"corner":{"raw":100918,"pairs":2,"score":"0.193998"}},"repeat":{"score":"0.930164","periodX":1,"periodY":1},"corrections":[],"warnings":[],"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQ… (truncated) …"}
+{"profile":"generic","width":8,"height":8,"preview":"2x2","seam":{"horizontal":{"raw":422822,"pairs":8,"score":"0.203202"},"vertical":{"raw":494206,"pairs":8,"score":"0.237508"},"corner":{"raw":100918,"pairs":2,"score":"0.193998"}},"repeat":{"score":"0.930164","periodX":1,"periodY":1},"corrections":[],"warnings":[]}
 ```
 
 ### generate_asset
 
 Synthesizes a deterministic procedural texture from `pattern` plus
 `size` plus `palette` plus `seed`; no input file. With no output paths
-the PNG bytes and the `.mcpx` text are both embedded.
+the PNG travels as an image content block and the `.mcpx` text inline.
 
 Call:
 
@@ -522,11 +523,11 @@ Call:
 {"pattern":"checker","size":"16","palette":"iron","seed":7}
 ```
 
-Result (verbatim; `pngBase64` and the grid are truncated — the full
+Result (text block; PNG bytes travel in a following image block; the grid is truncated — the full
 `.mcpx` holds the two-color palette and all 16 grid rows):
 
 ```text
-{"profile":"generic","applied":0,"operations":[],"warnings":[],"pattern":"checker","seed":7,"width":16,"height":16,"palette":"iron","pngBase64":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQ… (truncated) …","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 16\nheight = 16\n\n[palette]\n0 = #1A1D21FF\n1 = #EEF2F6FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n1110001110001110\n1110001110001110\n1110001110001110\n… 13 more grid rows …"}
+{"profile":"generic","applied":0,"operations":[],"warnings":[],"pattern":"checker","seed":7,"width":16,"height":16,"palette":"iron","mcpxText":"mcpx 1\n\n[canvas]\nwidth = 16\nheight = 16\n\n[palette]\n0 = #1A1D21FF\n1 = #EEF2F6FF\n\n[layer base]\nvisible = true\nopacity = 1.000\n\n[grid]\n1110001110001110\n1110001110001110\n1110001110001110\n… 13 more grid rows …"}
 ```
 
 ### preview_asset
@@ -558,7 +559,7 @@ multi-page output requires `{page}` in the output path.
 
 ### scale_gui_asset
 
-Scales a GUI sprite to an explicit target size with the mcmeta `stretch` / `tile` / `nine_slice` mapping; the `.mcmeta` path is used verbatim and an omitted one means `stretch`. An optional version target gates `stretch_inner`; the output is PNG only — an explicit `outputPngPath` writes the file, otherwise the bytes are embedded as `pngBase64`.
+Scales a GUI sprite to an explicit target size with the mcmeta `stretch` / `tile` / `nine_slice` mapping; the `.mcmeta` path is used verbatim and an omitted one means `stretch`. An optional version target gates `stretch_inner`; the output is PNG only — an explicit `outputPngPath` writes the file, otherwise the PNG is returned as an image content block.
 
 Call:
 
@@ -566,10 +567,10 @@ Call:
 {"inputPath":"px-8x8.png","size":"16x16"}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"size":"16x16","width":16,"height":16,"scaling":{"type":"stretch"},"version":{},"target":"default (engine defaults)","warnings":[],"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQ… (truncated) …"}
+{"size":"16x16","width":16,"height":16,"scaling":{"type":"stretch"},"version":{},"target":"default (engine defaults)","warnings":[]}
 ```
 
 ### animate_asset
@@ -577,7 +578,7 @@ Result (verbatim; `pngBase64` is truncated):
 Animation sheets in one `mode`: `pack` builds a sheet from a frames
 directory, `unpack` / `reorder` / `resize` write frames under an
 explicit output directory, and `validate` / `preview` are read-only.
-Without an output path the packed sheet is embedded as `pngBase64`.
+Without an output path the packed sheet is returned as an image content block.
 
 Call:
 
@@ -585,10 +586,10 @@ Call:
 {"mode":"pack","framesDir":"v04-anim-frames","layout":"vertical"}
 ```
 
-Result (verbatim; `pngBase64` is truncated):
+Result (text block; PNG bytes travel in a following image content block):
 
 ```text
-{"mode":"pack","profile":"generic","frameCount":2,"frameWidth":4,"frameHeight":4,"layout":"vertical","width":4,"height":8,"warnings":[],"pngBase64":"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAI… (truncated) …"}
+{"mode":"pack","profile":"generic","frameCount":2,"frameWidth":4,"frameHeight":4,"layout":"vertical","width":4,"height":8,"warnings":[]}
 ```
 
 `sweep` turns one still image into a highlight band that walks across it:
@@ -656,10 +657,10 @@ regions (identity, bounds, area only), and overlaps. `view` instead returns
 the composited pixels as a standard image block plus a six-key metadata object
 (`mode`, `sourceDimensions`, `crop`, `scale`, `outputDimensions`,
 `colorFormat`) — under the same crop/scale/1024px-edge rules as the top-level
-`inspect` command, with no `pngBase64` duplicate of the image bytes. View
-`scale` is an integer 1–16 and defaults to 1; the long-edge auto-scale (a
-pre-scale edge below 128 scaling up toward 128) applies to
-`apply_asset_operations` feedback images only, never to `view`. `crop` is a
+`inspect` command, with no duplicate of the image bytes in the text block.
+View `scale` is an integer 1–16 and defaults to 1; an explicit view scale
+never auto-upscales, and the 64px inline rule described below never applies
+to `view`. `crop` is a
 selection expression like the batch `selection`; an empty match refuses with
 `EMPTY_SELECTION`, and outputs beyond the 1024px edge refuse with
 `RESOURCE_LIMIT_EXCEEDED` and a crop hint.
@@ -674,7 +675,7 @@ or into an existing `outputDir`. In directory mode, relative paths are traversed
 preserved under `outputDir`, budgets are enforced (256 MiB source, 16,777,216 decoded pixels), symlinks and
 overlapping/aliased directories are rejected, and non-PNG files (`.mcmeta` etc.) are skipped.
 `dryRun` computes the full report and writes nothing. With one explicit input and no output field,
-the result embeds `pngBase64`. `mode` defaults to `auto`; a named mode forces that encoding and raises
+the result carries the PNG as an image content block. `mode` defaults to `auto`; a named mode forces that encoding and raises
 `OPTIMIZE_MODE_NOT_EXACT` when it cannot hold the pixels exactly. `ancillary`
 defaults to `preserve`; `strip` drops every metadata chunk and lists it. Multi-file writes are atomic per file
 rather than a transaction: if writing fails midway, files already committed stay, and error details report
@@ -1027,17 +1028,24 @@ File-rule failures to expect:
 - **No per-pixel tool.** There is no `set_pixel`; pixel work goes through the
   ASCII Grid, the batch operations array, or the inline `.mcpx` text.
 - **Output paths and overwrite rules depend on the tool.** Many tools refuse existing targets and missing parent directories. Tools whose schemas expose `force` or `mkdir`, including particle, equipment and font, can replace targets or create parents when explicitly requested.
-- **Omitted output paths embed the artifact.** Without an output path the
-  result carries `pngBase64` (PNG) or `mcpxText` (`.mcpx`) instead of writing
-  a file. This is decided per artifact: giving only `outputPngPath` writes the
-  PNG and still returns the `.mcpx` text inline.
-- **View and feedback images are image blocks, never duplicates.** Neither
-  `inspect_asset` `view` nor `apply_asset_operations` feedback repeats its PNG
-  as `pngBase64`; the bytes travel as a standard `type: "image"`,
-  `mimeType: "image/png"` block. View scale defaults to 1; the long-edge
-  auto-scale (a pre-scale edge below 128 scaling up toward 128, capped at 16)
-  applies to feedback images only. Anything beyond the 1024px edge is
-  `RESOURCE_LIMIT_EXCEEDED`, never a silent downscale.
+- **Omitted output paths return the artifact inline.** Without an output path
+  a PNG travels as a standard `type: "image"`, `mimeType: "image/png"` content
+  block and an `.mcpx` as `mcpxText`, instead of writing a file. This is
+  decided per artifact: giving only `outputPngPath` writes the PNG and still
+  returns the `.mcpx` text inline. Pass an output path when exact bytes are
+  needed; inline blocks are display previews.
+- **Inline images carry an optional scale.** Every inline PNG comes after
+  the JSON text block; its bytes never appear in that text. A source whose
+  original long edge is below 64 is nearest-upscaled by the smallest integer
+  factor reaching 64 (at least 2, capped at 16), reported as `imageScale` in
+  the text metadata (omitted at 1), while `width` / `height` stay the source
+  dimensions. An explicit display scale (`preview_asset scale`,
+  `inspect_asset view` scale, `compare_assets scale`) or an output path
+  disables auto-upscale; an output path also suppresses the image block.
+  `inspect_asset view` and `apply_asset_operations` feedback keep their own
+  rules: view defaults to scale 1, and feedback's 128px auto-scale is
+  unchanged. Anything beyond the 1024px edge is `RESOURCE_LIMIT_EXCEEDED`,
+  never a silent downscale.
 - **Full CLI parity.** The tools cover intake and source build,
   transforms, palette and quantization, the deterministic pixelize
   pipeline, procedural generation, tiles and previews, animation sheets,

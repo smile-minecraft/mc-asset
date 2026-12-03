@@ -51,27 +51,27 @@ The server registers 31 tools with the default `all` selection (see [Toolsets](#
 | Tool | Reads | Writes | Result |
 |---|---|---|---|
 | `analyze_asset` | Raster image (PNG, JPEG, WebP) | Nothing | Read-only report: dimensions, palette, predicted alpha classification (never effective), pixel-art characteristics, recommendations |
-| `pixelize_asset` | Reference raster (PNG, JPEG, WebP; never `.mcpx`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic pipeline output: PNG bytes and/or editable source |
-| `render_pixel_asset` | ASCII Grid: exactly one of inline `gridText` or a `gridPath` file, plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or editable source |
+| `pixelize_asset` | Reference raster (PNG, JPEG, WebP; never `.mcpx`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic pipeline output: inline PNG image block and/or editable source |
+| `render_pixel_asset` | ASCII Grid: exactly one of inline `gridText` or a `gridPath` file, plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
 | `apply_asset_operations` | Editable `.mcpx` source plus an operations array | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Applied count with per-operation statuses; atomic by default (first failure rolls back) |
-| `recolor_asset` | Editable `.mcpx` source or flat PNG, builtin material id or family id, optional region id, selection, style | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or recolored source with change counts |
+| `recolor_asset` | Editable `.mcpx` source or flat PNG, builtin material id or family id, optional region id, selection, style | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or recolored source with change counts |
 | `create_variants` | Editable `.mcpx` source or flat PNG, builtin material ids and/or family ids, selection, region, nameTemplate | Required explicit output directory (`force`, `mkdir`) | Per-entry `<stem>_<name>.png` plus `.mcpx`, each from the pristine source |
 | `validate_asset` | Asset file (PNG), optional explicit `.mcmeta` path used verbatim | Nothing | Read-only verdict with findings |
-| `import_asset` | Raster image (PNG, JPEG, WebP) plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or editable source |
-| `build_asset` | Editable `.mcpx` source plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or built source |
-| `transform_asset` | Raster image or `.mcpx`, one geometry flag (a selection raises `ARGUMENT_CONFLICT`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or editable source |
-| `scale_gui_asset` | Raster image or `.mcpx`, optional explicit `.mcmeta` path | Optional explicit PNG path (`force`, `mkdir`) | Scaled PNG (explicit path or embedded bytes) with the parsed scaling summary |
-| `quantize_asset` | Raster image or `.mcpx`, exactly one of a color count (`colors`) or `palette` (builtin material name or `.mcpx` path), optional `keepColors` (RGBA objects), optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or editable source |
-| `cleanup_asset` | Raster image or `.mcpx`, optional fix classes, optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | PNG bytes and/or editable source |
+| `import_asset` | Raster image (PNG, JPEG, WebP) plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `build_asset` | Editable `.mcpx` source plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or built source |
+| `transform_asset` | Raster image or `.mcpx`, one geometry flag (a selection raises `ARGUMENT_CONFLICT`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `scale_gui_asset` | Raster image or `.mcpx`, optional explicit `.mcmeta` path | Optional explicit PNG path (`force`, `mkdir`) | Scaled PNG (explicit path or inline image block) with the parsed scaling summary |
+| `quantize_asset` | Raster image or `.mcpx`, exactly one of a color count (`colors`) or `palette` (builtin material name or `.mcpx` path), optional `keepColors` (RGBA objects), optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `cleanup_asset` | Raster image or `.mcpx`, optional fix classes, optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
 | `palette_asset` | Image, one `mode` (`extract` / `inspect`) | Nothing | Read-only report: unique colors, or distribution, roles, and contrast |
 | `material_asset` | None (`list`) or a builtin material name (`show` via `mode` + `name`) | Nothing | Read-only report: material list or color ramps |
 | `tile_asset` | Raster image or `.mcpx`, optional preview grid and match axes | Optional explicit PNG path (`force`, `mkdir`) | Seam and edge report, or preview PNG |
-| `generate_asset` | None (pattern + size + palette + seed) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic procedural PNG bytes and/or editable source |
+| `generate_asset` | None (pattern + size + palette + seed) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic procedural inline PNG image block and/or editable source |
 | `preview_asset` | Raster image or `.mcpx`, one `mode` (`ascii` / `palette-map` / `scale` / `nine-slice` / `contact-sheet`) | Optional explicit PNG path (`scale`, `nine-slice`, `contact-sheet`), with `force` / `mkdir` | Read-only report, preview PNG, or contact-sheet pages |
 | `animate_asset` | Frames directory, sprite sheet, or one still image (`sweep`), one `mode` (`pack` / `sweep` / `unpack` / `reorder` / `resize` / `validate` / `preview`) | Explicit PNG path (`pack`, `sweep`, `preview`) or output directory (`unpack`, `reorder`, `resize`), with `force` / `mkdir` | Sheet PNG, frames, or read-only report |
 | `validate_pack_asset` | Resource pack root, plus optional vanilla tree and dependency roots | Nothing | Read-only verdict with findings and a coverage object |
 | `inspect_asset` | Editable `.mcpx` source or raster image (raster reads as a single base layer), one `mode` (`structure` / `view`), view-only `crop` and `scale` | Nothing | Read-only report (structure), or composited PNG image block plus metadata (view) |
-| `optimize_asset` | PNG files (1 to 256 explicit paths) or a directory (`inputDir`, up to 4096 PNGs, optional `recursive`) | Optional explicit PNG output path (single explicit input), or an output directory (`force`, `mkdir`) | Per-file report (source and result size, mode, candidates, chunks, warnings) plus totals; PNG bytes embedded for one input without an output |
+| `optimize_asset` | PNG files (1 to 256 explicit paths) or a directory (`inputDir`, up to 4096 PNGs, optional `recursive`) | Optional explicit PNG output path (single explicit input), or an output directory (`force`, `mkdir`) | Per-file report (source and result size, mode, candidates, chunks, warnings) plus totals; inline PNG image block for one input without an output |
 | `model_asset` | Java block/item model JSON, one `mode` (`inspect` / `validate` / `create` / `apply` / `export` / `preview` / `import-bbmodel` / `export-bbmodel`), optional pack, vanilla, and dependency roots | Optional explicit `.json` paths (model, item definition, blockstate), or an explicit `.png` path (`preview`), with `force` / `mkdir` | Read-only report (`inspect`, `validate`), the model document and generated bindings (`create`, `apply`, `export`), diagnostic PNG (`preview`), or Blockbench conversion artifacts |
 | `mcmeta_asset` | PNG sprite sheet (`animation`) or design sprite (`gui`), mode-specific parameters, version fields | Optional explicit `.mcmeta` output path (`force`, `mkdir`) | Generated `.mcmeta` text and metadata summary (writes file only with `outputPath`) |
 | `compare_assets` | Two same-size PNGs, `image` (`none` / `diff`), `scale` (1–16) | Optional explicit PNG output path (`force`, `mkdir`; only with `image: "diff"`) | Comparison report (dimensions, raw and visible difference counts, bounds) plus optional standard PNG image block (writes file only with `outputPath`) |
@@ -230,13 +230,14 @@ The server registers 31 tools with the default `all` selection (see [Toolsets](#
 - `apply_asset_operations` accepts an optional `feedback` object
   (`image`: `none` / `full` / `changed`; `scale`: integer 1–16;
   `crop`: selection expression; `diff`: `none` / `summary`). Absent
-  `feedback` keeps the output fields and bytes exactly as before. With
+  `feedback` still returns the same report fields; its inline PNG is a
+  standard image content block instead of text bytes. With
   `feedback`, the result carries a `feedback` object (`image`,
   `imageIncluded`, optional `noVisibleChange`, optional `diff` with
   `raw` / `composited` / `structural` / `outsideSelectionUnchanged`)
-  and never embeds `pngBase64`: an included image travels as a standard
-  image content block (`type: "image"`, `mimeType: "image/png"`) with no
-  duplicate bytes in the text block. `changed` renders the composited
+  and never duplicates PNG bytes in the text block: an included image
+  travels as a standard image content block (`type: "image"`,
+  `mimeType: "image/png"`). `changed` renders the composited
   change bounds (the crop is ignored) and reports `noVisibleChange`
   instead of an image when nothing visible moved; guide pixels (grids,
   checkers) never enter artwork bytes. A `crop` with `none` is
@@ -246,8 +247,8 @@ The server registers 31 tools with the default `all` selection (see [Toolsets](#
   (identity, bounds, area only), and overlaps; `view` returns the
   composited PNG as an image block plus the six-key metadata, with the
   same crop/scale/1024px-edge rules as the top-level `inspect` command.
-  View scale defaults to 1; the long-edge auto-scale applies to
-  `apply_asset_operations` feedback images only.
+  View scale defaults to 1 and is explicit when given, so the inline
+  small-image auto-scale below never applies to `view`.
 - `recolor_asset` requires either `material` or `family` (mutually exclusive: neither is `INVALID_ARGUMENT`, both is `ARGUMENT_CONFLICT`). `style` defaults to `vanilla`. `selection` limits the write scope, restoring unselected pixels verbatim.
 - `create_variants` requires at least one of `materials` or `families` (neither is `INVALID_ARGUMENT`; both coexist producing the union of both, and colliding output filenames raise `ARGUMENT_CONFLICT`). `nameTemplate` supports `{stem}` and `{name}` (defaulting to `{stem}_{name}`).
 - On the material path, flat PNG pixels map by integer luminance bands (<96 shadow, 96–159 base, ≥160 highlight) onto the target material palette. On the palette family path (`family` / `families`), role-aware sources map roles directly to the family roles (`outline`, `shadow`, `dark`, `base`, `light`, `highlight`) while `accent` and `custom` follow the six integer luminance bands; flat PNG sources map by the six bands (<43 outline, 43–85 shadow, 86–127 dark, 128–170 base, 171–213 light, ≥214 highlight); outline pixels (adjacent to transparency or canvas boundary) are forced to the target family's `outline` color; fully transparent pixels stay byte-identical including hidden RGB; translucent pixels are forced to fully opaque ramp colors. A missing region keeps `REGION_NOT_FOUND`. Each variant starts from the same pristine source; JPEG and WebP are still refused.
@@ -277,8 +278,21 @@ The server registers 31 tools with the default `all` selection (see [Toolsets](#
 - `entity_asset` supports `inspect`, `template`, `validate` and `preview`; the preview is diagnostic and has not been verified in a game client. `equipment_asset` requires a target version; only humanoid, humanoid_leggings and wings have verified template layouts, and `template: false` emits a definition alone. `font_asset` accepts exactly one of `spec` and `specPath`. `particle_asset` writes a definition and frames to `outputDir`, and overrides existing particle types rather than adding new ones. These tools expose `force` and `mkdir` like every other writing tool.
 - `transform_asset` / `animate_asset` accept `nearest` / `box` /
   `pixel-aware` for `resizeMode`.
-- When an output path is omitted, the artifact is embedded in the tool
-  result (PNG bytes, `.mcpx` text) instead of written to disk.
+- When an output path is omitted, the artifact is returned in the tool
+  result: a PNG as a standard image content block, a `.mcpx` as text.
+  A written PNG keeps the original bytes; pass an output path whenever
+  exact bytes matter, because the inline block is a display preview that
+  may be nearest-upscaled (see Inline images below).
+- Inline images: every inline PNG arrives after the JSON text block as
+  `{"type": "image", "mimeType": "image/png", "data": "<base64>"}`. The
+  text block never repeats those bytes. When an inline PNG's original
+  long edge is below 64, it is nearest-upscaled by the smallest integer
+  factor that reaches 64 (at least 2, capped at 16); the factor is
+  reported as `imageScale` in the text metadata (omitted at 1), while
+  `width` / `height` stay the source dimensions. A call with an explicit
+  display scale (`preview_asset scale`, `inspect_asset view` scale,
+  `compare_assets` scale) never auto-upscales, and a call with an output
+  path returns no image block at all.
 
 ## Output semantics
 
@@ -301,8 +315,8 @@ The server registers 31 tools with the default `all` selection (see [Toolsets](#
   reports in read-only modes and write only to the explicit output
   path or directory in writing modes.
 - Producing tools return the applied count, per-operation statuses,
-  warnings, and either the explicit paths written or the embedded
-  artifacts.
+  warnings, and either the explicit paths written or the inline artifacts
+  (image blocks for PNGs, text for `.mcpx` / `.json` / `.mcmeta`).
 - `optimize_asset` and `model_asset` accept `force` and `mkdir` like the other
   writing tools, and never write in place. With both omitted an existing output
   is `OUTPUT_EXISTS` and a missing parent directory is `FILESYSTEM_ERROR`;
@@ -312,8 +326,10 @@ The server registers 31 tools with the default `all` selection (see [Toolsets](#
   directories are refused. Multi-file writes commit each target atomically rather
   than as a transaction: if a write fails midway, files already committed stay,
   and error details report `completed`, `failedTarget`, and `notStarted`.
-  Without an output path the result embeds the
-  artifact (`pngBase64`, `modelText`, `itemText`, `blockstateText`).
+  Without an output path the result carries the PNG as a standard image
+  content block (`type: "image"`, `mimeType: "image/png"`) plus the
+  metadata text; `modelText`, `itemText`, and `blockstateText` remain
+  text fields.
 - `optimize_asset` and `model_asset` report pixel equality, structure, and
   reference validity only. No game client renders the result, so appearance
   and in-game behavior are not verified. `model_asset` in `preview` mode is

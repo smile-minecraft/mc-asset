@@ -49,10 +49,18 @@ async function connect(): Promise<Client> {
 	return next;
 }
 
+interface ContentBlock {
+	type: string;
+	text?: string;
+	data?: string;
+	mimeType?: string;
+}
+
 interface ToolCall {
 	isError: boolean;
 	text: string;
 	json: Record<string, unknown> | undefined;
+	blocks: ContentBlock[];
 }
 
 async function callTool(
@@ -61,7 +69,7 @@ async function callTool(
 	args: Record<string, unknown>,
 ): Promise<ToolCall> {
 	const result = await connected.callTool({ name, arguments: args });
-	const blocks = result.content as Array<{ type: string; text?: string }>;
+	const blocks = result.content as ContentBlock[];
 	const text = blocks[0]?.text ?? "";
 	let json: Record<string, unknown> | undefined;
 	try {
@@ -69,7 +77,28 @@ async function callTool(
 	} catch {
 		json = undefined;
 	}
-	return { isError: result.isError === true, text, json };
+	return { isError: result.isError === true, text, json, blocks };
+}
+
+function inlinePng(result: ToolCall): {
+	bytes: Buffer;
+	blocks: Array<{ data: string; mimeType: string }>;
+} {
+	const blocks = result.blocks
+		.filter((block) => block.type === "image")
+		.map((block) => ({
+			data: block.data ?? "",
+			mimeType: block.mimeType ?? "",
+		}));
+	expect(result.blocks[0]?.type).toBe("text");
+	expect("pngBase64" in (result.json ?? {})).toBe(false);
+	if (blocks.length > 0) {
+		expect(blocks[0]?.mimeType).toBe("image/png");
+		expect(
+			pngMagic(new Uint8Array(Buffer.from(blocks[0]?.data ?? "", "base64"))),
+		).toBe(true);
+	}
+	return { bytes: Buffer.from(blocks[0]?.data ?? "", "base64"), blocks };
 }
 
 function pngMagic(bytes: Uint8Array): boolean {
@@ -94,13 +123,10 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		});
 		expect(result.isError).toBe(false);
 		expect(result.json?.applied).toBe(0);
-		const pngBase64 = result.json?.pngBase64 as string | undefined;
+		const png = inlinePng(result);
+		expect(png.blocks.length).toBe(1);
 		const mcpxText = result.json?.mcpxText as string | undefined;
-		expect(typeof pngBase64).toBe("string");
 		expect(typeof mcpxText).toBe("string");
-		expect(
-			pngMagic(new Uint8Array(Buffer.from(pngBase64 as string, "base64"))),
-		).toBe(true);
 		expect((mcpxText as string).startsWith("mcpx 1")).toBe(true);
 	}, 30_000);
 
@@ -120,7 +146,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		});
 		expect(result.isError).toBe(false);
 		expect(result.json?.applied).toBe(0);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		const mcpxText = result.json?.mcpxText as string | undefined;
 		expect(typeof mcpxText).toBe("string");
 		expect((mcpxText as string).startsWith("mcpx 1")).toBe(true);
@@ -152,6 +178,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(result.json?.source).toBe(outMcpx);
 		expect("pngBase64" in (result.json ?? {})).toBe(false);
 		expect("mcpxText" in (result.json ?? {})).toBe(false);
+		expect(inlinePng(result).blocks.length).toBe(0);
 		expect(pngMagic(new Uint8Array(await readFile(outPng)))).toBe(true);
 		expect((await readFile(outMcpx, "utf-8")).startsWith("mcpx 1")).toBe(true);
 	}, 30_000);
@@ -183,7 +210,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(typeof result.json?.colorCount).toBe("number");
 		expect((result.json?.colorCount as number) <= 4).toBe(true);
 		expect(typeof result.json?.modifiedPixels).toBe("number");
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 
@@ -206,7 +233,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(result.json?.modifiedPixels).toBe(0);
 		expect(typeof result.json?.detected).toBe("object");
 		expect(typeof result.json?.fixed).toBe("object");
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 
@@ -289,11 +316,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(result.isError).toBe(false);
 		expect(typeof result.json?.seam).toBe("object");
 		expect(typeof result.json?.repeat).toBe("object");
-		const pngBase64 = result.json?.pngBase64 as string | undefined;
-		expect(typeof pngBase64).toBe("string");
-		expect(
-			pngMagic(new Uint8Array(Buffer.from(pngBase64 as string, "base64"))),
-		).toBe(true);
+		expect(inlinePng(result).blocks.length).toBe(1);
 	}, 30_000);
 
 	test("tile_asset on a missing file is FILESYSTEM_ERROR; existing output is OUTPUT_EXISTS", async () => {
@@ -329,13 +352,10 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(result.json?.width).toBe(16);
 		expect(result.json?.height).toBe(16);
 		expect(result.json?.palette).toBe("iron");
-		const pngBase64 = result.json?.pngBase64 as string | undefined;
+		const png = inlinePng(result);
+		expect(png.blocks.length).toBe(1);
 		const mcpxText = result.json?.mcpxText as string | undefined;
-		expect(typeof pngBase64).toBe("string");
 		expect(typeof mcpxText).toBe("string");
-		expect(
-			pngMagic(new Uint8Array(Buffer.from(pngBase64 as string, "base64"))),
-		).toBe(true);
 		expect((mcpxText as string).startsWith("mcpx 1")).toBe(true);
 	}, 30_000);
 
@@ -390,7 +410,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(result.json?.mode).toBe("nine-slice");
 		expect(typeof result.json?.regions).toBe("object");
 		expect(Array.isArray(result.json?.findings)).toBe(true);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 	}, 30_000);
 
 	test("scale_gui_asset stretches a raster to the target size", async () => {
@@ -420,7 +440,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(result.isError).toBe(false);
 		expect(result.json?.width).toBe(12);
 		expect(result.json?.height).toBe(12);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 	}, 30_000);
 
 	test("scale_gui_asset rejects a bad size", async () => {
@@ -458,7 +478,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(pack.json?.frameHeight).toBe(4);
 		expect(pack.json?.width).toBe(4);
 		expect(pack.json?.height).toBe(8);
-		expect(typeof pack.json?.pngBase64).toBe("string");
+		expect(inlinePng(pack).blocks.length).toBe(1);
 		const validate = await callTool(connected, "animate_asset", {
 			mode: "validate",
 			framesDir: FRAMES_DIR,
@@ -544,11 +564,7 @@ describe("mcp v0.7 twelve tools over stdio", () => {
 		expect(first.json?.geometry).toBe("resize:2x2");
 		expect(first.json?.width).toBe(2);
 		expect(first.json?.height).toBe(2);
-		const pngBase64 = first.json?.pngBase64 as string | undefined;
-		expect(typeof pngBase64).toBe("string");
-		expect(
-			pngMagic(new Uint8Array(Buffer.from(pngBase64 as string, "base64"))),
-		).toBe(true);
+		expect(inlinePng(first).blocks.length).toBe(1);
 		const second = await callTool(connected, "transform_asset", {
 			inputPath: SWORD_MCPX,
 			resize: "2x2",

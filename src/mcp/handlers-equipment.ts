@@ -7,6 +7,7 @@ import {
 import { McAssetError } from "../core/errors.ts";
 import type { EquipmentLayerRequest } from "../equipment/index.ts";
 import { errorResult, type McpTextResult } from "./handlers.ts";
+import { type InlinePngArtifact, inlinePngArtifacts } from "./image-block.ts";
 import type { EquipmentAssetInput } from "./schema.ts";
 
 /** `true` writes `dyeable: {}`, an object carries `color_when_undyed`. */
@@ -27,10 +28,10 @@ function dyeableOf(
 /**
  * equipment_asset: the same `runEquipmentRequest` core the CLI calls, so the
  * written bytes and the embedded artifacts are identical. Without `outputDir`
- * the definition text and every template (pngBase64 plus sourceText) embed and
- * nothing touches disk; an unknown layer type, a layer type without a verified
- * layout, or a target format without equipment definitions refuses before any
- * output path is planned.
+ * the definition text and every template (an image block plus sourceText)
+ * are returned and nothing touches disk; an unknown layer type, a layer type
+ * without a verified layout, or a target format without equipment definitions
+ * refuses before any output path is planned.
  */
 export async function handleEquipmentAsset(
 	input: EquipmentAssetInput,
@@ -72,17 +73,20 @@ export async function handleEquipmentAsset(
 			requireOutput: false,
 			version: versionReportShape(target),
 		});
-		const content: McpTextResult["content"] = [
-			{ type: "text", text: JSON.stringify({ ...outcome.result }) },
-		];
-		for (const png of outcome.pngs) {
-			content.push({
-				type: "image",
-				data: Buffer.from(png).toString("base64"),
-				mimeType: "image/png",
-			});
-		}
-		return { content };
+		const images: InlinePngArtifact[] = [];
+		const textures = outcome.result.textures.map((texture) => {
+			const { pngBase64, ...metadata } = texture;
+			if (pngBase64 !== undefined) {
+				images.push({
+					bytes: Buffer.from(pngBase64, "base64"),
+					metadata,
+				});
+			}
+			return metadata;
+		});
+		return inlinePngArtifacts({ ...outcome.result, textures }, images, {
+			outputPath: input.outputDir,
+		});
 	} catch (error) {
 		return errorResult(error);
 	}
