@@ -33,6 +33,7 @@ import {
 	runMcmeta,
 } from "./cmd-mcmeta.ts";
 import { runMcp } from "./cmd-mcp.ts";
+import { runMcpConfig } from "./cmd-mcp-config.ts";
 import { type ModelCliOptions, type ModelMode, runModel } from "./cmd-model.ts";
 import { runOptimize } from "./cmd-optimize.ts";
 import { type PackOptions, runPack } from "./cmd-pack.ts";
@@ -1657,13 +1658,26 @@ Examples:
 			},
 		);
 
-	program
+	const mcp = program
 		.command("mcp")
-		.description("Start the MCP server over stdio (tool surface for agents).")
-		.action(async () => {
-			const code = await runMcp();
-			process.exitCode = code;
+		.description("Start the MCP server over stdio (tool surface for agents).");
+	mcp
+		.command("config <client>")
+		.description(
+			"Print a copy-paste MCP config snippet (claude-code, claude-desktop, cursor, opencode).",
+		)
+		.action(async (client: string, _options: unknown, command: Command) => {
+			const globals = command.optsWithGlobals<{ json?: boolean }>();
+			process.exitCode = await runMcpConfig(
+				client,
+				globals.json === true,
+				streams,
+			);
 		});
+	mcp.action(async () => {
+		const code = await runMcp();
+		process.exitCode = code;
+	});
 
 	program
 		.command("optimize [input...]")

@@ -540,12 +540,12 @@ assets in the game.
 
 ### Configuration
 
-Every client runs the same stdio command, `npx -y mc-asset mcp`. Config file locations change between client versions, so check the client's own docs if one below has moved.
+Every client below runs the same stdio server with the command `mc-asset` and the argument `mcp`. This assumes the CLI is on your PATH (see [Installation](#installation)); with `npx` alone, use `npx -y mc-asset mcp` instead. Config file locations change between client versions, so check the client's own docs if one below has moved. `mc-asset mcp config <client>` prints the matching snippet for `claude-code`, `claude-desktop`, `cursor`, or `opencode` without reading your environment or writing any file.
 
 #### Claude Code
 
 ```sh
-claude mcp add mc-asset -- npx -y mc-asset mcp
+claude mcp add mc-asset -- mc-asset mcp
 ```
 
 #### Claude Desktop
@@ -556,8 +556,8 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 {
   "mcpServers": {
     "mc-asset": {
-      "command": "npx",
-      "args": ["-y", "mc-asset", "mcp"]
+      "command": "mc-asset",
+      "args": ["mcp"]
     }
   }
 }
@@ -571,8 +571,8 @@ Add to `.cursor/mcp.json`:
 {
   "mcpServers": {
     "mc-asset": {
-      "command": "npx",
-      "args": ["-y", "mc-asset", "mcp"]
+      "command": "mc-asset",
+      "args": ["mcp"]
     }
   }
 }
@@ -587,7 +587,7 @@ Add to `opencode.json` or `opencode.jsonc`:
   "mcp": {
     "mc-asset": {
       "type": "local",
-      "command": ["npx", "-y", "mc-asset", "mcp"],
+      "command": ["mc-asset", "mcp"],
       "enabled": true
     }
   }
