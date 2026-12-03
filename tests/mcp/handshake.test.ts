@@ -44,6 +44,9 @@ describe("mcp handshake", () => {
 		});
 		client = new Client({ name: "mc-asset-test", version: "0.0.0" });
 		await client.connect(transport);
+		const instructions = client.getInstructions();
+		expect(typeof instructions).toBe("string");
+		expect(instructions ?? "").not.toBe("");
 		const listed = await client.listTools();
 		const names = listed.tools.map((tool) => tool.name).sort();
 		expect(listed.tools.map((tool) => tool.name).slice(0, 21)).toEqual([

@@ -2,6 +2,7 @@ import process from "node:process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { VERSION } from "../index.ts";
+import { MCP_SERVER_INSTRUCTIONS, TOOL_ANNOTATIONS } from "./annotations.ts";
 import {
 	handleAnalyzeAsset,
 	handleAnimateAsset,
@@ -55,12 +56,16 @@ function toolDescription(name: McpToolName): string {
  * matches its input schema.
  */
 export function createMcpServer(): McpServer {
-	const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION });
+	const server = new McpServer(
+		{ name: MCP_SERVER_NAME, version: VERSION },
+		{ instructions: MCP_SERVER_INSTRUCTIONS },
+	);
 	server.registerTool(
 		"analyze_asset",
 		{
 			description: toolDescription("analyze_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.analyze_asset,
+			annotations: TOOL_ANNOTATIONS.analyze_asset,
 		},
 		handleAnalyzeAsset,
 	);
@@ -69,6 +74,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("pixelize_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.pixelize_asset,
+			annotations: TOOL_ANNOTATIONS.pixelize_asset,
 		},
 		handlePixelizeAsset,
 	);
@@ -77,6 +83,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("render_pixel_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.render_pixel_asset,
+			annotations: TOOL_ANNOTATIONS.render_pixel_asset,
 		},
 		handleRenderPixelAsset,
 	);
@@ -85,6 +92,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("apply_asset_operations"),
 			inputSchema: TOOL_INPUT_SCHEMAS.apply_asset_operations,
+			annotations: TOOL_ANNOTATIONS.apply_asset_operations,
 		},
 		handleApplyAssetOperations,
 	);
@@ -93,6 +101,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("recolor_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.recolor_asset,
+			annotations: TOOL_ANNOTATIONS.recolor_asset,
 		},
 		handleRecolorAsset,
 	);
@@ -101,6 +110,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("create_variants"),
 			inputSchema: TOOL_INPUT_SCHEMAS.create_variants,
+			annotations: TOOL_ANNOTATIONS.create_variants,
 		},
 		handleCreateVariants,
 	);
@@ -109,6 +119,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("validate_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.validate_asset,
+			annotations: TOOL_ANNOTATIONS.validate_asset,
 		},
 		handleValidateAsset,
 	);
@@ -117,6 +128,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("import_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.import_asset,
+			annotations: TOOL_ANNOTATIONS.import_asset,
 		},
 		handleImportAsset,
 	);
@@ -125,6 +137,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("build_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.build_asset,
+			annotations: TOOL_ANNOTATIONS.build_asset,
 		},
 		handleBuildAsset,
 	);
@@ -133,6 +146,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("transform_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.transform_asset,
+			annotations: TOOL_ANNOTATIONS.transform_asset,
 		},
 		handleTransformAsset,
 	);
@@ -141,6 +155,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("quantize_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.quantize_asset,
+			annotations: TOOL_ANNOTATIONS.quantize_asset,
 		},
 		handleQuantizeAsset,
 	);
@@ -149,6 +164,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("cleanup_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.cleanup_asset,
+			annotations: TOOL_ANNOTATIONS.cleanup_asset,
 		},
 		handleCleanupAsset,
 	);
@@ -157,6 +173,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("palette_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.palette_asset,
+			annotations: TOOL_ANNOTATIONS.palette_asset,
 		},
 		handlePaletteAsset,
 	);
@@ -165,6 +182,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("material_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.material_asset,
+			annotations: TOOL_ANNOTATIONS.material_asset,
 		},
 		handleMaterialAsset,
 	);
@@ -173,6 +191,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("tile_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.tile_asset,
+			annotations: TOOL_ANNOTATIONS.tile_asset,
 		},
 		handleTileAsset,
 	);
@@ -181,6 +200,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("generate_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.generate_asset,
+			annotations: TOOL_ANNOTATIONS.generate_asset,
 		},
 		handleGenerateAsset,
 	);
@@ -189,6 +209,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("preview_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.preview_asset,
+			annotations: TOOL_ANNOTATIONS.preview_asset,
 		},
 		handlePreviewAsset,
 	);
@@ -197,6 +218,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("animate_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.animate_asset,
+			annotations: TOOL_ANNOTATIONS.animate_asset,
 		},
 		handleAnimateAsset,
 	);
@@ -205,6 +227,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("validate_pack_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.validate_pack_asset,
+			annotations: TOOL_ANNOTATIONS.validate_pack_asset,
 		},
 		handleValidatePackAsset,
 	);
@@ -213,6 +236,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("scale_gui_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.scale_gui_asset,
+			annotations: TOOL_ANNOTATIONS.scale_gui_asset,
 		},
 		handleScaleGuiAsset,
 	);
@@ -221,6 +245,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("inspect_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.inspect_asset,
+			annotations: TOOL_ANNOTATIONS.inspect_asset,
 		},
 		handleInspectAsset,
 	);
@@ -229,6 +254,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("optimize_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.optimize_asset,
+			annotations: TOOL_ANNOTATIONS.optimize_asset,
 		},
 		handleOptimizeAsset,
 	);
@@ -237,6 +263,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("model_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.model_asset,
+			annotations: TOOL_ANNOTATIONS.model_asset,
 		},
 		handleModelAsset,
 	);
@@ -245,6 +272,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("mcmeta_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.mcmeta_asset,
+			annotations: TOOL_ANNOTATIONS.mcmeta_asset,
 		},
 		handleMcmetaAsset,
 	);
@@ -253,6 +281,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("compare_assets"),
 			inputSchema: TOOL_INPUT_SCHEMAS.compare_assets,
+			annotations: TOOL_ANNOTATIONS.compare_assets,
 		},
 		handleCompareAssets,
 	);
@@ -261,6 +290,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("style_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.style_asset,
+			annotations: TOOL_ANNOTATIONS.style_asset,
 		},
 		handleStyleAsset,
 	);
@@ -269,6 +299,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("pack_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.pack_asset,
+			annotations: TOOL_ANNOTATIONS.pack_asset,
 		},
 		handlePackAsset,
 	);
@@ -277,6 +308,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("particle_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.particle_asset,
+			annotations: TOOL_ANNOTATIONS.particle_asset,
 		},
 		handleParticleAsset,
 	);
@@ -285,6 +317,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("font_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.font_asset,
+			annotations: TOOL_ANNOTATIONS.font_asset,
 		},
 		handleFontAsset,
 	);
@@ -293,6 +326,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("entity_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.entity_asset,
+			annotations: TOOL_ANNOTATIONS.entity_asset,
 		},
 		handleEntityAsset,
 	);
@@ -301,6 +335,7 @@ export function createMcpServer(): McpServer {
 		{
 			description: toolDescription("equipment_asset"),
 			inputSchema: TOOL_INPUT_SCHEMAS.equipment_asset,
+			annotations: TOOL_ANNOTATIONS.equipment_asset,
 		},
 		handleEquipmentAsset,
 	);
