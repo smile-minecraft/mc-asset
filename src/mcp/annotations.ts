@@ -44,7 +44,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
 	"Prefer grid and batch tools (render_pixel_asset, apply_asset_operations) over per-pixel calls; there is no set_pixel tool.",
 	"Inspect or analyze an asset before editing it, then inspect or validate again to confirm the change.",
 	"Pass explicit output paths for writes; omitted paths embed the artifact inline instead of writing a file.",
-	"Existing output paths are refused by default; request force explicitly when a replacement is intended.",
+	"An existing output path is refused by default; some write tools accept force for a deliberate replacement, otherwise pick a new path.",
 	"Use a fixed seed for procedural tools so identical inputs produce byte-identical output.",
 	"Do not invent tool names or fields: the tool surface is frozen, so read each tool description first.",
 	"Rely on the documented error codes (INVALID_ARGUMENT, ARGUMENT_CONFLICT, OUTPUT_EXISTS, FILESYSTEM_ERROR, ...) rather than message text.",
