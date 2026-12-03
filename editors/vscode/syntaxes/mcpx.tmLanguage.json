@@ -74,6 +74,7 @@
 			},
 			"end": "(?=^\\[)",
 			"patterns": [
+				{ "include": "#comment" },
 				{
 					"match": "\\.",
 					"name": "constant.character.pixel.transparent.mcpx"
@@ -93,6 +94,7 @@
 			},
 			"end": "(?=^\\[)",
 			"patterns": [
+				{ "include": "#comment" },
 				{ "match": "#", "name": "constant.character.mask.inside.mcpx" },
 				{ "match": "\\.", "name": "constant.character.mask.outside.mcpx" }
 			]
