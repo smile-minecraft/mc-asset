@@ -16,6 +16,7 @@
   - [6. Animation & Sprite Sheets](#6-animation--sprite-sheets)
   - [7. Inspection, Validation & Pack Verification](#7-inspection-validation--pack-verification)
   - [8. Model Context Protocol (MCP) Server](#8-model-context-protocol-mcp-server)
+    - [8.1. Client configuration snippets](#81-client-configuration-snippets)
   - [9. PNG Optimization & Java Models](#9-png-optimization--java-models)
   - [10. Entity textures, equipment, fonts and particles](#10-entity-textures-equipment-fonts-and-particles)
   - [11. Shell completion](#11-shell-completion)
@@ -349,6 +350,33 @@ Runs the native Model Context Protocol (MCP) stdio server for LLM agent integrat
 - `model_asset`
 - `mcmeta_asset`
 - `compare_assets`
+
+#### 8.1. Client configuration snippets
+
+```text
+mc-asset mcp config <claude-code|claude-desktop|cursor|opencode> [--json]
+```
+
+Prints a deterministic, copy-paste MCP client snippet to stdout, with no file
+writes and no environment or home-directory reads. Every snippet launches the
+local server with the command `mc-asset` and the argument `mcp`, so no working
+directory or machine-specific path is embedded. The supported names match the
+four clients in the README Configuration section: `claude-code`,
+`claude-desktop`, `cursor`, and `opencode`.
+
+With `--json`, stdout carries the standard success envelope
+`{"success":true,"result":{"client":"…","snippet":"…"}}`. An unknown client
+raises `INVALID_ARGUMENT` (exit 2): the `--json` error envelope has
+`error.details.client` and `error.details.supported` with the full client list,
+and no snippet bytes are emitted on either channel.
+
+The snippet shape per client:
+
+- `claude-code`: the `claude mcp add mc-asset -- mc-asset mcp` shell command.
+- `claude-desktop` and `cursor`: a `mcpServers` JSON entry with
+  `"command": "mc-asset"` and `"args": ["mcp"]`.
+- `opencode`: an `mcp` entry with `"type": "local"` and
+  `"command": ["mc-asset", "mcp"]`.
 
 ---
 
