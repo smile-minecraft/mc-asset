@@ -71,7 +71,7 @@
 
 ## 监视模式（`--watch`）
 
-`render`、`build` 和 `model preview` 接受 `--watch`。加上该标志后，命令会先立即执行一次，之后每当被监视的输入变化就重跑同一动作；未加标志时，行为和退出码完全按下方说明。
+`render`、`build` 和 `model preview` 接受 `--watch`。加上该标志后，命令会先立即执行一次，之后每当被监视的输入变化就重跑同一动作；未加标志时，行为和退出码完全按下方说明。`pack dev` 是同一套循环的资源包项目版本：它始终监视，并可选择安全镜像到 Minecraft 资源包目录（见资源包章节）。
 
 - **防抖与串行化**：文件系统事件在 100 ms 窗口内合并；执行期间到达的变更只排队一次后续执行，因此执行不会重叠。
 - **失败策略**：失败的执行会记录并继续监视，失败执行不会改变最终退出码。`SIGINT` 会关闭所有监视器、取消待处理工作并以退出码 0 结束。
@@ -92,10 +92,13 @@
 | `build [source]` | `.mcpx` 源文件或 stdin（`--stdin`） | PNG 和／或 `.mcpx` | 将可编辑的源文件构建为贴图，或重新序列化源码。 |
 | `pack init <dir>` | 无 | 项目骨架 | 生成项目文件、资源包根 metadata、占位图标与资源包目录。 |
 | `pack build` | 项目文件（`mc-asset.pack.json`）、配方 | 资源包贴图、物品定义与 lock 文件 | 按配方构建资源包项目，并以 lock 文件追踪产物。 |
+| `pack dev [dir]` | 资源包项目来源 | 增量重建与可选的镜像资源包 | 监视项目、合并来源变动，并可将构建结果镜像到资源包目录。 |
 | `pack catalog` | 含 `assets/` 的原版资源树 | 只读贴图列表 | 列出贴图的分类、尺寸、动画标记与遮罩家族。 |
 | `pack extract` | 调用方指定的客户端 jar | 复制出的 `assets/` 文件 | 只取出 `assets/` 之下条目到输出目录。 |
 | `pack check` | 项目文件（`mc-asset.pack.json`） | 附修复列表的只读判定 | 合并资源包验证与风格检查，并生成有序修复列表。 |
 | `pack package` | 已构建的资源包目录 | 可重现的 `.zip` | 将资源包目录打包为逐字节相同的 zip 文件。 |
+| `pack migrate <dir>` | 资源包根目录 | 迁移后的资源包文件与手动处理列表 | 将旧式 overrides 转成 `items/` 定义、重设 `pack.mcmeta` 目标格式，并搬迁装备定义。 |
+| `pack fix <dir>` | 资源包根目录 | 修复后的文件与手动处理列表 | 应用可证明安全的确定性修复：缺失 metadata、大小写引用修正、可选的无损 PNG 重新编码。 |
 
 ```text
 import <image> [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
@@ -104,10 +107,13 @@ build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--opera
 pack init <dir> --namespace <ns> --minecraft-version <version> [--name <name>] [--description <text>]
        [--style <id|path>] [--resource-pack-version <N>] [--allow-minecraft-namespace]
 pack build [--project <file>] [--recipe <file>] [--dry-run] [--json]
+pack dev [dir] [--project <file>] [--recipe <file>] [--sync-to <dir>]
 pack catalog --vanilla <path> [--category <c>] [--page <n>] [--page-size <n>] [--include-families] [--json]
 pack extract --jar <path> --output-dir <dir> [--force] [--mkdir]
 pack check [--project <file>] [--vanilla <path>] [--minecraft-version <v>] [--json]
 pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
+pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run] [--json]
+pack fix <dir> [--metadata] [--naming] [--optimize] [--minecraft-version <v>] [--dry-run] [--json]
 ```
 
 - `pack init <dir>` 一次预检后整批写出骨架：项目根目录的项目文件 `mc-asset.pack.json`、按目标版本生成的 `pack/pack.mcmeta`、64x64 的 `pack/pack.png` 占位图标，以及目录 `recipes/`、`pack/assets/<ns>/textures/item`、`pack/assets/<ns>/textures/block`、`pack/assets/<ns>/models/item`，资源包格式 46.0 起再加上 `pack/assets/<ns>/items/`。`--namespace` 与 `--minecraft-version` 必填，其余设置都有默认值（项目名取自目录名、说明取自项目名、风格为 `vanilla`、输出目录为 `pack`、配方目录为 `recipes`）。
@@ -117,6 +123,8 @@ pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 - `namespace: minecraft` 会覆盖游戏本身的素材，因此需要 `--allow-minecraft-namespace`；没给时是 `PACK_PROJECT_INVALID`，字段指向 `namespace`。
 - 占位图标是原创的 64x64 图案，用整数几何画出（棋盘底、带边框的方板、菱形标记），因此同一次请求永远写出相同的字节。
 - `pack build [--project <file>] [--recipe <file>] [--dry-run]` 按配方构建资源包项目。`--project` 指定项目文件，省略时默认为当前目录的 `./mc-asset.pack.json`（这是工具链中唯一允许的隐式路径，其余仍要求显式路径）。`--recipe` 指定单个配方文件；省略时按文件名字节序读取 `recipeDir` 下的所有 `*.recipe.json`。
+- `pack dev [dir]` 先执行一次 `pack build`，之后项目内来源变动就重跑。`--project` 与 `--recipe` 选择与 `pack build` 相同的输入；可选的目录参数等同于 `--project <dir>/mc-asset.pack.json`。它递归监视项目目录，因此项目文件、配方、`.mcpx`／`.grid` 来源、贴图与模型都会触发。lock 文件、配置的输出目录与同步目标都会排除，重建不会触发自己。来源突发共用同一个防抖窗口，执行也与其他监视命令一样串行化；每次执行打印耗时毫秒、计划与完成的输出数量，以及加上 `--sync-to` 时的镜像数量。
+- `--sync-to <dir>` 将构建输出目录镜像到 Minecraft 资源包目录。目标不得与构建输出重叠、不得是符号链接，而且必须是空目录或已带 `.mc-asset-dev.json` 标记；未带标记且含有其他文件的目录会被拒绝，确保不会覆写外来内容。标记列出本工具管理的字节序相对路径：每次同步以原子写入这些路径，只移除上一轮管理、且已不在构建输出中的路径，最后才写入标记作为提交记录。路径以保留大小写的 realpath 解析并确认留在目标之内；符号链接的父目录、符号链接的管理文件，以及用 `..` 爬出目标的 manifest 条目，都会在写入任何内容前被拒绝。构建或同步失败会被记录且监视持续运行；目标保留最后一次成功的版本，直到修正后的来源重建并重新同步。游戏内重载仍由玩家自行处理（F3+T）。`pack dev` 在 `--json` 下把进度写到 stderr 且不输出信封，因为会话会比任何单一结果活得更久。
 - 构建采用三段式执行：
   1. *解析与计划*：读取项目文件、配方、解析后的风格、lock 文件（`mc-asset.lock.json`）与源文件；在内存中完成变量展开、调色板映射与全部校验，不写入任何字节。
   2. *分类*：将每个预定产物比对 lock 文件与磁盘现况，划入四类：`new`（未记录且不存在；预定写入）、`own-clean`（已记录且输出哈希相符；输入未变则跳过，输入变更则预定重写）、`own-modified`（已记录但磁盘文件被修改；用户修改冲突）、`foreign`（未记录但磁盘已有文件；外部文件冲突）。若有任何产物为 `own-modified` 或 `foreign`，整批以 `PACK_BUILD_CONFLICT`（exit 4）拒绝，一个字节都不写，并在 `details.conflicts` 完整列出冲突路径。
@@ -128,6 +136,8 @@ pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 - 项目文件的 `style` 若是 `.style.json` 路径，`pack build` 与 `pack check` 都以项目文件所在目录为基准解析；配方文件中声明的 `style` 以该配方文件所在目录为基准；内置预设 id 不需要路径。
 - `pack check [--project <file>]` 合并资源包验证与逐贴图风格度量。发现项目按代码计数分组；修复列表由 error 排在最前，其次按出现次数降序、代码字节序排序。每条条目含 code、level、count、最多三条 samplePaths 与建议。整包验证失败或有色彩预算超额时判定为 fail，其余 warning 保持原样。项目 `style` 无法读取或内容无效时，会报告一条带底层错误码（`STYLE_INVALID`）的 error 项目并使判定失败；`pack check` 不会改用 `vanilla`。
 - `pack package --output <file.zip>` 将已构建的资源包目录打包为可重现的 zip 文件：项目文件、配方目录、lock 文件、点开头路径段与 `__MACOSX` 条目绝不打包；zip 根目录为 `pack.mcmeta`；条目按 UTF-8 字节序排序并使用固定时间戳。相同输出目录重复运行保证产生逐字节相同的 zip。
+- `pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run]` 就地升级资源包根目录。省略 `--from-version` 时会从 `pack.mcmeta` 推断；降级会在暂存任何内容前被拒绝。升级到资源包格式 46.0 时，`assets/<namespace>/models/item/**` 下的旧式 `overrides` 会转成 `items/` 定义：`{"model": {"type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data", "entries": [...], "fallback": {...}}}`，其中每个 `entries` 条目是 `{"threshold": <整数>, "model": {"type": "minecraft:model", "model": "<id>"}}`，`fallback` 使用相同的 model 对象形状。条目按 threshold 排序，重复的 `custom_model_data` 值以最后一条 overrides 为准。与旧式的精确匹配不同，`range_dispatch` 会选择最后一个 threshold 小于或等于当前值的条目，因此落在两个 threshold 之间的值会显示较低的变体，只有低于第一个条目的值才会落到 `fallback`。迁移后的 `overrides` 会从来源模型移除，`models/equipment/` 定义搬到 `equipment/`；`models/item/**` 以外的模型上的 `overrides` 保持不变，列为手动工作。从格式 97.1 起，带 `trim_overrides` 的装备定义即使 item 与 equipment 路径都没有跨界，也会列为手动工作。`pack.mcmeta` 在格式 65.0 以下会重设为钉选的旧式 `pack_format`，65.0 起则改写为 `min_format`／`max_format` 配对。每次写入都是原子操作，未知的 JSON 字段与未触及数字的原始拼写都会保留；读不到的 JSON 文件会报告 `unreadable-json` 并跳过，不会中断整批；已存在的定义、需要人为判断的 predicate、自定义 shader，或无法识别的素材目录，都会列为 `manual-action` 并保持不动。`--dry-run` 打印相同的结构化计划但不写入；`--json` 会把它放进成功信封。
+- `pack fix <dir> [--metadata] [--naming] [--optimize] [--dry-run]` 只应用能证明安全的修复。`metadata` 会创建缺失的根 `pack.mcmeta`，并要求 `--minecraft-version`（否则 `INVALID_ARGUMENT`）：格式 65.0 以下写入单个整数 `pack_format`，65.0 起写入 `min_format`／`max_format` 配对。`naming` 只在完全匹配的小写文件存在、且原始拼写不存在时，才把资源位置引用改成小写；同名目录不算文件。`optimize` 只在像素不变且标准字节严格更小时重新编码 PNG，无法解码的 PNG 会报告 `undecodable-png` 而不中断整批。没有指定类别标志时，`metadata` 与 `naming` 会执行，`optimize` 不会。读不到的 JSON 文件，或没有小写目标的大写引用，会变成 `manual-action` 而不是猜测。每个变更的文件都以原子写入，无关文件绝不触碰；`--dry-run` 只报告计划不写入，`--json` 会把它放进成功信封。
 - 构建错误码：`RECIPE_INVALID`（语法、字段、变量未用、占位符错误、不允许的命名空间或缺少 `override`；exit 2）、`RECIPE_UNSUPPORTED_VERSION`（配方文件版本过新；exit 5）、`RECIPE_OUTPUT_CONFLICT`（展开后输出路径重复；exit 2）、`RECIPE_VERSION_UNSUPPORTED`（目标格式不支持产物，如 46.0 前的物品定义；exit 2）、`RECIPE_SOURCE_MISSING`（源文件或原版素材目录不存在；exit 4）、`PACK_BUILD_CONFLICT`（产物分类冲突；exit 4）、`PACK_BROKEN_REFERENCE`（物品定义引用不存在模型；exit 3）、`PACK_LOCK_INVALID`（lock 文件损坏；exit 4）、`PACK_LOCK_UNSUPPORTED_VERSION`（lock 文件版本过新；exit 5）。资源预算上限（单次构建输出最多 4096 文件、源文件总计 256 MiB、解码像素 16M）触发 `RESOURCE_LIMIT_EXCEEDED`（exit 5）。
 
 - `--source <path>` 会保存可编辑的 `.mcpx` 文本源码。
@@ -225,7 +235,7 @@ pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <fi
 |---|---|---|---|
 | `tile <input>` | PNG、JPEG、WebP、`.mcpx` | 仅报告，或 PNG | 接缝分析、边缘重复分析，或平铺修复与预览。 |
 | `generate <pattern>` | 无 | PNG 和／或 `.mcpx` | 确定性的程序化贴图生成器。 |
-| `preview <input>` | PNG、JPEG、WebP、`.mcpx` | 仅报告，或 PNG | ASCII 预览、调色板映射、九宫格参考线、最近邻放大，或总览图。 |
+| `preview <input>` | PNG、JPEG、WebP、`.mcpx` | 仅报告，或 PNG | ASCII 预览、调色板映射、九宫格参考线、最近邻放大、总览图、方块／背包情境，或与参考图并排比较。 |
 | `gui-scale <input>` | PNG、JPEG、WebP、`.mcpx` | PNG | 以 mcmeta 的 stretch／tile／nine_slice 映射，把 GUI 精灵图缩放到明确的目标尺寸。 |
 
 ```text
@@ -235,6 +245,11 @@ generate <pattern> --size <N|WxH> --palette <name|path> --seed <int>
                   [--output <png>] [--source <mcpx>] [--stdout] <file flags>
 preview  <input> --ascii | --palette-map | --scale <N> | --nine-slice --mcmeta <path>
                   [--output <png>] [--stdout] <file flags>
+preview  <input> --context <block|inventory> [--neighbor <path>]...
+                  [--context-backfill <gray|procedural>] [--seed <int>]
+                  [--view-scale <N>] [--output <png> | --stdout] <file flags>
+preview  <input> --compare-with <reference.png> [--view-scale <N>]
+                  [--output <png> | --stdout] <file flags>
 preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
                   [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
 gui-scale <input> --size <N|WxH> [--mcmeta <path>]
@@ -248,6 +263,8 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
   - `--palette-map`：输出 JSON 调色板索引。
   - `--scale <N>`：以最近邻法放大并输出 PNG。
   - `--nine-slice`：按 `.mcmeta` 评估 GUI 九宫格边界，并附视觉参考线。
+  - `--context <block|inventory>`：在输入精灵图周围合成情境。`block` 把精灵图当成 3x3 环的中心格铺排；`--neighbor <path>` 按行优先顺序（西北、北、东北、西、东、西南、南、东南）提供环上图片，最多重复八次，未填的格位由 `--context-backfill` 补上。八张图片按该顺序填入 3x3 网格的西北、北、东北、西、东、西南、南、东南格；中心格永远是输入精灵图。`inventory` 把精灵图画进带斜角的 18x18 物品格，内格为 16x16，并以 `ARGUMENT_CONFLICT` 拒绝 `--neighbor`。`--context-backfill` 接受 `gray`（平面 `#808080`，默认）或 `procedural`（由冻结的 xorshift32 流产生两种灰阶的 2x2 格）；`--seed`（无符号 32 位整数，默认 0）决定该流。`--view-scale`（整数 1 到 16，默认 1）以最近邻采样缩放整张 PNG。JSON 结果的 `mode` 为 `context-block` 或 `context-inventory`，另含 `context`：补底方式、seed、缩放、目标尺寸、每个环格的来源，以及 `inventory` 的格位尺寸。
+  - `--compare-with <reference.png>`：并排产生三个面板——参考图、输入精灵图，以及差异标记（RGBA 不同为红色，其余为 `#404040`）——之间以一条缩放后的列分隔。尺寸不同的候选图会先以最近邻采样到参考尺寸再比较。比较指标与差异标记读取原始 RGBA、不做合成，因此半透明像素保留自己的颜色与 alpha：同一张图自比会报告 `differing: 0` 且颜色数相同，只有 alpha 改变也算一个差异像素。显示用的候选面板仍保留合成后的字节。此模式会以 `ARGUMENT_CONFLICT` 拒绝 `--neighbor`、`--context-backfill` 与 `--seed`，不再默默忽略。JSON 结果报告两张图各自的相异 RGBA `colorCount`、可见像素的整数亮度 `mean`（固定三位小数）与 `contrast`（动态范围 `max - min`），以及 `pixelDiff` 的 `total`、`differing`、`ratio`（固定六位小数）、`maxChannelDelta` 与 `meanChannelDelta`（固定三位小数）。参考图由调用方提供；工具不内附任何参考图。
 - `gui-scale`以 `.mcmeta` 的 `gui.scaling`（stretch／tile／nine_slice）规则，把 GUI 精灵图映射到明确的目标尺寸：
   - `--mcmeta` 必须是显式路径，绝不推导同名文件；省略即为 `stretch`。
   - 输出只有 PNG。
@@ -267,7 +284,7 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
 | `animate reorder` | 帧目录 | 帧目录 | 按索引列表重新排列动画帧。 |
 | `animate resize` | 帧目录 | 帧目录 | 缩放动画组内的所有帧。 |
 | `animate validate` | 帧目录（加 `.mcmeta`） | 仅报告 | 按 `.mcmeta` 验证帧尺寸、播放序列索引与每步时间；重复或部分播放序列合法。 |
-| `animate preview` | 帧目录 | 报告或 ASCII 预览，`--output` 另写出图集 PNG | 预览动画序列。 |
+| `animate preview` | 帧目录 | 报告、ASCII 预览或 APNG，`--output` 另写出图集 PNG | 预览动画序列，或导出可播放的 APNG。 |
 
 ```text
 animate pack     --frames-dir <dir> --layout <vertical|horizontal|grid> [--columns <N>]
@@ -281,13 +298,15 @@ animate reorder  --frames-dir <dir> --order <i,j,...> --output-dir <dir> <file f
 animate resize   --frames-dir <dir> --frame-size <N|WxH> [--resize-mode <nearest|box|pixel-aware>]
                  --output-dir <dir> <file flags>
 animate validate --frames-dir <dir> [--mcmeta <path>] [--profile <name>] [--json]
-animate preview  --frames-dir <dir> --layout <vertical|horizontal|grid> [--columns <N>]
-                 [--output <png>] [--ascii] [--profile <name>] [--json]
+animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--columns <N>]
+                 [--output <png>] [--ascii] [--format <sheet|apng>] [--scale <N>]
+                 [--mcmeta <path>] [--profile <name>] [--json]
 ```
 
 - `animate sweep` 输出一张垂直图集：第 0 帧是原图，之后每一帧把反光带往下一个位置推进。`--angle` 只接受 45、90、135、180，其他角度直接拒绝；条带坐标在 135 度是 `x - y`、45 度是 `x + y`、90 度是 `x`、180 度是 `y`，两个对角角度每帧前进两个坐标单位，水平与垂直每帧前进一个。`--width` 是条带宽度像素数（1 到 8），`--color` 是一个不透明的 `#RRGGBB`，`--frames` 是含第 0 帧的总帧数（1 到 64）。只有完全不透明的来源像素会被覆盖，所以整张图集的轮廓、透明度平面与 alpha 0 之下的隐藏色维持逐位元组相同。`--style` 指定内建预设 id 或 `.style.json` 文件（预设 `vanilla`）以取得动画预设值，单一旗标只覆盖其中一项。`--output-mcmeta` 另写出同伴文件，其中的 `frames` 依解析后风格的时间轴预设展开。`--output` 与 `--stdout` 至少要有一个。
 - `mcmeta animation` 的 `--preset` 用具名时间轴展开 `frames`，取代手写清单：`hold-and-sweep` 让第 0 帧停留 `--hold-ticks`（预设 100）拍再往前播，`ping-pong` 去程与回程不重复两端，`pulse` 在去程与回程于两端各停一拍。`--preset` 与 `--frames` 互斥（`ARGUMENT_CONFLICT`）；单帧或两帧的图集展开时不会重复端点；清单中的裸索引维持原样，由 `--frametime` 决定它们的停留时间。
 - `animate unpack --format png` 在 `--output-dir` 下每帧写出一张 PNG；预设仍是 `.mcpx`，其他值一律 `INVALID_ARGUMENT`。文件名沿用既有的补零规则（`frame_0.png` 到 `frame_9.png`）。`animate preview --output <png>` 依报告描述的同一种版面写出图集图片；不带 `--output` 时不写任何文件，报告内容完全不变。
+- `animate preview --format apng` 写出可播放的 APNG，取代静态图集。它不需要 `--layout` 或 `--columns`，也不打包静态图集；默认的图集格式与 `--ascii` 仍要求 `--layout`，而 `--ascii` 搭配 `--format apng` 是 `ARGUMENT_CONFLICT`。不带 `--output` 时 APNG 字节写到 stdout；默认的 `--format sheet`、`--ascii` 以及所有既有报告字段与字节保持不变。`--scale <N>` 是 1 到 16 的整数（默认 1），以最近邻采样应用，缩放后的边长仍须符合既有的 4096 像素画布上限。显式的 `--mcmeta <path>` 提供 `animation.frametime`（以 Minecraft tick 为单位，按每秒 20 tick 换算成精确分数）、`frames` 播放顺序与 `interpolate`；不带时每帧按文件顺序各播一个 tick。启用插值时，N tick 的条目先播自己的帧一个 tick，接着是 N-1 张朝下一条目整数线性混合的帧，每张各一个 tick，因此该条目仍然正好播 N tick。每个 `apng[]` 条目在 `timeTicks` 保留原本的 tick 数，并以 `delayNum`／`delayDen` 报告实际输出的延迟。APNG 报告新增 `format`、`scale`、`apngWidth`、`apngHeight`、`apngFrameCount`，以及每张输出帧一条 `apng[]`，包含来源索引、可选的混合目标、混合步骤、tick 数与约分后的延迟；不含图集版面或图集尺寸字段。不使用时间戳或外部编码器，因此相同输入在 Bun 与 Node 上都产生逐字节相同的 APNG。
 
 ---
 

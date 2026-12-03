@@ -25,14 +25,18 @@ const VERSION = JSON.parse(
 ).version;
 // Feature markers that must survive translation. Every marker first has to
 // exist in the English source, so a stale gate cannot fail on a removed feature.
+// Markers are literals only — flags, commands, identifiers, JSON fragments —
+// never prose, because prose is exactly what a translator is expected to
+// translate. "type: \"image\"" is the MCP image-block contract, which stays
+// verbatim in every locale the same way `imageScale` and the flags do.
 const LOCALE_GATES = [
-	{ en: "README.md", tokens: ["--toolsets", "mcp config", "image block"] },
+	{ en: "README.md", tokens: ["--toolsets", "mcp config", 'type: "image"'] },
 	{
 		en: "docs/cli-surface.md",
 		tokens: ["--watch", "--toolsets", "mcp config", "completion"],
 	},
-	{ en: "docs/mcp-guide.md", tokens: ["image block", "imageScale"] },
-	{ en: "docs/mcp-surface.md", tokens: ["--toolsets", "image block"] },
+	{ en: "docs/mcp-guide.md", tokens: ['type: "image"', "imageScale"] },
+	{ en: "docs/mcp-surface.md", tokens: ["--toolsets", 'type: "image"'] },
 	{ en: "docs/mcpx-format.md", tokens: ["mcpx 1"] },
 ];
 

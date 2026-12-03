@@ -157,7 +157,21 @@ function pixelOperations() {
 	const body = section(CLI, "Batch Operations Specification (`--operations`)");
 	const example = /```json\n([\s\S]*?)\n```/.exec(body);
 	if (example === null) throw new Error(`${CLI}: missing batch example`);
-	return [...example[1].matchAll(/"type": "([^"]+)"/g)].map((match) => match[1]);
+	let parsed;
+	try {
+		parsed = JSON.parse(example[1]);
+	} catch (error) {
+		throw new Error(`${CLI}: batch example is not valid JSON: ${error.message}`);
+	}
+	if (!Array.isArray(parsed)) {
+		throw new Error(`${CLI}: batch example is not a JSON array`);
+	}
+	return parsed.map((operation, index) => {
+		if (typeof operation?.type !== "string") {
+			throw new Error(`${CLI}: batch example operation ${index} has no string type`);
+		}
+		return operation.type;
+	});
 }
 
 function skillFiles() {

@@ -481,7 +481,7 @@ Compares two same-size PNGs and reports `rawChangedPixels`, `visibleChangedPixel
 
 ## Watch mode
 
-`render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below.
+`render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below. `pack dev` is the pack-project form of the same loop: it always watches, and adds an optional safe mirror into a resource pack directory (see the pack section).
 
 - **Debounce and serialization**: filesystem events are coalesced in a 100 ms window; a change arriving while a run is in progress queues exactly one later run, so runs never overlap.
 - **Failure policy**: a failing run is logged and watching continues; a failed run never changes the final exit code. `SIGINT` closes every watcher, cancels pending work, and exits 0.

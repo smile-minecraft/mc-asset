@@ -71,7 +71,7 @@
 
 ## 監看模式（`--watch`）
 
-`render`、`build` 與 `model preview` 接受 `--watch`。加上旗標後，指令會先執行一次，之後每當被監看的輸入變動就重跑同一個動作；未加旗標時，行為與狀態碼完全依照下方說明。
+`render`、`build` 與 `model preview` 接受 `--watch`。加上旗標後，指令會先執行一次，之後每當被監看的輸入變動就重跑同一個動作；未加旗標時，行為與狀態碼完全依照下方說明。`pack dev` 是同一套迴圈的資源包專案版本：它一律監看，並可選擇安全鏡射到 Minecraft 資源包目錄（見資源包章節）。
 
 - **防抖與序列化**：檔案系統事件在 100 ms 視窗內合併；執行期間到達的變動只排入一次後續執行，因此執行不會重疊。
 - **失敗策略**：執行失敗會記錄並繼續監看，失敗的執行不會改變最終狀態碼。`SIGINT` 會關閉所有監看器、取消待處理工作並以狀態碼 0 結束。
@@ -92,10 +92,13 @@
 | `build [source]` | `.mcpx` 來源檔或 stdin（`--stdin`） | PNG 和／或 `.mcpx` | 將可編輯的來源檔建置成材質，或重新序列化來源。 |
 | `pack init <dir>` | 無 | 專案骨架 | 產生專案檔、資源包根 metadata、佔位圖示與資源包目錄。 |
 | `pack build` | 專案檔（`mc-asset.pack.json`）、配方 | 資源包材質、物品定義與 lock 檔 | 依配方建置資源包專案，並以 lock 檔追蹤產物。 |
+| `pack dev [dir]` | 資源包專案來源 | 增量重建與可選的鏡射資源包 | 監看專案、合併來源變動，並可將建置結果鏡射到資源包目錄。 |
 | `pack catalog` | 含 `assets/` 的原版資源樹 | 唯讀材質清單 | 列出材質的分類、尺寸、動畫旗標與遮罩家族。 |
 | `pack extract` | 呼叫端指定的用戶端 jar | 複製出的 `assets/` 檔案 | 只取出 `assets/` 底下項目到輸出目錄。 |
 | `pack check` | 專案檔（`mc-asset.pack.json`） | 附修正清單的唯讀判定 | 合併資源包驗證與風格檢查，並產生依序排好的修正清單。 |
 | `pack package` | 已建置的資源包目錄 | 可重現的 `.zip` | 將資源包目錄打包成逐位元組相同的 zip 檔。 |
+| `pack migrate <dir>` | 資源包根目錄 | 遷移後的資源包檔案與手動處理清單 | 將舊式 overrides 轉成 `items/` 定義、重設 `pack.mcmeta` 目標格式，並搬移裝備定義。 |
+| `pack fix <dir>` | 資源包根目錄 | 修復後的檔案與手動處理清單 | 套用可證明安全的確定性修復：缺漏 metadata、大小寫參照修正、可選的無損 PNG 重新編碼。 |
 
 ```text
 import <image> [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
@@ -104,10 +107,13 @@ build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--opera
 pack init <dir> --namespace <ns> --minecraft-version <version> [--name <name>] [--description <text>]
        [--style <id|path>] [--resource-pack-version <N>] [--allow-minecraft-namespace]
 pack build [--project <file>] [--recipe <file>] [--dry-run] [--json]
+pack dev [dir] [--project <file>] [--recipe <file>] [--sync-to <dir>]
 pack catalog --vanilla <path> [--category <c>] [--page <n>] [--page-size <n>] [--include-families] [--json]
 pack extract --jar <path> --output-dir <dir> [--force] [--mkdir]
 pack check [--project <file>] [--vanilla <path>] [--minecraft-version <v>] [--json]
 pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
+pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run] [--json]
+pack fix <dir> [--metadata] [--naming] [--optimize] [--minecraft-version <v>] [--dry-run] [--json]
 ```
 
 - `pack init <dir>` 一次預檢後整批寫出骨架：專案根目錄的專案檔 `mc-asset.pack.json`、依目標版本產生的 `pack/pack.mcmeta`、64x64 的 `pack/pack.png` 佔位圖示，以及目錄 `recipes/`、`pack/assets/<ns>/textures/item`、`pack/assets/<ns>/textures/block`、`pack/assets/<ns>/models/item`，資源包格式 46.0 起再多了 `pack/assets/<ns>/items/`。`--namespace` 與 `--minecraft-version` 必填，其餘設定都有預設值（專案名取自目錄名、說明取自專案名、風格為 `vanilla`、輸出目錄為 `pack`、配方目錄為 `recipes`）。
@@ -117,6 +123,8 @@ pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 - `namespace: minecraft` 會覆寫遊戲本身的素材，因此需要 `--allow-minecraft-namespace`；沒給時是 `PACK_PROJECT_INVALID`，欄位指向 `namespace`。
 - 佔位圖示是原創的 64x64 圖樣，用整數幾何畫出（棋盤底、帶外框的方板、菱形標記），因此同一次請求永遠寫出相同的位元組。
 - `pack build [--project <file>] [--recipe <file>] [--dry-run]` 依配方建置資源包專案。`--project` 指定專案檔，省略時預設為目前目錄的 `./mc-asset.pack.json`（這是工具鏈中唯一允許的隱含路徑，其餘仍要求明確路徑）。`--recipe` 指定單一配方檔；省略時依檔名字元組序讀取 `recipeDir` 下的所有 `*.recipe.json`。
+- `pack dev [dir]` 先執行一次 `pack build`，之後專案內來源變動就重跑。`--project` 與 `--recipe` 選擇與 `pack build` 相同的輸入；選填的目錄引數等同 `--project <dir>/mc-asset.pack.json`。它遞迴監看專案目錄，因此專案檔、配方、`.mcpx`／`.grid` 來源、貼圖與模型都會觸發。lock 檔、設定的輸出目錄與同步目標都會排除，重建不會觸發自己。來源爆量共用同一個防抖視窗，執行也與其他監看指令一樣序列化；每次執行印出耗時毫秒、預定與完成的輸出數量，以及加上 `--sync-to` 時的鏡射數量。
+- `--sync-to <dir>` 將建置輸出目錄鏡射到 Minecraft 資源包目錄。目標不得與建置輸出重疊、不得是符號連結，而且必須是空目錄或已帶 `.mc-asset-dev.json` 標記；未帶標記且含有其他檔案的目錄會被拒絕，確保不會覆寫外來內容。標記列出本工具管理的位元組序相對路徑：每次同步以原子寫入這些路徑，只移除上一輪管理、且已不在建置輸出中的路徑，最後才寫入標記作為提交紀錄。路徑以保留大小寫的 realpath 解析並確認留在目標之內；符號連結的父目錄、符號連結的管理檔案，以及用 `..` 爬出目標的 manifest 項目，都會在寫入任何內容前被拒絕。建置或同步失敗會記錄下來且監看持續運作；目標會保留最後一次成功的版本，直到修正後的來源重建並重新同步。遊戲內重載仍由玩家自行處理（F3+T）。`pack dev` 在 `--json` 下把進度寫到 stderr 且不輸出信封，因為工作階段會比任何單一結果活得更久。
 - 建置採三段式執行：
   1. *解析與計畫*：讀取專案檔、配方、解析後的風格、lock 檔（`mc-asset.lock.json`）與來源檔；在記憶體完成變數展開、調色盤映射與所有驗證，不寫入任何位元組。
   2. *分類*：將每個預定產物比對 lock 檔與磁碟現況，劃入四個分類：`new`（未記錄且不存在；預定寫入）、`own-clean`（已記錄且輸出雜湊相符；輸入未變則跳過，輸入變更則預定重寫）、`own-modified`（已記錄但磁碟檔案遭修改；使用者修改衝突）、`foreign`（未記錄但磁碟已有檔案；外部檔案衝突）。若有任何產物為 `own-modified` 或 `foreign`，整批以 `PACK_BUILD_CONFLICT`（exit 4）拒絕，一個位元組都不寫，並在 `details.conflicts` 完整列出衝突路徑。
@@ -128,6 +136,8 @@ pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 - 專案文件的 `style` 若是 `.style.json` 路徑，`pack build` 與 `pack check` 都以專案文件所在目錄為基準解析；配方檔裡宣告的 `style` 以該配方檔所在目錄為基準；內建預設 id 不需要路徑。
 - `pack check [--project <file>]` 合併資源包驗證與個別貼圖風格量測。發現項目依代碼計數分組；修正清單由 error 排在最前，其次依出現次數降序、代碼位元組序排序。每筆條目含 code、level、count、最多三筆 samplePaths 與建議。整包驗證失敗或有色彩預算超額時判定為 fail，其餘 warning 維持原樣。專案 `style` 無法讀取或內容無效時，會回報一筆帶底層錯誤碼（`STYLE_INVALID`）的 error 項目並使判定失敗；`pack check` 不會改用 `vanilla`。
 - `pack package --output <file.zip>` 將已建置的資源包目錄打包為可重現的 zip 檔：專案檔、配方目錄、lock 檔、點開頭檔段與 `__MACOSX` 條目絕不納入；zip 根目錄為 `pack.mcmeta`；項目依 UTF-8 位元組序排序並使用固定時間戳記。相同輸出目錄重跑保證產生逐位元組相同的 zip。
+- `pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run]` 就地升級資源包根目錄。省略 `--from-version` 時會從 `pack.mcmeta` 推斷；降版會在暫存任何內容前被拒絕。升級到資源包格式 46.0 時，`assets/<namespace>/models/item/**` 下的舊式 `overrides` 會轉成 `items/` 定義：`{"model": {"type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data", "entries": [...], "fallback": {...}}}`，其中每個 `entries` 項目是 `{"threshold": <整數>, "model": {"type": "minecraft:model", "model": "<id>"}}`，`fallback` 使用相同的 model 物件形狀。項目依 threshold 排序，重複的 `custom_model_data` 值以最後一筆 overrides 為準。與舊式的精確匹配不同，`range_dispatch` 會選取最後一個 threshold 小於或等於目前值的項目，因此落在兩個 threshold 之間的值會顯示較低的變體，只有低於第一個項目的值才會落到 `fallback`。遷移後的 `overrides` 會從來源模型移除，`models/equipment/` 定義搬到 `equipment/`；`models/item/**` 以外的模型上的 `overrides` 維持不動，列為手動工作。從格式 97.1 起，帶 `trim_overrides` 的裝備定義即使 item 與 equipment 路徑都沒有跨界，也會列為手動工作。`pack.mcmeta` 在格式 65.0 以下會重設為釘選的舊式 `pack_format`，65.0 起則改寫成 `min_format`／`max_format` 配對。每次寫入都是原子操作，未知的 JSON 欄位與未觸及數字的原始拼寫都會保留；讀不到的 JSON 檔會回報 `unreadable-json` 並跳過，不會中斷整批；已存在的定義、需要人為判斷的 predicate、自訂 shader，或無法辨識的素材目錄，都會列為 `manual-action` 並保持不動。`--dry-run` 印出相同的結構化計畫但不寫入；`--json` 會把它放進成功信封。
+- `pack fix <dir> [--metadata] [--naming] [--optimize] [--dry-run]` 只套用能證明安全的修復。`metadata` 會建立缺漏的根 `pack.mcmeta`，並要求 `--minecraft-version`（否則 `INVALID_ARGUMENT`）：格式 65.0 以下寫入單一整數 `pack_format`，65.0 起寫入 `min_format`／`max_format` 配對。`naming` 只在完全相符的小寫檔案存在、且原始拼寫不存在時，才把資源位置參照改成小寫；同名目錄不算檔案。`optimize` 只在像素不變且標準位元組嚴格更小時重新編碼 PNG，無法解碼的 PNG 會回報 `undecodable-png` 而不中斷整批。沒有指定類別旗標時，`metadata` 與 `naming` 會執行，`optimize` 不會。讀不到的 JSON 檔，或沒有小寫目標的大寫參照，會變成 `manual-action` 而不是猜測。每個變更的檔案都以原子寫入，無關檔案絕不觸碰；`--dry-run` 只回報計畫不寫入，`--json` 會把它放進成功信封。
 - 建置錯誤碼：`RECIPE_INVALID`（語法、欄位、變數未用、佔位符錯誤、不允許的命名空間或缺少 `override`；exit 2）、`RECIPE_UNSUPPORTED_VERSION`（配方檔版本過新；exit 5）、`RECIPE_OUTPUT_CONFLICT`（展開後輸出路徑重複；exit 2）、`RECIPE_VERSION_UNSUPPORTED`（目標格式不支援產物，如 46.0 前的物品定義；exit 2）、`RECIPE_SOURCE_MISSING`（來源檔或原版素材目錄不存在；exit 4）、`PACK_BUILD_CONFLICT`（產物分類衝突；exit 4）、`PACK_BROKEN_REFERENCE`（物品定義參照不存在模型；exit 3）、`PACK_LOCK_INVALID`（lock 檔損壞；exit 4）、`PACK_LOCK_UNSUPPORTED_VERSION`（lock 檔版本過新；exit 5）。資源預算上限（單次建置輸出最多 4096 檔、來源總計 256 MiB、解碼像素 16M）觸發 `RESOURCE_LIMIT_EXCEEDED`（exit 5）。
 
 - `--source <path>` 會儲存可編輯的 `.mcpx` 文字來源。
@@ -225,7 +235,7 @@ pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <fi
 |---|---|---|---|
 | `tile <input>` | PNG、JPEG、WebP、`.mcpx` | 僅報告，或 PNG | 接縫分析、邊緣重複分析，或平鋪修復與預覽。 |
 | `generate <pattern>` | 無 | PNG 和／或 `.mcpx` | 確定性的程序化材質產生器。 |
-| `preview <input>` | PNG、JPEG、WebP、`.mcpx` | 僅報告，或 PNG | ASCII 預覽、調色盤對照、九宮格參考線、最近鄰放大，或總覽圖。 |
+| `preview <input>` | PNG、JPEG、WebP、`.mcpx` | 僅報告，或 PNG | ASCII 預覽、調色盤對照、九宮格參考線、最近鄰放大、總覽圖、方塊／背包情境，或與參考圖並排比較。 |
 | `gui-scale <input>` | PNG、JPEG、WebP、`.mcpx` | PNG | 以 mcmeta 的 stretch／tile／nine_slice 映射，把 GUI 精靈圖縮放到明確的目標尺寸。 |
 
 ```text
@@ -235,6 +245,11 @@ generate <pattern> --size <N|WxH> --palette <name|path> --seed <int>
                   [--output <png>] [--source <mcpx>] [--stdout] <file flags>
 preview  <input> --ascii | --palette-map | --scale <N> | --nine-slice --mcmeta <path>
                   [--output <png>] [--stdout] <file flags>
+preview  <input> --context <block|inventory> [--neighbor <path>]...
+                  [--context-backfill <gray|procedural>] [--seed <int>]
+                  [--view-scale <N>] [--output <png> | --stdout] <file flags>
+preview  <input> --compare-with <reference.png> [--view-scale <N>]
+                  [--output <png> | --stdout] <file flags>
 preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
                   [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
 gui-scale <input> --size <N|WxH> [--mcmeta <path>]
@@ -248,6 +263,8 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
   - `--palette-map`：輸出 JSON 調色盤索引。
   - `--scale <N>`：以最近鄰法放大並輸出 PNG。
   - `--nine-slice`：依 `.mcmeta` 評估 GUI 九宮格邊界，並附視覺參考線。
+  - `--context <block|inventory>`：在輸入精靈圖周圍合成情境。`block` 把精靈圖當成 3x3 環的中心格鋪排；`--neighbor <path>` 依列優先順序（西北、北、東北、西、東、西南、南、東南）提供環上圖片，最多重複八次，未填的格位由 `--context-backfill` 補上。八張圖片依該順序填入 3x3 網格的西北、北、東北、西、東、西南、南、東南格；中心格永遠是輸入精靈圖。`inventory` 把精靈圖畫進帶斜角的 18x18 物品格，內格為 16x16，並以 `ARGUMENT_CONFLICT` 拒絕 `--neighbor`。`--context-backfill` 接受 `gray`（平面 `#808080`，預設）或 `procedural`（由凍結的 xorshift32 串流產生兩種灰階的 2x2 格）；`--seed`（無號 32 位元整數，預設 0）決定該串流。`--view-scale`（整數 1 到 16，預設 1）以最近鄰取樣縮放整張 PNG。JSON 結果的 `mode` 為 `context-block` 或 `context-inventory`，另含 `context`：補底方式、seed、縮放、目標尺寸、每個環格的來源，以及 `inventory` 的格位尺寸。
+  - `--compare-with <reference.png>`：並排產生三個面板——參考圖、輸入精靈圖，以及差異標記（RGBA 不同為紅色，其餘為 `#404040`）——之間以一條縮放後的欄位分隔。尺寸不同的候選圖會先以最近鄰取樣到參考尺寸再比較。比較指標與差異標記讀取原始 RGBA、不做合成，因此半透明像素保留自己的顏色與 alpha：同一張圖自比會回報 `differing: 0` 且顏色數相同，只有 alpha 改變也算一個差異像素。顯示用的候選面板仍保留合成後的位元組。此模式會以 `ARGUMENT_CONFLICT` 拒絕 `--neighbor`、`--context-backfill` 與 `--seed`，不再默默忽略。JSON 結果回報兩張圖各自的相異 RGBA `colorCount`、可見像素的整數明度 `mean`（固定三位小數）與 `contrast`（動態範圍 `max - min`），以及 `pixelDiff` 的 `total`、`differing`、`ratio`（固定六位小數）、`maxChannelDelta` 與 `meanChannelDelta`（固定三位小數）。參考圖由呼叫端提供；工具不內附任何參考圖。
 - `gui-scale`以 `.mcmeta` 的 `gui.scaling`（stretch／tile／nine_slice）規則，把 GUI 精靈圖對應到明確的目標尺寸：
   - `--mcmeta` 必須是明確路徑，絕不推導同名檔；省略即為 `stretch`。
   - 輸出只有 PNG。
@@ -267,7 +284,7 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
 | `animate reorder` | 影格目錄 | 影格目錄 | 依索引清單重新排列動畫影格。 |
 | `animate resize` | 影格目錄 | 影格目錄 | 縮放動畫組內的所有影格。 |
 | `animate validate` | 影格目錄（加 `.mcmeta`） | 僅報告 | 依 `.mcmeta` 驗證影格尺寸、播放序列索引與每步時間；重複或部分的播放序列合法。 |
-| `animate preview` | 影格目錄 | 報告或 ASCII 預覽，`--output` 另寫出圖集 PNG | 預覽動畫序列。 |
+| `animate preview` | 影格目錄 | 報告、ASCII 預覽或 APNG，`--output` 另寫出圖集 PNG | 預覽動畫序列，或匯出可播放的 APNG。 |
 | `mcmeta animation` | PNG 精靈圖集（單行或單列，不接受 `.mcpx`） | `.mcmeta` 文字（不接受 `.json`） | 依 PNG 尺寸產生 `animation` 區段，或以時間軸預設展開 `frames`。只讀取 PNG。 |
 | `mcmeta gui` | PNG 設計圖 | `.mcmeta` 文字（不接受 `.json`） | 依設計尺寸產生 `gui.scaling`。只讀取 PNG。 |
 
@@ -283,13 +300,15 @@ animate reorder  --frames-dir <dir> --order <i,j,...> --output-dir <dir> <file f
 animate resize   --frames-dir <dir> --frame-size <N|WxH> [--resize-mode <nearest|box|pixel-aware>]
                  --output-dir <dir> <file flags>
 animate validate --frames-dir <dir> [--mcmeta <path>] [--profile <name>] [--json]
-animate preview  --frames-dir <dir> --layout <vertical|horizontal|grid> [--columns <N>]
-                 [--output <png>] [--ascii] [--profile <name>] [--json]
+animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--columns <N>]
+                 [--output <png>] [--ascii] [--format <sheet|apng>] [--scale <N>]
+                 [--mcmeta <path>] [--profile <name>] [--json]
 ```
 
 - `animate sweep` 輸出一張垂直圖集：第 0 格是原圖，之後每一格把反光帶往下一個位置推進。`--angle` 只接受 45、90、135、180，其餘角度直接拒絕；條帶座標在 135 度是 `x - y`、45 度是 `x + y`、90 度是 `x`、180 度是 `y`，兩個對角角度每格前進兩個座標單位，水平與垂直每格前進一個。`--width` 是條帶寬度像素數（1 到 8），`--color` 是一個不透明的 `#RRGGBB`，`--frames` 是含第 0 格的總格數（1 到 64）。只有完全不透明的來源像素會被覆蓋，所以整張圖集的輪廓、透明度平面與 alpha 0 底下的隱藏色維持逐位元組相同。`--style` 指定內建預設 id 或 `.style.json` 檔案（預設 `vanilla`）以取得動畫預設值，單一旗標只覆蓋其中一項。`--output-mcmeta` 另外寫出同伴文件，其中的 `frames` 依解析後風格的時間軸預設展開。`--output` 與 `--stdout` 至少要有一個。
 - `mcmeta animation` 的 `--preset` 用具名時間軸展開 `frames`，取代手寫清單：`hold-and-sweep` 讓第 0 格停留 `--hold-ticks`（預設 100）拍再往前播，`ping-pong` 去程與回程不重複兩端，`pulse` 在去程與回程於兩端各停一拍。`--preset` 與 `--frames` 互斥（`ARGUMENT_CONFLICT`）；單格或兩格的圖集展開時不會重複端點；清單中的裸索引維持原樣，由 `--frametime` 決定它們的停留時間。
 - `animate unpack --format png` 在 `--output-dir` 下每格寫出一張 PNG；預設仍是 `.mcpx`，其他值一律 `INVALID_ARGUMENT`。檔名沿用既有的補零規則（`frame_0.png` 到 `frame_9.png`）。`animate preview --output <png>` 依報告描述的同一種版面寫出圖集圖片；不帶 `--output` 時不寫任何檔案，報告內容完全不變。
+- `animate preview --format apng` 寫出可播放的 APNG，取代靜態圖集。它不需要 `--layout` 或 `--columns`，也不打包靜態圖集；預設的圖集格式與 `--ascii` 仍要求 `--layout`，而 `--ascii` 搭配 `--format apng` 是 `ARGUMENT_CONFLICT`。不帶 `--output` 時 APNG 位元組寫到 stdout；預設的 `--format sheet`、`--ascii` 以及所有既有報告欄位與位元組維持不變。`--scale <N>` 是 1 到 16 的整數（預設 1），以最近鄰取樣套用，縮放後的邊長仍須符合既有的 4096 像素畫布上限。明確的 `--mcmeta <path>` 提供 `animation.frametime`（以 Minecraft tick 為單位，依每秒 20 tick 換算成精確分數）、`frames` 播放順序與 `interpolate`；不帶時每一格依檔案順序各播一個 tick。啟用插值時，N tick 的項目先播自己的影格一個 tick，接著是 N-1 張朝下一項目整數線性混合的影格，每張各一個 tick，因此該項目仍然正好播 N tick。每個 `apng[]` 項目在 `timeTicks` 保留原本的 tick 數，並以 `delayNum`／`delayDen` 回報實際輸出的延遲。APNG 報告新增 `format`、`scale`、`apngWidth`、`apngHeight`、`apngFrameCount`，以及每張輸出影格一筆 `apng[]`，包含來源索引、可選的混合目標、混合步驟、tick 數與約分後的延遲；不含圖集版面或圖集尺寸欄位。不使用時間戳或外部編碼器，因此相同輸入在 Bun 與 Node 上都產生逐位元組相同的 APNG。
 
 ---
 
