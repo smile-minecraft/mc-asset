@@ -8,9 +8,11 @@ import {
 	createCanvas,
 	replaceLayerPixels,
 } from "../../src/core/canvas.ts";
+import { McAssetError } from "../../src/core/errors.ts";
 import { encodePng } from "../../src/io/png.ts";
 import {
 	createMemoryModelContext,
+	decodePng,
 	parseMcpx,
 	renderGrid,
 	renderModelPreview,
@@ -18,6 +20,7 @@ import {
 	scaleGuiSprite,
 	serializeCanvasMcpx,
 } from "../../src/sdk/browser.ts";
+import { PNG_VECTORS } from "../io/png-cases.ts";
 
 /** Runner-agnostic assertion surface adapted by bun:test and node:test. */
 export interface SdkCheck {
@@ -447,6 +450,81 @@ export const SDK_CASES: SdkCase[] = [
 			} finally {
 				await rm(dir, { recursive: true, force: true });
 			}
+		},
+	},
+	{
+		name: "decodePng normalizes encoded, fixture, and codec-vector PNG bytes",
+		run: async (check) => {
+			const hiddenRgb = [
+				255, 0, 0, 0, 0, 255, 0, 128, 0, 0, 255, 255, 17, 34, 51, 0, 1, 2, 3,
+				255, 9, 8, 7, 0,
+			];
+			const canvas = createCanvas(3, 2);
+			const layer = addLayer(canvas, { id: "base" });
+			replaceLayerPixels(canvas, layer.id, Uint8Array.from(hiddenRgb));
+			const encoded = decodePng(encodePng(canvas));
+			check.deepEqual(
+				encoded.canvas.layers[0]?.pixels,
+				Uint8Array.from(hiddenRgb),
+				"encoded output round-trips with hidden RGB verbatim",
+			);
+			check.deepEqual(encoded.warnings, [], "plain PNG carries no warnings");
+
+			const fixture = new Uint8Array(
+				await readFile(join(ROOT, "tests", "cli", "fixtures", "px-8x8.png")),
+			);
+			const decodedFixture = decodePng(fixture);
+			check.equal(decodedFixture.canvas.width, 8, "fixture width");
+			check.equal(decodedFixture.canvas.height, 8, "fixture height");
+			const fixturePixels = decodedFixture.canvas.layers[0]?.pixels;
+			check.deepEqual(
+				fixturePixels?.subarray(0, 4),
+				Uint8Array.of(200, 10, 90, 0),
+				"fixture hidden-RGB probe",
+			);
+			check.deepEqual(
+				fixturePixels?.subarray(8 * 7 * 4 + 7 * 4, 8 * 7 * 4 + 8 * 4),
+				Uint8Array.of(30, 60, 120, 128),
+				"fixture translucent probe",
+			);
+
+			const fromBase64 = (literal: string): Uint8Array =>
+				Uint8Array.from(Buffer.from(literal, "base64"));
+			check.deepEqual(
+				decodePng(fromBase64(PNG_VECTORS.V_PALETTE_TRNS_2X1)).canvas.layers[0]
+					?.pixels,
+				Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 0),
+				"palette plus tRNS expands to RGBA8",
+			);
+			check.deepEqual(
+				decodePng(fromBase64(PNG_VECTORS.V_16BIT_2X1)).canvas.layers[0]?.pixels,
+				Uint8Array.of(18, 52, 0, 255, 255, 0, 128, 128),
+				"16-bit input keeps the high 8 bits",
+			);
+			check.deepEqual(
+				decodePng(fromBase64(PNG_VECTORS.V_INTERLACED_1X1)).canvas.layers[0]
+					?.pixels,
+				Uint8Array.of(9, 8, 7, 0),
+				"Adam7 input decodes as plain RGBA8",
+			);
+			const gamma = decodePng(fromBase64(PNG_VECTORS.V_GAMA_1X1));
+			check.ok(
+				gamma.warnings.some((warning) => warning.code === "GAMMA_IGNORED"),
+				"gAMA warning is reported",
+			);
+
+			const truncated = fixture.subarray(0, 20);
+			let failure: unknown;
+			try {
+				decodePng(truncated);
+			} catch (error) {
+				failure = error;
+			}
+			check.ok(
+				failure instanceof McAssetError &&
+					failure.code === "UNSUPPORTED_IMAGE_FORMAT",
+				"truncated input is UNSUPPORTED_IMAGE_FORMAT",
+			);
 		},
 	},
 ];

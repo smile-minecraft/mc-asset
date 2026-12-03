@@ -34,7 +34,10 @@ M = #C8C8C8FF
  * The formatVersion 1 pin. The documents below and the lock's outputHash
  * values were captured from the tree before the block steps were added;
  * inputHash is deliberately not pinned because it includes the tool version,
- * but its shape and the content hashes are.
+ * but its shape and the content hashes are. The select document pins the
+ * corrected shape: every model position is a `minecraft:model` node, not a
+ * bare model id, so a formatVersion 1 recipe writes a definition the client
+ * can load.
  */
 const V1_MODEL_TEXT = `{
   "parent": "minecraft:item/handheld",
@@ -48,14 +51,20 @@ const V1_ITEM_TEXT = `{
   "model": {
     "cases": [
       {
-        "model": "aurelian:item/ruby_sword",
+        "model": {
+          "model": "aurelian:item/ruby_sword",
+          "type": "minecraft:model"
+        },
         "when": [
           "gui",
           "fixed"
         ]
       }
     ],
-    "fallback": "aurelian:item/ruby_sword",
+    "fallback": {
+      "model": "aurelian:item/ruby_sword",
+      "type": "minecraft:model"
+    },
     "property": "minecraft:display_context",
     "type": "minecraft:select"
   }
@@ -64,7 +73,7 @@ const V1_ITEM_TEXT = `{
 
 const V1_OUTPUT_HASHES: Readonly<Record<string, string>> = {
 	"pack/assets/aurelian/items/ruby_sword.json":
-		"4a8b46e5d66848bdfdbf280bda8231fefd573ac1dfb0dc272b355db8f7316a71",
+		"1cf4017d78f9d2d266f55a93ed1714eb12d9b50bbafc28b6309a197dc5cca8ab",
 	"pack/assets/aurelian/models/item/ruby_sword.json":
 		"be1c1286eade75abc728ae38366fed7eb66facde2b51e08bbdbe328bea04c886",
 	"pack/assets/aurelian/textures/item/ruby_sword.png":
@@ -1554,7 +1563,7 @@ export const BLOCK_MODEL_CASES = [
 						join(projectDir, "pack/assets/aurelian/items/ruby_sword.json"),
 					),
 					V1_ITEM_TEXT,
-					"the v1 item definition bytes are unchanged",
+					"the v1 item definition keeps the pinned model-node shape",
 				);
 
 				const lockPath = join(projectDir, "mc-asset.lock.json");
