@@ -1,0 +1,101 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "mc-asset mcpx",
+	"scopeName": "source.mcpx",
+	"patterns": [
+		{ "include": "#comment" },
+		{ "include": "#header" },
+		{ "include": "#palette-section" },
+		{ "include": "#grid-section" },
+		{ "include": "#mask-section" },
+		{ "include": "#section" },
+		{ "include": "#key-value" }
+	],
+	"repository": {
+		"comment": {
+			"match": "^\\s*;.*$",
+			"name": "comment.line.semicolon.mcpx"
+		},
+		"header": {
+			"match": "^(mcpx)\\s+(\\d+)\\s*$",
+			"captures": {
+				"1": { "name": "keyword.other.header.mcpx" },
+				"2": { "name": "constant.numeric.version.mcpx" }
+			}
+		},
+		"section": {
+			"match": "^(\\[)(canvas|metadata|palette|layer|region|grid|grid tokens|mask)(?:\\s+([A-Za-z0-9_.-]+))?(\\])\\s*$",
+			"captures": {
+				"1": { "name": "punctuation.definition.section.begin.mcpx" },
+				"2": { "name": "entity.name.section.mcpx" },
+				"3": { "name": "entity.name.tag.id.mcpx" },
+				"4": { "name": "punctuation.definition.section.end.mcpx" }
+			}
+		},
+		"key-value": {
+			"match": "^\\s*([A-Za-z0-9_.-]+)\\s*(=)\\s*(?:(true|false)|(-?\\d+(?:\\.\\d+)?)|(\\S+))\\s*$",
+			"captures": {
+				"1": { "name": "variable.other.key.mcpx" },
+				"2": { "name": "keyword.operator.assignment.mcpx" },
+				"3": { "name": "constant.language.boolean.mcpx" },
+				"4": { "name": "constant.numeric.mcpx" },
+				"5": { "name": "string.unquoted.value.mcpx" }
+			}
+		},
+		"palette-entry": {
+			"match": "^\\s*([^\\s=]+)\\s*(=)\\s*(?:(transparent)|(#)([0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?))(?:\\s+(role)(=)([A-Za-z]+))?\\s*$",
+			"captures": {
+				"1": { "name": "variable.other.symbol.palette.mcpx" },
+				"2": { "name": "keyword.operator.assignment.mcpx" },
+				"3": { "name": "constant.language.transparent.mcpx" },
+				"4": { "name": "punctuation.definition.constant.color.mcpx" },
+				"5": { "name": "constant.other.color.rgb-value.hex.mcpx" },
+				"6": { "name": "entity.other.attribute-name.role.mcpx" },
+				"7": { "name": "keyword.operator.assignment.mcpx" },
+				"8": { "name": "support.constant.role.mcpx" }
+			}
+		},
+		"palette-section": {
+			"begin": "^(\\[)(palette)(\\])\\s*$",
+			"beginCaptures": {
+				"1": { "name": "punctuation.definition.section.begin.mcpx" },
+				"2": { "name": "entity.name.section.mcpx" },
+				"3": { "name": "punctuation.definition.section.end.mcpx" }
+			},
+			"end": "(?=^\\[)",
+			"patterns": [{ "include": "#comment" }, { "include": "#palette-entry" }]
+		},
+		"grid-section": {
+			"begin": "^(\\[)(grid|grid tokens)(\\])\\s*$",
+			"beginCaptures": {
+				"1": { "name": "punctuation.definition.section.begin.mcpx" },
+				"2": { "name": "entity.name.section.mcpx" },
+				"3": { "name": "punctuation.definition.section.end.mcpx" }
+			},
+			"end": "(?=^\\[)",
+			"patterns": [
+				{
+					"match": "\\.",
+					"name": "constant.character.pixel.transparent.mcpx"
+				},
+				{
+					"match": "[^\\s.]+",
+					"name": "constant.character.pixel.mcpx"
+				}
+			]
+		},
+		"mask-section": {
+			"begin": "^(\\[)(mask)(\\])\\s*$",
+			"beginCaptures": {
+				"1": { "name": "punctuation.definition.section.begin.mcpx" },
+				"2": { "name": "entity.name.section.mcpx" },
+				"3": { "name": "punctuation.definition.section.end.mcpx" }
+			},
+			"end": "(?=^\\[)",
+			"patterns": [
+				{ "match": "#", "name": "constant.character.mask.inside.mcpx" },
+				{ "match": "\\.", "name": "constant.character.mask.outside.mcpx" }
+			]
+		}
+	}
+}

@@ -1,0 +1,6 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "mc-asset grid",
+	"scopeName": "source.mcpx-grid",
+	"patterns": [{ "include": "source.mcpx" }]
+}

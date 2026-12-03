@@ -1,0 +1,8 @@
+src/**
+test/**
+scripts/**
+node_modules/**
+tsconfig.json
+bun.lock
+.gitignore
+**/*.map
