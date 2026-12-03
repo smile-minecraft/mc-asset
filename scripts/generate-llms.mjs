@@ -182,15 +182,62 @@ function skillFiles() {
 		.sort();
 }
 
-/** Major command groups: the numbered H3 headings under the CLI command reference. */
+/** Append the leading command words of a table cell or synopsis line, once. */
+function addCommand(commands, text) {
+	const words = [];
+	for (const word of text.replace(/^mc-asset[ \t]+/, "").split(/\s+/)) {
+		if (word === "" || /^[<[(\-.]/.test(word)) break;
+		words.push(word);
+	}
+	const command = words.join(" ");
+	if (command !== "" && !commands.includes(command)) commands.push(command);
+}
+
+/**
+ * Major command groups: the numbered H3 headings under the CLI command
+ * reference, each with the synopsis lines of its ```text blocks and the
+ * distinct command names those lines start with.
+ */
 function commandGroups() {
 	const groups = [];
+	let current = null;
+	let inSynopsis = false;
 	for (const line of section(CLI, "Command Reference").split("\n")) {
-		const match = /^###[ \t]+\d+\.[ \t]+(.+?)[ \t]*$/.exec(line);
-		if (match !== null) groups.push(unquote(match[1]));
+		const heading = /^(#{3,6})[ \t]+(.+?)[ \t]*$/.exec(line);
+		if (heading !== null && !inSynopsis) {
+			const numbered = heading[1].length === 3 ? /^\d+\.[ \t]+(.+)$/.exec(heading[2]) : null;
+			if (heading[1].length === 3) {
+				current = numbered === null ? null : { name: unquote(numbered[1]), synopsis: [], commands: [] };
+				if (current !== null) groups.push(current);
+			}
+			continue;
+		}
+		if (/^```/.test(line.trim())) {
+			inSynopsis = !inSynopsis && line.trim() === "```text";
+			continue;
+		}
+		if (current === null) continue;
+		const row = inSynopsis ? null : /^\|[ \t]*`([^`]+)`[ \t]*\|/.exec(line);
+		if (row !== null) {
+			addCommand(current.commands, row[1]);
+			continue;
+		}
+		if (!inSynopsis || line.trim() === "") continue;
+		current.synopsis.push(line);
+		if (!/^\s/.test(line)) addCommand(current.commands, line);
 	}
 	if (groups.length === 0) throw new Error(`${CLI}: no command groups found`);
+	for (const group of groups) {
+		if (group.commands.length === 0) throw new Error(`${CLI}: group "${group.name}" has no synopsis`);
+	}
 	return groups;
+}
+
+function commandSynopsis() {
+	const blocks = commandGroups().map(
+		(group) => `### ${group.name}\n\n\`\`\`text\n${group.synopsis.join("\n")}\n\`\`\``,
+	);
+	return `## CLI command synopsis\n\nEvery command group in [\`docs/cli-surface.md\`](${RAW}${CLI}#command-reference), with its full flag synopsis.\n\n${blocks.join("\n\n")}`;
 }
 
 /** Public module entry points: ESM exports of the package declared in package.json. */
@@ -243,7 +290,8 @@ Source:
 Capabilities:
 - ${names.length} MCP tools: ${names.map((name) => `\`${name}\``).join(", ")}.
 - ${types.length} typed batch variants including ${pixelOps.length} pixel operations (${pixelOps.map((name) => `\`${name}\``).join(", ")}); the rest are layer, region, \`stampRect\`, and \`regionFromSelection\`.
-- ${groups.length} CLI command groups: ${groups.map((name) => `\`${name}\``).join(", ")}.
+- ${groups.length} CLI command groups:
+${groups.map((group) => `  - ${group.name}: ${group.commands.map((command) => `\`${command}\``).join(", ")}.`).join("\n")}
 - SDK entry points: ${entries.map((entry) => `\`${entry}\``).join(", ")}.
 - Tool names, schemas, and CLI/MCP behaviour stay frozen.
 `;
@@ -261,6 +309,7 @@ export function buildLlmsFull() {
 		render(MCP, "Output semantics"),
 		render(MCP, "Error model"),
 		render(README, "Command Reference"),
+		commandSynopsis(),
 		render(CLI, "Watch Mode (`--watch`)").replace(/^## Watch Mode \(`--watch`\)/, "## Watch mode"),
 		render(CLI, "Batch Operations Specification (`--operations`)").replace(
 			/^## Batch Operations Specification \(`--operations`\)/,
