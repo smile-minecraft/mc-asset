@@ -1165,6 +1165,56 @@ Examples:
 			process.exitCode = code;
 		});
 	pack
+		.command("migrate <dir>")
+		.description(
+			"Migrate a resource pack to a newer release: overrides to items/, metadata, equipment paths.",
+		)
+		.option(
+			"--from-version <version>",
+			"Release version the pack targets now; inferred from pack.mcmeta when absent.",
+		)
+		.requiredOption("--to-version <version>", "Release version to migrate to.")
+		.option("--dry-run", "Report the structured migration plan, write nothing.")
+		.action(async (target: string, options: PackOptions, command: Command) => {
+			const globals = command.optsWithGlobals<{ json?: boolean }>();
+			const code = await runPack(
+				"migrate",
+				target,
+				options,
+				globals.json === true,
+				realStreams(),
+			);
+			process.exitCode = code;
+		});
+	pack
+		.command("fix <dir>")
+		.description("Apply deterministic safe repairs to a resource pack.")
+		.option("--metadata", "Create a missing pack.mcmeta.")
+		.option(
+			"--naming",
+			"Fix non-compliant references that have an existing lowercase target.",
+		)
+		.option(
+			"--optimize",
+			"Re-encode PNGs only when the result is pixel-lossless and smaller.",
+		)
+		.option(
+			"--minecraft-version <version>",
+			"Format to pin when creating a missing pack.mcmeta.",
+		)
+		.option("--dry-run", "Report the repair plan, write nothing.")
+		.action(async (target: string, options: PackOptions, command: Command) => {
+			const globals = command.optsWithGlobals<{ json?: boolean }>();
+			const code = await runPack(
+				"fix",
+				target,
+				options,
+				globals.json === true,
+				realStreams(),
+			);
+			process.exitCode = code;
+		});
+	pack
 		.command("package")
 		.description("Package a built pack directory into a reproducible zip.")
 		.option("--project <file>", "Project document (mc-asset.pack.json).")

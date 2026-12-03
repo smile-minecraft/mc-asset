@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Cross-version resource-pack migration and safe repair: `pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run]` converts legacy `overrides` predicates that are plain `custom_model_data` integers into 1.21.4+ `minecraft:select` item definitions under `assets/<namespace>/items/`, removes the migrated overrides from the source model, relocates `models/equipment/` definitions to `equipment/` from format 46.0, and retargets `pack.mcmeta` to the pinned legacy major below format 65.0 or to a `min_format`/`max_format` pair from 65.0 on. `pack fix <dir> [--metadata] [--naming] [--optimize] [--dry-run]` creates a missing root `pack.mcmeta`, lowercases a reference only when the exact lowercase target exists, and optionally re-encodes a PNG only when the pixels are unchanged and the result is smaller. Both commands stage every change before the first write, use atomic writes, preserve unknown JSON fields and original number spellings, and report custom shaders, third-party asset directories, unconvertible predicates, and missing lowercase targets as explicit manual actions instead of guessing. `--dry-run` and `--json` expose the structured plan and report; the engines have shared Bun and Node test entries.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added

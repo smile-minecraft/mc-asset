@@ -3,7 +3,13 @@ import { executePackBuild, planPackBuild } from "../pack/build.ts";
 import { catalogVanillaTextures } from "../pack/catalog.ts";
 import { checkResourcePack } from "../pack/check.ts";
 import { extractVanillaJar } from "../pack/extract.ts";
+import {
+	executePackFix,
+	type PackFixCategory,
+	planPackFix,
+} from "../pack/fix.ts";
 import { initializePackProject, type PackInitRequest } from "../pack/index.ts";
+import { executePackMigration, planPackMigration } from "../pack/migrate.ts";
 import { packageResourcePack } from "../pack/package.ts";
 import { emitCommandFailure } from "./artifacts.ts";
 import {
@@ -43,6 +49,11 @@ export interface PackOptions {
 	force?: boolean | undefined;
 	mkdir?: boolean | undefined;
 	output?: string | undefined;
+	fromVersion?: string | undefined;
+	toVersion?: string | undefined;
+	metadata?: boolean | undefined;
+	naming?: boolean | undefined;
+	optimize?: boolean | undefined;
 }
 
 /** Read a required flag, naming the flag itself when it is missing. */
@@ -220,6 +231,94 @@ export async function runPack(
 					streams,
 					route,
 				);
+			}
+			return 0;
+		}
+		if (mode === "migrate") {
+			if (target === undefined || target === "") {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"pack migrate needs a pack root directory.",
+					{ flag: "<dir>" },
+				);
+			}
+			const plan = await planPackMigration({
+				packRoot: target,
+				...(options.fromVersion === undefined
+					? {}
+					: { fromVersion: options.fromVersion }),
+				toVersion: requiredFlag(options.toVersion, "--to-version"),
+				dryRun: options.dryRun,
+			});
+			const report = await executePackMigration(plan);
+			if (globalJson) {
+				emitEnvelope(successEnvelope(report), streams, route);
+			} else {
+				emitLog(
+					`ok pack migrate from=${report.fromPackFormat} to=${report.toPackFormat} changes=${report.changes.length} manual=${report.manualActions.length} written=${report.written.length} removed=${report.removed.length} dryRun=${report.dryRun}`,
+					streams,
+					route,
+				);
+				for (const change of report.changes) {
+					emitLog(
+						`${change.kind} ${change.path}: ${change.detail}`,
+						streams,
+						route,
+					);
+				}
+				for (const action of report.manualActions) {
+					emitLog(
+						`manual ${action.reason} ${action.path}: ${action.detail}`,
+						streams,
+						route,
+					);
+				}
+			}
+			return 0;
+		}
+		if (mode === "fix") {
+			if (target === undefined || target === "") {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"pack fix needs a pack root directory.",
+					{ flag: "<dir>" },
+				);
+			}
+			const selected: PackFixCategory[] = [];
+			if (options.metadata === true) selected.push("metadata");
+			if (options.naming === true) selected.push("naming");
+			if (options.optimize === true) selected.push("optimize");
+			const plan = await planPackFix({
+				packRoot: target,
+				...(selected.length === 0 ? {} : { categories: selected }),
+				...(options.minecraftVersion === undefined
+					? {}
+					: { minecraftVersion: options.minecraftVersion }),
+				dryRun: options.dryRun,
+			});
+			const report = await executePackFix(plan);
+			if (globalJson) {
+				emitEnvelope(successEnvelope(report), streams, route);
+			} else {
+				emitLog(
+					`ok pack fix categories=${report.categories.join(",")} changes=${report.changes.length} manual=${report.manualActions.length} written=${report.written.length} dryRun=${report.dryRun}`,
+					streams,
+					route,
+				);
+				for (const change of report.changes) {
+					emitLog(
+						`${change.kind} ${change.path}: ${change.detail}`,
+						streams,
+						route,
+					);
+				}
+				for (const action of report.manualActions) {
+					emitLog(
+						`manual ${action.reason} ${action.path}: ${action.detail}`,
+						streams,
+						route,
+					);
+				}
 			}
 			return 0;
 		}
