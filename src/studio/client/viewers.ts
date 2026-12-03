@@ -219,7 +219,7 @@ function tileReport(
 /** `.mcpx` / `.grid`: layers, palette roles, image or 4x4 tile. */
 export async function viewRasterSource(host: ViewerHost): Promise<void> {
 	const { text, hash } = await getTextWithHash(host.path);
-	const parsed = host.path.endsWith(".grid")
+	const parsed = host.path.toLowerCase().endsWith(".grid")
 		? parseGridFile(text)
 		: parseMcpx(text);
 	const canvas = host.rasterExtras?.prepare(host, parsed, hash) ?? parsed;
@@ -740,7 +740,16 @@ function borderEditor(
 			if (delta === 0) return;
 			event.preventDefault();
 			const sign = side === "right" || side === "bottom" ? -delta : delta;
-			border[side] = Math.max(0, border[side] + sign);
+			// Same bounds as dragging: a border never crosses the opposite one.
+			const limit =
+				side === "left"
+					? width - border.right
+					: side === "right"
+						? width - border.left
+						: side === "top"
+							? height - border.bottom
+							: height - border.top;
+			border[side] = Math.max(0, Math.min(limit, border[side] + sign));
 			store(host, "border", { ...border });
 			host.rerender();
 		});

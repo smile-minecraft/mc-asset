@@ -194,6 +194,8 @@ export function createEditor(): RasterExtras {
 					"aria-label": "Target layer",
 					onchange: (event: Event) => {
 						layerId = (event.target as HTMLSelectElement).value;
+						// Re-attach so strokes and the selection summary target the new layer.
+						host.rerender();
 					},
 				},
 				layers.map((id) =>
