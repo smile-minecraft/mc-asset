@@ -1,4 +1,4 @@
-import { watch as watchPath } from "node:fs";
+import { statSync, watch as watchPath } from "node:fs";
 import process from "node:process";
 
 /** Default debounce window: a burst of filesystem events becomes one run. */
@@ -153,7 +153,11 @@ export interface WatchHandle {
 	close(): void;
 }
 
-export type WatchFactory = (path: string, listener: () => void) => WatchHandle;
+export type WatchFactory = (
+	path: string,
+	listener: () => void,
+	options?: { recursive?: boolean },
+) => WatchHandle;
 
 /** The signal process surface, injected so SIGINT can be unit tested. */
 export interface WatchProcess {
@@ -186,13 +190,16 @@ export interface WatchSessionOptions {
 export interface WatchSession {
 	/** Resolves once watchers are closed (a SIGINT, or an explicit close). */
 	readonly closed: Promise<void>;
+	/** Whether at least one path watcher opened; false means nothing can trigger a re-run. */
+	readonly watching: boolean;
 	close(): void;
 }
 
 /** Attach filesystem watchers and translate their events into scheduler changes. */
 export function startWatching(options: WatchSessionOptions): WatchSession {
 	const factory: WatchFactory =
-		options.watch ?? ((path, listener) => watchPath(path, listener));
+		options.watch ??
+		((path, listener, options) => watchPath(path, options ?? {}, listener));
 	const onError = options.onError ?? (() => {});
 	const processRef = options.processRef ?? systemProcess;
 	const signals = options.signals ?? ["SIGINT"];
@@ -209,6 +216,9 @@ export function startWatching(options: WatchSessionOptions): WatchSession {
 
 	const session: WatchSession = {
 		closed,
+		get watching() {
+			return handles.length > 0;
+		},
 		close() {
 			if (finished) return;
 			finished = true;
@@ -238,10 +248,23 @@ export function startWatching(options: WatchSessionOptions): WatchSession {
 	for (const signal of signals) processRef.on(signal, onSignal);
 	for (const path of unique) {
 		try {
+			// A directory root (--pack, --vanilla, --dependency) must be watched
+			// recursively, or an edit to a texture below it never fires. A missing
+			// path is left to the factory, which reports the real failure.
+			let recursive = false;
+			try {
+				recursive = statSync(path).isDirectory();
+			} catch {
+				recursive = false;
+			}
 			handles.push(
-				factory(path, () => {
-					options.scheduler.change();
-				}),
+				factory(
+					path,
+					() => {
+						options.scheduler.change();
+					},
+					recursive ? { recursive: true } : undefined,
+				),
 			);
 		} catch (error) {
 			onError(`watch: cannot watch ${path} (${errorText(error)}).`);
@@ -269,6 +292,10 @@ export async function runWithWatch(
 	options: RunWithWatchOptions,
 ): Promise<number> {
 	if (!options.enabled) return options.run();
+	if (options.paths.length === 0) {
+		options.report("watch: no file inputs to watch; running once.");
+		return options.run();
+	}
 	const scheduler = createWatchScheduler({
 		run: options.run,
 		onError: options.report,
@@ -286,6 +313,12 @@ export async function runWithWatch(
 			? {}
 			: { processRef: options.processRef }),
 	});
+	if (!session.watching) {
+		// Every watcher failed to open (for example a missing input). Run once
+		// so the command reports its own error instead of hanging forever.
+		session.close();
+		return options.run();
+	}
 	await scheduler.start();
 	await session.closed;
 	await scheduler.idle();

@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	createWatchScheduler,
 	runWithWatch,
@@ -322,6 +325,88 @@ export const WATCH_CASES: WatchCase[] = [
 			check.equal(code, 3, "exit code preserved");
 			check.equal(watchCalls, 0, "no watcher opened");
 			check.equal(signalCalls, 0, "no signal handler installed");
+		},
+	},
+	{
+		name: "directory roots are watched recursively and files are not",
+		run(check) {
+			const root = mkdtempSync(join(tmpdir(), "mc-asset-watch-"));
+			try {
+				const file = join(root, "model.json");
+				writeFileSync(file, "{}", "utf8");
+				mkdirSync(join(root, "assets"));
+				const calls: Array<{ path: string; recursive: boolean | undefined }> =
+					[];
+				const scheduler = createWatchScheduler({
+					run: () => 0,
+					timer: fakeTimer(),
+				});
+				const session = startWatching({
+					paths: [root, file],
+					scheduler,
+					watch: (path, _listener, options) => {
+						calls.push({ path, recursive: options?.recursive });
+						return { close() {} };
+					},
+					processRef: fakeProcess(),
+				});
+				check.deepEqual(
+					calls,
+					[
+						{ path: root, recursive: true },
+						{ path: file, recursive: undefined },
+					],
+					"directories recursive, files not",
+				);
+				check.equal(session.watching, true, "session reports open watchers");
+				session.close();
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
+		},
+	},
+	{
+		name: "watch without file inputs runs once and reports the fallback",
+		run: async (check) => {
+			const reports: string[] = [];
+			const code = await runWithWatch({
+				enabled: true,
+				paths: [],
+				run: () => Promise.resolve(5),
+				report: (message) => reports.push(message),
+				watch: () => {
+					check.fail("no watcher should open without paths");
+					return { close() {} };
+				},
+				processRef: fakeProcess(),
+			});
+			check.equal(code, 5, "the single run keeps its exit code");
+			check.equal(reports.length, 1, "one fallback report");
+			check.ok(
+				reports[0]?.includes("no file inputs") === true,
+				"fallback explains why it ran once",
+			);
+		},
+	},
+	{
+		name: "when every watcher fails the command runs once instead of hanging",
+		run: async (check) => {
+			const reports: string[] = [];
+			const code = await runWithWatch({
+				enabled: true,
+				paths: ["missing-input.grid"],
+				run: () => Promise.resolve(2),
+				report: (message) => reports.push(message),
+				watch: () => {
+					throw new Error("missing");
+				},
+				processRef: fakeProcess(),
+			});
+			check.equal(code, 2, "the failed run's exit code is returned");
+			check.ok(
+				reports.some((message) => message.includes("cannot watch")),
+				"the watch failure is reported",
+			);
 		},
 	},
 ];
