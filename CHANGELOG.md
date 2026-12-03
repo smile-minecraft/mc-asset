@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Deterministic APNG preview: `animate preview --format apng` emits a playable APNG from a frames directory instead of the static diagnostic sheet, with `--scale <N>` (integer 1–16, nearest neighbour, still subject to the 4096-pixel edge limit) and an explicit `--mcmeta <path>` for `animation.frametime`, `frames` order, per-entry `time`, and `interpolate`. Tick times become exact reduced fractions of a second at 20 ticks per second; interpolation inserts integer linearly blended frames toward the next timeline entry. The encoder writes only IHDR, acTL, fcTL, IDAT, fdAT, and IEND with CRC-32 and no timestamps, reuses the canonical PNG filter/deflate trials, and stays byte-identical on Bun and Node. Without `--output` the APNG bytes go to stdout; the default sheet, ASCII, and human/JSON report bytes are unchanged.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added

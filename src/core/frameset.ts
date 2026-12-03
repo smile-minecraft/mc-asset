@@ -1,5 +1,10 @@
+import type { ApngFrame } from "../io/apng.ts";
 import { flattenCanvas } from "../io/png.ts";
 import { McAssetError } from "./errors.ts";
+import {
+	checkAnimationFrameIndices,
+	type McmetaAnimationInfo,
+} from "./mcmeta.ts";
 import { type ResizeMode, resize } from "./transform.ts";
 import type { PixelCanvas } from "./types.ts";
 import {
@@ -622,6 +627,201 @@ export function resizeFrameSet(
 	}
 	frameSet.frameWidth = width;
 	frameSet.frameHeight = height;
+}
+
+/** Parse --scale: 1 by default, otherwise an integer in [1, 16]. */
+export function parsePreviewScale(raw: string | undefined): number {
+	if (raw === undefined || raw === "") {
+		return 1;
+	}
+	if (!/^[0-9]+$/.test(raw)) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--scale must be an integer, got "${raw}".`,
+			{ scale: raw },
+		);
+	}
+	const scale = Number(raw);
+	if (!Number.isSafeInteger(scale) || scale < 1 || scale > 16) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--scale must be an integer from 1 to 16, got "${raw}".`,
+			{ scale: raw },
+		);
+	}
+	return scale;
+}
+
+/** Greatest common divisor of two positive integers, integer-only Euclid. */
+function gcd(a: number, b: number): number {
+	let left = a;
+	let right = b;
+	while (right !== 0) {
+		const remainder = left % right;
+		left = right;
+		right = remainder;
+	}
+	return left;
+}
+
+/**
+ * Minecraft runs animations at 20 ticks per second. Reduce ticks/20 to the
+ * lowest integer fraction so APNG delay_num / delay_den stay exact: 1 tick is
+ * 1/20, 5 ticks is 1/4, and 20 ticks is 1 second.
+ */
+export function ticksToApngDelay(ticks: number): { num: number; den: number } {
+	if (!Number.isSafeInteger(ticks) || ticks < 1) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			`Animation tick count must be a positive integer, got ${ticks}.`,
+			{ ticks },
+		);
+	}
+	const divisor = gcd(ticks, 20);
+	return { num: ticks / divisor, den: 20 / divisor };
+}
+
+/** Nearest-neighbour upscale of flat RGBA bytes; no resampling or filtering. */
+export function scaleFramePixels(
+	pixels: Uint8Array,
+	width: number,
+	height: number,
+	scale: number,
+): Uint8Array {
+	const scaledWidth = width * scale;
+	const scaledHeight = height * scale;
+	const out = new Uint8Array(scaledWidth * scaledHeight * 4);
+	for (let y = 0; y < scaledHeight; y += 1) {
+		const sourceY = Math.floor(y / scale) * width * 4;
+		for (let x = 0; x < scaledWidth; x += 1) {
+			const from = sourceY + Math.floor(x / scale) * 4;
+			const to = (y * scaledWidth + x) * 4;
+			out[to] = pixels[from] as number;
+			out[to + 1] = pixels[from + 1] as number;
+			out[to + 2] = pixels[from + 2] as number;
+			out[to + 3] = pixels[from + 3] as number;
+		}
+	}
+	return out;
+}
+
+/**
+ * Integer linear blend of two straight RGBA buffers: channel value is
+ * round((from * (total - step) + to * step) / total). Every operation stays
+ * in the exact-integer range, so Bun and Node produce the same bytes.
+ */
+export function blendFramePixels(
+	from: Uint8Array,
+	to: Uint8Array,
+	step: number,
+	total: number,
+): Uint8Array {
+	if (from.length !== to.length) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			"Interpolated frames must have equal pixel buffer sizes.",
+			{ from: from.length, to: to.length },
+		);
+	}
+	if (
+		!Number.isSafeInteger(step) ||
+		!Number.isSafeInteger(total) ||
+		total < 1 ||
+		step < 0 ||
+		step > total
+	) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			"Interpolation step and total must be integers with 0 <= step <= total.",
+			{ step, total },
+		);
+	}
+	const out = new Uint8Array(from.length);
+	for (let index = 0; index < from.length; index += 1) {
+		const numerator =
+			(from[index] as number) * (total - step) + (to[index] as number) * step;
+		out[index] = Math.round(numerator / total);
+	}
+	return out;
+}
+
+/** One APNG frame plus the timeline facts that produced it. */
+export interface ApngPreviewFrame extends ApngFrame {
+	readonly sourceIndex: number;
+	readonly blendIndex?: number;
+	readonly blendStep: number;
+	readonly timeTicks: number;
+}
+
+/**
+ * Expand a FrameSet into APNG frames. `.mcmeta` supplies the playback order,
+ * each entry's time in ticks, and interpolation; without it every source frame
+ * plays once for one tick. With interpolation an entry of N ticks emits its
+ * own frame for one tick followed by N-1 integer blends toward the next entry,
+ * preserving the entry's total duration.
+ */
+export function buildApngPreviewFrames(
+	frameSet: FrameSet,
+	animation: McmetaAnimationInfo | undefined,
+	scale: number,
+): ApngPreviewFrame[] {
+	const scaledWidth = frameSet.frameWidth * scale;
+	const scaledHeight = frameSet.frameHeight * scale;
+	validateDimension(scaledWidth);
+	validateDimension(scaledHeight);
+	checkResourceLimits(scaledWidth, scaledHeight, 1, 0);
+	if (animation?.hasExplicitFrames === true && animation.frames.length > 0) {
+		checkAnimationFrameIndices(animation, frameSet.frames.length);
+	}
+	const entries =
+		animation?.hasExplicitFrames && animation.frames.length > 0
+			? animation.frames
+			: frameSet.frames.map((_, index) => ({ index }));
+	const interpolate = animation?.interpolate === true;
+	const pixels = frameSet.frames.map((frame) =>
+		scaleFramePixels(
+			flattenCanvas(frame),
+			frameSet.frameWidth,
+			frameSet.frameHeight,
+			scale,
+		),
+	);
+	const result: ApngPreviewFrame[] = [];
+	for (let position = 0; position < entries.length; position += 1) {
+		const entry = entries[position] as { index: number; time?: number };
+		const ticks = entry.time ?? animation?.frametime ?? 1;
+		const delay = ticksToApngDelay(ticks);
+		result.push({
+			pixels: pixels[entry.index] as Uint8Array,
+			delayNum: delay.num,
+			delayDen: delay.den,
+			sourceIndex: entry.index,
+			blendStep: 0,
+			timeTicks: ticks,
+		});
+		if (interpolate && ticks > 1) {
+			const next = entries[(position + 1) % entries.length] as {
+				index: number;
+			};
+			for (let step = 1; step < ticks; step += 1) {
+				result.push({
+					pixels: blendFramePixels(
+						pixels[entry.index] as Uint8Array,
+						pixels[next.index] as Uint8Array,
+						step,
+						ticks,
+					),
+					delayNum: 1,
+					delayDen: 20,
+					sourceIndex: entry.index,
+					blendIndex: next.index,
+					blendStep: step,
+					timeTicks: 1,
+				});
+			}
+		}
+	}
+	return result;
 }
 
 /** Deterministic geometry census: structural faults throw before this returns. */
