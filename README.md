@@ -500,6 +500,8 @@ assets in the game.
 
 `mc-asset mcp` starts a stdio MCP server on the same core as the CLI, so a tool call and the matching command return the same result. It exposes 31 tools, listed below.
 
+Use `mc-asset mcp --toolsets <list>` to load only selected groups and reduce the `tools/list` context cost. The flag is repeatable and comma-separated (for example, `--toolsets core,pack`); the groups are `core`, `textures`, `models`, and `pack`, while `all` (the default) loads everything. Tool names, schemas, and behavior are unchanged; the initialize instructions report the loaded groups. An unknown or empty group is `INVALID_ARGUMENT` (exit 2) before the server starts. See [`docs/mcp-surface.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-surface.md#toolsets) for the exact partition.
+
 ### Exposed MCP Tools
 
 | Tool | Capability |
@@ -636,7 +638,7 @@ Add to `opencode.json` or `opencode.jsonc`:
 | **Entity & resources** | `entity inspect\|template\|validate\|preview` | Inspect box-UV layouts, make templates, validate textures and preview four views. |
 | | `equipment <id>` | Generate equipment definitions and supported templates. |
 | | `font <spec>` / `particle <frames>` | Build bitmap fonts or particle definitions and textures. |
-| **Agent Interface** | `mcp` | Starts the stdio MCP server. |
+| **Agent Interface** | `mcp` | Starts the stdio MCP server; `--toolsets <list>` selects the `core`, `textures`, `models`, or `pack` groups (repeatable, comma-separated, default `all`). |
 
 ### Generate animation and GUI metadata (`mcmeta`)
 
