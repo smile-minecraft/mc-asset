@@ -196,6 +196,7 @@ export async function startStudioApp(
 		const host: ViewerHost = {
 			path,
 			pack: info.pack,
+			writable: info.writable,
 			files: fileSet,
 			toolbar,
 			stage,
@@ -399,6 +400,14 @@ export async function startStudioApp(
 			liveBadge.className = "badge off";
 		};
 	};
+
+	window.addEventListener("hashchange", () => {
+		const target = decodeURIComponent(location.hash.slice(1));
+		if (target !== selected && fileSet.has(target)) {
+			selected = target;
+			render();
+		}
+	});
 
 	window.addEventListener("resize", () => {
 		if (zoomIndex === "fit") render();

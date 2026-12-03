@@ -6,8 +6,11 @@
  */
 import { startStudioApp } from "./app.ts";
 import { errorMessage } from "./dom.ts";
+import { createEditor } from "./editor.ts";
 
-startStudioApp().catch((error: unknown) => {
+startStudioApp({
+	extras: (info) => (info.writable ? createEditor() : undefined),
+}).catch((error: unknown) => {
 	const status = document.getElementById("status");
 	if (status !== null) {
 		status.textContent = `studio failed to start: ${errorMessage(error)}`;

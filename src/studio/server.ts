@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import {
 	createServer,
@@ -24,6 +25,13 @@ import type {
 import { scanPack } from "../validate/pack.ts";
 import { VERSION } from "../version.ts";
 import { loadStudioClient } from "./client-asset.ts";
+import {
+	type BorderEditRequest,
+	performBorderEdit,
+	performSourceEdit,
+	type SourceEditRequest,
+	sha256Hex,
+} from "./edit.ts";
 import { missingClientHtml, studioPageHtml } from "./page.ts";
 import { resolveInsideRoot, StudioHttpError } from "./paths.ts";
 import { listStudioTree } from "./tree.ts";
@@ -49,6 +57,10 @@ export interface StudioServerOptions {
 	/** Client bundle override (tests): undefined loads the built bundle, null means none. */
 	readonly clientScript?: string | null | undefined;
 	readonly onLog?: ((message: string) => void) | undefined;
+	/** Enable the write API (`--allow-write`); default false. */
+	readonly allowWrite?: boolean | undefined;
+	/** Fixed write token (tests); otherwise a random one per start. */
+	readonly writeToken?: string | undefined;
 }
 
 export interface StudioServer {
@@ -56,6 +68,8 @@ export interface StudioServer {
 	readonly port: number;
 	/** Push a change batch to every connected client (also used by the watcher). */
 	notify(paths: readonly string[]): void;
+	/** The per-start write token, or undefined when writing is off. */
+	readonly writeToken: string | undefined;
 	close(): Promise<void>;
 }
 
@@ -114,9 +128,118 @@ function sendJson(res: ServerResponse, status: number, value: unknown): void {
 }
 
 function sendError(res: ServerResponse, error: StudioHttpError): void {
+	const currentHash = (error as StudioHttpError & { currentHash?: string })
+		.currentHash;
 	sendJson(res, error.status, {
-		error: { code: error.code, message: error.message },
+		error: {
+			code: error.code,
+			message: error.message,
+			...(currentHash === undefined ? {} : { currentHash }),
+		},
 	});
+}
+
+const WRITE_ROUTES = new Set(["/api/edit", "/api/mcmeta-border"]);
+export const STUDIO_TOKEN_HEADER = "x-mc-asset-token";
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
+/**
+ * CSRF guard for the write API, on top of the Host/Origin check every
+ * request passes: writing must be enabled, the Origin header must be
+ * present and be the studio itself, the body must be JSON (a cross-site
+ * form cannot send that without a CORS preflight the server never
+ * answers), and the per-start token from the page must match.
+ */
+export function checkWriteRequest(
+	headers: IncomingMessage["headers"],
+	port: number,
+	token: string | undefined,
+): StudioHttpError | undefined {
+	if (token === undefined) {
+		return new StudioHttpError(
+			403,
+			"WRITE_DISABLED",
+			"Read-only studio; start it with --allow-write to edit.",
+		);
+	}
+	const origin = headers.origin;
+	if (
+		origin === undefined ||
+		![`http://${STUDIO_HOST}:${port}`, `http://localhost:${port}`].includes(
+			origin.toLowerCase(),
+		)
+	) {
+		return new StudioHttpError(
+			403,
+			"FORBIDDEN_ORIGIN",
+			"Writes need the studio Origin.",
+		);
+	}
+	const site = headers["sec-fetch-site"];
+	if (site !== undefined && site !== "same-origin") {
+		return new StudioHttpError(
+			403,
+			"FORBIDDEN_ORIGIN",
+			"Writes must be same-origin.",
+		);
+	}
+	const type = String(headers["content-type"] ?? "")
+		.split(";")[0]
+		?.trim();
+	if (type !== "application/json") {
+		return new StudioHttpError(
+			415,
+			"UNSUPPORTED_MEDIA_TYPE",
+			"Writes take application/json.",
+		);
+	}
+	const given = headers[STUDIO_TOKEN_HEADER];
+	const provided = Buffer.from(typeof given === "string" ? given : "");
+	const expected = Buffer.from(token);
+	if (
+		provided.length !== expected.length ||
+		!timingSafeEqual(provided, expected)
+	) {
+		return new StudioHttpError(
+			403,
+			"BAD_TOKEN",
+			"Missing or wrong studio write token.",
+		);
+	}
+	return undefined;
+}
+
+async function readJsonBody(
+	req: IncomingMessage,
+): Promise<Record<string, unknown>> {
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for await (const chunk of req) {
+		const bytes = chunk as Uint8Array;
+		size += bytes.byteLength;
+		if (size > MAX_BODY_BYTES) {
+			throw new StudioHttpError(
+				413,
+				"BODY_TOO_LARGE",
+				"Request body is too large.",
+			);
+		}
+		chunks.push(bytes);
+	}
+	let value: unknown;
+	try {
+		value = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
+	} catch {
+		throw new StudioHttpError(400, "BAD_REQUEST", "Body is not valid JSON.");
+	}
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		throw new StudioHttpError(
+			400,
+			"BAD_REQUEST",
+			"Body must be a JSON object.",
+		);
+	}
+	return value as Record<string, unknown>;
 }
 
 /**
@@ -212,6 +335,11 @@ export async function startStudioServer(
 ): Promise<StudioServer> {
 	const root = options.root;
 	const log = options.onLog ?? (() => {});
+	const writeToken =
+		options.allowWrite === true
+			? (options.writeToken ?? randomBytes(32).toString("base64url"))
+			: undefined;
+	let writeQueue: Promise<unknown> = Promise.resolve();
 	const clients = new Set<ServerResponse>();
 	let validation: Promise<unknown> | undefined;
 	let port = options.port;
@@ -253,21 +381,52 @@ export async function startStudioServer(
 			sendError(res, refused);
 			return;
 		}
+		const url = new URL(req.url ?? "/", `http://${STUDIO_HOST}:${port}`);
+		if (req.method === "POST" && WRITE_ROUTES.has(url.pathname)) {
+			const refusedWrite = checkWriteRequest(req.headers, port, writeToken);
+			if (refusedWrite !== undefined) {
+				sendError(res, refusedWrite);
+				return;
+			}
+			const body = await readJsonBody(req);
+			// One write at a time: the hash check and the rename of one
+			// request never interleave with another request's.
+			const run = writeQueue.then(async () => {
+				if (url.pathname === "/api/edit") {
+					return await performSourceEdit(
+						root,
+						body as unknown as SourceEditRequest,
+					);
+				}
+				return await performBorderEdit(
+					root,
+					body as unknown as BorderEditRequest,
+				);
+			});
+			writeQueue = run.catch(() => undefined);
+			sendJson(res, 200, await run);
+			return;
+		}
 		if (req.method !== "GET" && req.method !== "HEAD") {
 			sendError(
 				res,
-				new StudioHttpError(405, "METHOD_NOT_ALLOWED", "Read-only studio."),
+				new StudioHttpError(
+					405,
+					"METHOD_NOT_ALLOWED",
+					writeToken === undefined
+						? "Read-only studio; start it with --allow-write to edit."
+						: "Method not allowed.",
+				),
 			);
 			return;
 		}
-		const url = new URL(req.url ?? "/", `http://${STUDIO_HOST}:${port}`);
 		switch (url.pathname) {
 			case "/":
 			case "/index.html": {
 				const html =
 					client === undefined
 						? missingClientHtml()
-						: studioPageHtml(basename(root));
+						: studioPageHtml(basename(root), writeToken);
 				send(res, 200, html, "text/html; charset=utf-8", {
 					"Content-Security-Policy": PAGE_CSP,
 				});
@@ -294,7 +453,7 @@ export async function startStudioServer(
 					version: VERSION,
 					pack: await isPackRoot(root),
 					focus: options.focus ?? null,
-					writable: false,
+					writable: writeToken !== undefined,
 				});
 				return;
 			}
@@ -316,7 +475,9 @@ export async function startStudioServer(
 					);
 				}
 				const bytes = await readFile(target.absolute);
-				send(res, 200, bytes, contentTypeFor(target.rel));
+				send(res, 200, bytes, contentTypeFor(target.rel), {
+					"X-Content-SHA256": sha256Hex(new Uint8Array(bytes)),
+				});
 				return;
 			}
 			case "/api/pixels": {
@@ -473,6 +634,7 @@ export async function startStudioServer(
 		url: `http://${STUDIO_HOST}:${port}/`,
 		port,
 		notify,
+		writeToken,
 		close: async () => {
 			watcher?.close();
 			clearInterval(heartbeat);

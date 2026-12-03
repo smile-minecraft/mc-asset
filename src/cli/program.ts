@@ -2361,14 +2361,15 @@ Examples:
 	program
 		.command("studio <path>")
 		.description(
-			"Serve a local read-only workbench on 127.0.0.1 that previews a texture, model, or resource pack and refreshes live on file changes.",
+			"Serve a local workbench on 127.0.0.1 that previews a texture, model, or resource pack live, with opt-in pixel editing.",
 		)
 		.addHelpText(
 			"after",
 			`
 Examples:
   mc-asset studio ./pack --open
-  mc-asset studio sprite.mcpx --port 4310`,
+  mc-asset studio sprite.mcpx --port 4310
+  mc-asset studio ./src --allow-write`,
 		)
 		.option(
 			"--port <n>",
@@ -2376,6 +2377,10 @@ Examples:
 			singleUseOption("--port"),
 		)
 		.option("--open", "Open the workbench in the default browser.")
+		.option(
+			"--allow-write",
+			"Enable pixel editing that writes .mcpx / .grid sources and GUI .mcmeta borders back to disk.",
+		)
 		.action(async (path: string, options: StudioOptions, command: Command) => {
 			const globals = command.optsWithGlobals<{ json?: boolean }>();
 			const code = await runStudio(

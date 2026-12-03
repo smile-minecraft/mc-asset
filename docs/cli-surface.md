@@ -510,10 +510,10 @@ With `--json`, stdout carries the standard success envelope `{"success":true,"re
 ### 12. Local preview workbench (`studio`)
 
 ```text
-mc-asset studio <path> [--port <n>] [--open]
+mc-asset studio <path> [--port <n>] [--open] [--allow-write]
 ```
 
-Starts a local, read-only web workbench for a texture, a model, or a whole resource pack, and keeps it in sync with the files on disk. `<path>` is a directory (the workbench root) or a single file (its directory becomes the root and the file opens first). The server binds `127.0.0.1` only; `--port` picks the port (default `0`, a free port chosen by the OS) and `--open` also opens the URL in the default browser. The URL is printed on stderr, the session runs until Ctrl+C, and, like `pack dev`, no JSON envelope is emitted because the session outlives any single result.
+Starts a local web workbench for a texture, a model, or a whole resource pack, and keeps it in sync with the files on disk. `<path>` is a directory (the workbench root) or a single file (its directory becomes the root and the file opens first). The server binds `127.0.0.1` only; `--port` picks the port (default `0`, a free port chosen by the OS) and `--open` also opens the URL in the default browser. The URL is printed on stderr, the session runs until Ctrl+C, and, like `pack dev`, no JSON envelope is emitted because the session outlives any single result.
 
 What the workbench shows:
 
@@ -524,9 +524,16 @@ What the workbench shows:
 
 Every change under the root (from an editor, an agent, or another `mc-asset` command) is pushed to the browser over Server-Sent Events and the open view re-renders; the asset list and pack findings refresh too.
 
+The workbench is read-only by default. `--allow-write` enables light touch-ups:
+
+- **`.mcpx` / `.grid` sources:** brush, eraser, color picker, and rectangle selection, with undo/redo (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) and single-key tools (B, E, I, M). Palette entries get a color control that recolors every pixel of that entry while keeping its symbol and role. Edits stay staged and previewed until **Write** (Ctrl/Cmd+S). Each stroke is a `drawLine` batch operation and a recolor is a selection-clipped `fillRect` per layer, so the write runs the standard [batch operations](#batch-operations-specification---operations) through the core engine, all-or-nothing, and replaces the file atomically in canonical form (comments and formatting are not kept). `.grid` files stay in `.grid` form and must remain a single layer; **+PNG** also writes `<name>.png` next to the source.
+- **Selection hand-off:** **Copy for agent** copies the file, the `rect:x,y,w,h` selection, and a ready-to-edit `fillRect` batch for `apply_asset_operations` or `--operations`.
+- **GUI nine-slice borders:** drag the four guides on the sprite (or focus one and use the arrow keys); the scaled preview follows, and **Write border** stores the new `gui.scaling.border` in the `.mcmeta`, keeping its other fields.
+- **Conflicts:** every write carries the sha256 of the bytes the edit started from. If an agent, an editor, or another command changed the file meanwhile, the write is refused with `409` and nothing is written; the workbench keeps your staged steps and offers to discard them or re-apply them on the new version.
+
 Safety:
 
-- Only `GET` requests are served; the workbench never writes.
+- Without `--allow-write` only `GET` requests are served and nothing is ever written. With it, the two write routes accept `POST` only when the `Origin` is the studio itself, the body is `application/json`, and the `X-MC-Asset-Token` header carries the random token generated at start-up and embedded in the page; anything else is refused before the body is read. Writes are serialized, re-check the hash right before replacing, and never replace a symbolic link.
 - Every file API takes a root-relative path. Absolute paths, drive letters, backslashes, empty, `.` and `..` segments are refused, and the real path (after following symbolic links) must stay inside the real root, so a link that points outside the root is refused as well. The asset list never follows directory links and hides file links that leave the root.
 - Requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding), or whose `Origin` is another site, are refused with `403`. The page is served with a strict Content-Security-Policy and no cross-origin headers.
 
