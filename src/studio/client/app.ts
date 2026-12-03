@@ -37,6 +37,7 @@ import {
 	type SurfacePicture,
 	type ViewerHost,
 	viewerKind,
+	viewMarkdown,
 	viewModel,
 	viewPng,
 	viewRasterSource,
@@ -126,6 +127,8 @@ export async function startStudioApp(
 		: { state: "idle" };
 	const memory = new Map<string, unknown>();
 	let disposers: (() => void)[] = [];
+	/** Extra paths the open view depends on (see `ViewerHost.watch`). */
+	let watchers: ((path: string) => boolean)[] = [];
 	let renderToken = 0;
 	let currentHost: ViewerHost | undefined;
 	/** Zoom of the picture on screen (fit resolves to a number here). */
@@ -393,6 +396,7 @@ export async function startStudioApp(
 		const token = ++renderToken;
 		for (const dispose of disposers) dispose();
 		disposers = [];
+		watchers = [];
 		surfaces.length = 0;
 		shownZoom = undefined;
 		showReadout(undefined);
@@ -457,6 +461,9 @@ export async function startStudioApp(
 			onDispose: (callback) => {
 				disposers.push(callback);
 			},
+			watch: (match) => {
+				watchers.push(match);
+			},
 			rasterExtras: extras,
 		};
 		currentHost = host;
@@ -465,6 +472,7 @@ export async function startStudioApp(
 			if (kind === "raster") await viewRasterSource(host);
 			else if (kind === "png") await viewPng(host);
 			else if (kind === "model") await viewModel(host);
+			else if (kind === "markdown") await viewMarkdown(host, entry.size);
 			else if (kind === "text") await viewText(host, entry.size);
 			else viewUnsupported(host);
 		} catch (error) {
@@ -778,7 +786,7 @@ export async function startStudioApp(
 								path === current ||
 								path === `${current}.mcmeta` ||
 								`${path}.mcmeta` === current ||
-								(viewerKind(current) === "model" && /\.(json|png)$/.test(path)),
+								watchers.some((match) => match(path)),
 						));
 				if (relevant) {
 					await render();

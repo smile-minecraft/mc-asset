@@ -32,6 +32,24 @@ export function assetKind(path: string): AssetKind {
 	return "other";
 }
 
+/**
+ * True when JSON text reads as a Java block/item model: an object with an
+ * `elements` array or a `parent` string. Used for `.json` files outside
+ * `models/`, which the workbench then offers to preview as a model.
+ */
+export function isModelDocument(text: string): boolean {
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return false;
+	}
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		return false;
+	const record = value as Record<string, unknown>;
+	return Array.isArray(record.elements) || typeof record.parent === "string";
+}
+
 /** Kinds that get a decoded pixel thumbnail in the tree. */
 export function hasThumbnail(kind: AssetKind): boolean {
 	return kind === "png" || kind === "grid" || kind === "mcpx";
