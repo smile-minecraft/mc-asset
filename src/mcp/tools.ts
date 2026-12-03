@@ -45,7 +45,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "recolor_asset",
 		description:
-			"Recolor an editable .mcpx source with a builtin material id, optionally limited to one region id, and return PNG bytes and/or the recolored source.",
+			"Recolor an editable .mcpx source or a flat PNG with a builtin material id (or family id), optionally limited to one region id and a selection, using a named style; returns PNG bytes and/or the recolored source with change counts.",
 		inputSchema: TOOL_INPUT_SCHEMAS.recolor_asset,
 	},
 	{
@@ -117,13 +117,13 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "preview_asset",
 		description:
-			"Preview an image in ascii, palette-map, scale, or nine-slice mode. Read-only except scale and nine-slice, which may write a PNG only to the explicit output path; never invents filenames.",
+			"Preview an image in ascii, palette-map, scale, or nine-slice mode, or build a contact-sheet from several images. Read-only except scale, nine-slice, and contact-sheet, which may write a PNG only to the explicit output path; never invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.preview_asset,
 	},
 	{
 		name: "animate_asset",
 		description:
-			"Run one animation subcommand (pack, unpack, reorder, resize, validate, or preview) over frames or a sprite sheet. Pack writes a sheet PNG only to the explicit output path and unpack, reorder, and resize write frames only to the explicit output directory; validate and preview return read-only reports.",
+			"Run one animation subcommand (pack, sweep, unpack, reorder, resize, validate, or preview) over frames or a sprite sheet. Pack and sweep write a sheet PNG only to the explicit output path and unpack, reorder, and resize write frames only to the explicit output directory; validate and preview return read-only reports.",
 		inputSchema: TOOL_INPUT_SCHEMAS.animate_asset,
 	},
 	{
@@ -147,7 +147,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "optimize_asset",
 		description:
-			"Losslessly optimize explicit PNG inputs without rewriting sources.",
+			"Losslessly optimize explicit PNG inputs (inputPaths, 1-256 files) or a directory (inputDir, up to 4096 PNGs, optional recursive), without rewriting sources. Keep the smallest exact encoding with mode auto (default), or force rgba, rgb, grayscale, grayscale-alpha, or indexed; a forced mode that cannot hold the pixels exactly is refused. dryRun plans without writing; outputPath (one explicit input) or outputDir (an existing directory) selects the PNG destination, otherwise bytes are embedded. Never accepts force, mkdir, or in-place writes.",
 		inputSchema: TOOL_INPUT_SCHEMAS.optimize_asset,
 	},
 	{
@@ -165,13 +165,13 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "style_asset",
 		description:
-			"List the builtin style presets, show one resolved style (builtin id or a .style.json path with its extends chain), export a family palette as .mcpx, or write a new .style.json document. Style files are read-only inputs except for create and export-palette, which write only their explicit output path.",
+			"Run one style subcommand: list the builtin style presets, show one resolved style (builtin id or a .style.json path with its extends chain), export-palette a family palette as .mcpx, create a new .style.json document, lint one raster image against a style, or audit a texture family. Style files are read-only inputs except create and export-palette, which write only their explicit output path.",
 		inputSchema: TOOL_INPUT_SCHEMAS.style_asset,
 	},
 	{
 		name: "pack_asset",
 		description:
-			"Create a resource pack project: init writes the project document, the pack root metadata for the pinned release version, a 64x64 placeholder icon, and the assets directory skeleton in one preflighted batch. An occupied target refuses the whole batch and reports every conflicting path; nothing is overwritten. The project document is written once and then read only.",
+			"Resource pack projects with six modes: init writes the project document, pack root metadata for the pinned release version, a 64x64 placeholder icon, and the assets directory skeleton in one preflighted batch; build executes recipe-driven asset builds; catalog lists textures with families; extract copies assets/ entries; check merges pack validation with per-texture style fixes; package writes a reproducible zip. An occupied target refuses the whole batch and reports every conflicting path; nothing is overwritten. The project document is written once in init and then read only.",
 		inputSchema: TOOL_INPUT_SCHEMAS.pack_asset,
 	},
 	{
