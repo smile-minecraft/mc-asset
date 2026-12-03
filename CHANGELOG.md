@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Package entry points are declared with `package.json` `exports`: import the library from `mc-asset` or the browser-safe entry from `mc-asset/browser`. Deep imports such as `mc-asset/dist/index.js` are no longer supported and fail to resolve, so existing consumers must switch to the declared entry points; `mc-asset/package.json` stays importable, and the CLI launcher keeps its `bin` path.
 - Documentation tooling: `scripts/generate-llms.mjs` derives `llms.txt` and `llms-full.txt` deterministically from the English README and `docs/`, with a `generate:llms` script; `scripts/check-docs.mjs` now fails when those generated files drift and when a Traditional or Simplified Chinese README or doc loses a key section or command marker. The lagging Chinese pages now cover `--watch`, `--toolsets`, `mcp config`, shell completion, and inline PNG image blocks.
 
 ## [0.6.0] - 2026-11-16
