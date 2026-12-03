@@ -63,6 +63,7 @@ const EXPECTED_GROUPS: Readonly<Record<string, string>> = {
 	inspect: "Validation",
 	mcp: "Agent Interface",
 	help: "Agent Interface",
+	completion: "Agent Interface",
 	optimize: "Optimization & Models",
 	compare: "Validation",
 };
@@ -181,7 +182,7 @@ export const HELP_CASES: HelpCase[] = [
 			for (const [name, heading] of Object.entries(EXPECTED_GROUPS)) {
 				check.equal(groups.get(name), heading, `${name} group`);
 			}
-			check.equal(groups.size, 32, "31 commands plus the help command");
+			check.equal(groups.size, 33, "31 commands, completion, and help");
 		},
 	},
 	{

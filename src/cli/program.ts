@@ -14,6 +14,7 @@ import { type AnimateOptions, runAnimate } from "./cmd-animate.ts";
 import { type BuildOptions, runBuild } from "./cmd-build.ts";
 import { type CleanupOptions, runCleanup } from "./cmd-cleanup.ts";
 import { type CompareCliOptions, runCompare } from "./cmd-compare.ts";
+import { runCompletion } from "./cmd-completion.ts";
 import {
 	type EntityCliOptions,
 	type EntityMode,
@@ -294,6 +295,7 @@ const HELP_GROUP_BY_COMMAND: Readonly<Partial<Record<string, string>>> = {
 	animate: HELP_GROUPS.ANIMATION,
 	inspect: HELP_GROUPS.VALIDATION,
 	mcp: HELP_GROUPS.AGENT_INTERFACE,
+	completion: HELP_GROUPS.AGENT_INTERFACE,
 	optimize: HELP_GROUPS.OPTIMIZATION_MODELS,
 	compare: HELP_GROUPS.VALIDATION,
 	mcmeta: HELP_GROUPS.ANIMATION,
@@ -2115,6 +2117,18 @@ Examples:
 				);
 			},
 		);
+
+	program
+		.command("completion <shell>")
+		.description("Print a shell completion script (bash, zsh, or fish).")
+		.action(async (shell: string, _options: unknown, command: Command) => {
+			const globals = command.optsWithGlobals<{ json?: boolean }>();
+			process.exitCode = await runCompletion(
+				shell,
+				globals.json === true,
+				streams,
+			);
+		});
 
 	for (const command of program.commands) {
 		const group = HELP_GROUP_BY_COMMAND[command.name()];

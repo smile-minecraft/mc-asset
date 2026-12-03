@@ -18,6 +18,7 @@
   - [8. Model Context Protocol (MCP) Server](#8-model-context-protocol-mcp-server)
   - [9. PNG Optimization & Java Models](#9-png-optimization--java-models)
   - [10. Entity textures, equipment, fonts and particles](#10-entity-textures-equipment-fonts-and-particles)
+  - [11. Shell completion](#11-shell-completion)
   - [Recipe steps and validation coverage](#recipe-steps-and-validation-coverage)
 - [Batch Operations Specification (`--operations`)](#batch-operations-specification---operations)
 - [Exit Code Registry](#exit-code-registry)
@@ -432,6 +433,16 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 - A font spec lists icons and their image paths, metrics and code points. Icons are grouped by height and ascent; use `--atlas` for one group or `--output-dir` for multiple groups. The definition and character table require explicit paths. A particle input is one PNG or `.mcpx` frame, or a directory of frames sorted by UTF-8 filename bytes. Sprite names use the sorted index. Adding frames may renumber sprites, and old files are not deleted. The particle id is not checked against a vanilla tree.
 - Blockbench exchange supports Java Block/Item projects containing cubes. Import extracts embedded PNGs under `--textures`; export uses repeatable `--texture` mappings. Compressed projects and non-cube elements are refused. Conversion does not establish in-game appearance.
 - New errors include `ENTITY_LAYOUT_INVALID`, `ENTITY_LAYOUT_UNSUPPORTED_VERSION`, `ENTITY_LAYOUT_OVERLAP`, `ENTITY_TEXTURE_SIZE_MISMATCH`, `EQUIPMENT_INVALID`, `EQUIPMENT_VERSION_UNSUPPORTED`, `FONT_INVALID`, `FONT_CODEPOINT_CONFLICT`, `FONT_UNSUPPORTED_VERSION`, `BBMODEL_UNSUPPORTED_FORMAT`, `BBMODEL_UNSUPPORTED_VERSION`, `BBMODEL_INVALID_DOCUMENT`, `BBMODEL_INVALID_TEXTURE`, and `BBMODEL_MISSING_TEXTURE`.
+
+### 11. Shell completion
+
+```text
+mc-asset completion <bash|zsh|fish> [--json]
+```
+
+Prints a deterministic, dependency-free completion script for the named shell to stdout. Source it from a shell profile (`source <(mc-asset completion bash)`), place the zsh output on the `fpath` as `_mc-asset`, or save the fish output as `~/.config/fish/completions/mc-asset.fish`. The scripts cover all 31 pre-existing top-level commands plus `completion` itself, and suggest `--json`, `--profile`, `--material`, `--preset`, `--minecraft-version`, `--force`, `--mkdir`, `--output`, and `--output-dir`. They hold no machine-specific state, so the same shell always produces byte-identical output.
+
+With `--json`, stdout carries the standard success envelope `{"success":true,"result":{"shell":"bash","script":"..."}}` instead of a directly sourceable script. An unsupported shell is `INVALID_ARGUMENT` (exit 2): plain output logs `error [INVALID_ARGUMENT] ...`, while `--json` emits the standard error envelope with `error.code` and `error.details.shell`. No script bytes are emitted on failure.
 
 ### Recipe steps and validation coverage
 
