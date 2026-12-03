@@ -71,12 +71,21 @@ export function buildParentModel(
 	};
 }
 
+/**
+ * Every model position in an `items/*.json` definition decodes as an item
+ * model node, so a plain model id is written as the one-node object the
+ * client's dispatch codec reads; a bare string is not a node.
+ */
+function itemModelNode(model: string): Record<string, unknown> {
+	return { type: "minecraft:model", model };
+}
+
 /** Build an item definition with a simple single model. */
 export function buildSimpleItemDefinition(
 	options: SimpleItemDefinitionOptions,
 ): Record<string, unknown> {
 	return {
-		model: { type: "minecraft:model", model: options.model },
+		model: itemModelNode(options.model),
 	};
 }
 
@@ -90,9 +99,9 @@ export function buildSelectItemDefinition(
 			property: options.property ?? "minecraft:display_context",
 			cases: options.cases.map((entry) => ({
 				when: [...entry.when],
-				model: entry.model,
+				model: itemModelNode(entry.model),
 			})),
-			fallback: options.fallback,
+			fallback: itemModelNode(options.fallback),
 		},
 	};
 }
@@ -105,8 +114,8 @@ export function buildConditionItemDefinition(
 		model: {
 			type: "minecraft:condition",
 			property: options.property ?? "minecraft:damaged",
-			on_true: options.on_true,
-			on_false: options.on_false,
+			on_true: itemModelNode(options.on_true),
+			on_false: itemModelNode(options.on_false),
 		},
 	};
 }
@@ -121,9 +130,9 @@ export function buildRangeDispatchItemDefinition(
 			property: options.property ?? "minecraft:damage",
 			entries: options.entries.map((entry) => ({
 				threshold: entry.threshold,
-				model: entry.model,
+				model: itemModelNode(entry.model),
 			})),
-			fallback: options.fallback,
+			fallback: itemModelNode(options.fallback),
 		},
 	};
 }

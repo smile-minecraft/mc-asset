@@ -42,6 +42,16 @@ export interface ItemSkip {
 	rawType: string;
 }
 
+/**
+ * A model node position holding something other than a node object. The
+ * client decodes these positions with a dispatch codec, so a bare model id
+ * string is a document the game refuses to load, not a shorthand.
+ */
+export interface ItemNodeBroken {
+	fieldPath: string;
+	reason: string;
+}
+
 export interface ModelUsage {
 	items: boolean;
 	blockstates: boolean;
@@ -252,10 +262,18 @@ function walkItemNode(
 	path: string,
 	refs: ItemRef[],
 	skips: ItemSkip[],
+	broken: ItemNodeBroken[],
+	nodePosition: boolean,
 ): void {
 	if (typeof node === "string") {
 		if (node.trim() !== "" && !node.startsWith("#")) {
 			refs.push({ fieldPath: path, value: node });
+		}
+		if (nodePosition) {
+			broken.push({
+				fieldPath: path,
+				reason: `a model node must be an object with a "type", not a bare string`,
+			});
 		}
 		return;
 	}
@@ -294,21 +312,36 @@ function walkItemNode(
 	}
 	switch (split.name) {
 		case "model": {
-			walkItemNode(node.model, `${path}.model`, refs, skips);
+			// `model.model` names a model file: a string is the only shape here.
+			walkItemNode(node.model, `${path}.model`, refs, skips, broken, false);
 			return;
 		}
 		case "composite": {
 			const models = node.models;
 			if (Array.isArray(models)) {
 				for (let index = 0; index < models.length; index += 1) {
-					walkItemNode(models[index], `${path}.models[${index}]`, refs, skips);
+					walkItemNode(
+						models[index],
+						`${path}.models[${index}]`,
+						refs,
+						skips,
+						broken,
+						true,
+					);
 				}
 			}
 			return;
 		}
 		case "condition": {
-			walkItemNode(node.on_true, `${path}.on_true`, refs, skips);
-			walkItemNode(node.on_false, `${path}.on_false`, refs, skips);
+			walkItemNode(node.on_true, `${path}.on_true`, refs, skips, broken, true);
+			walkItemNode(
+				node.on_false,
+				`${path}.on_false`,
+				refs,
+				skips,
+				broken,
+				true,
+			);
 			return;
 		}
 		case "select": {
@@ -322,11 +355,20 @@ function walkItemNode(
 							`${path}.cases[${index}].model`,
 							refs,
 							skips,
+							broken,
+							true,
 						);
 					}
 				}
 			}
-			walkItemNode(node.fallback, `${path}.fallback`, refs, skips);
+			walkItemNode(
+				node.fallback,
+				`${path}.fallback`,
+				refs,
+				skips,
+				broken,
+				true,
+			);
 			return;
 		}
 		case "range_dispatch": {
@@ -340,11 +382,20 @@ function walkItemNode(
 							`${path}.entries[${index}].model`,
 							refs,
 							skips,
+							broken,
+							true,
 						);
 					}
 				}
 			}
-			walkItemNode(node.fallback, `${path}.fallback`, refs, skips);
+			walkItemNode(
+				node.fallback,
+				`${path}.fallback`,
+				refs,
+				skips,
+				broken,
+				true,
+			);
 			return;
 		}
 		case "special": {
@@ -369,21 +420,28 @@ function walkItemNode(
  * Item model tree references under an items definition `model` field.
  * Only `minecraft` (or missing) namespaces run vanilla semantics; foreign
  * namespaces and unknown types become coverage skips, never accusations.
- * Tag (`#`) leaves stay silent. `special` contributes its `base` model
- * reference plus one renderer-fields skip; nested renderer fields are
- * never interpreted.
+ * The definition root and every `models`, `on_true`, `on_false`,
+ * `cases[].model`, `entries[].model`, and `fallback` child is a model node
+ * position, so a bare string there is recorded as broken while still
+ * contributing its reference — a missing target is reported as well.
+ * Model-reference fields (`model.model`, `special.base`) take a string by
+ * definition, and tag (`#`) leaves there stay silent. `special` contributes
+ * its `base` model reference plus one renderer-fields skip; nested renderer
+ * fields are never interpreted.
  */
 export function collectItemModelRefs(modelNode: unknown): {
 	refs: ItemRef[];
 	skips: ItemSkip[];
+	broken: ItemNodeBroken[];
 } {
 	const refs: ItemRef[] = [];
 	const skips: ItemSkip[] = [];
+	const broken: ItemNodeBroken[] = [];
 	if (modelNode === undefined) {
-		return { refs, skips };
+		return { refs, skips, broken };
 	}
-	walkItemNode(modelNode, "model", refs, skips);
-	return { refs, skips };
+	walkItemNode(modelNode, "model", refs, skips, broken, true);
+	return { refs, skips, broken };
 }
 
 export interface ModelDocView {

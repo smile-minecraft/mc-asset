@@ -2807,6 +2807,92 @@ export const PACK_CASES: PackCase[] = [
 		},
 	},
 	{
+		name: "red: items bare model strings at node positions are broken references with field paths",
+		run: async (check) => {
+			await withPackDir(async (dir) => {
+				await writePackFile(
+					dir,
+					"assets/testpack/models/item/a.json",
+					modelJson({ textures: {} }),
+				);
+				await writePackFile(
+					dir,
+					"assets/testpack/items/select.json",
+					modelJson({
+						model: {
+							type: "minecraft:select",
+							property: "minecraft:display_context",
+							cases: [{ when: "gui", model: "testpack:item/a" }],
+							fallback: "testpack:item/a",
+						},
+					}),
+				);
+				const report = await scanPack(dir, VERSIONED);
+				check.equal(report.verdict, "fail", "bare model strings fail");
+				const broken = report.findings.filter(
+					(f) => f.code === "PACK_BROKEN_REFERENCE",
+				);
+				check.equal(broken.length, 2, "one finding per node position");
+				check.ok(
+					broken.some((f) => f.message.includes('"model.cases[0].model"')),
+					"the case field path is named",
+				);
+				check.ok(
+					broken.some((f) => f.message.includes('"model.fallback"')),
+					"the fallback field path is named",
+				);
+				check.equal(
+					report.findings.filter((f) => f.level === "error").length,
+					2,
+					"the shape errors are the only errors",
+				);
+			});
+		},
+	},
+	{
+		name: "red: items bare model strings keep the missing-model reference finding",
+		run: async (check) => {
+			await withPackDir(async (dir) => {
+				await writePackFile(
+					dir,
+					"assets/testpack/models/item/a.json",
+					modelJson({ textures: {} }),
+				);
+				await writePackFile(
+					dir,
+					"assets/testpack/items/broken.json",
+					modelJson({
+						model: {
+							type: "minecraft:condition",
+							property: "minecraft:damaged",
+							on_true: "testpack:item/absent",
+							on_false: "testpack:item/a",
+						},
+					}),
+				);
+				const report = await scanPack(dir, VERSIONED);
+				check.equal(report.verdict, "fail", "the shape error fails");
+				check.ok(
+					report.findings.some(
+						(f) =>
+							f.code === "PACK_BROKEN_REFERENCE" &&
+							f.message.includes('"model.on_true"'),
+					),
+					"the shape error names the node position",
+				);
+				check.ok(
+					report.findings.some(
+						(f) =>
+							f.code === "PACK_BROKEN_REFERENCE" &&
+							f.message.includes("testpack:item/absent") &&
+							f.message.includes("has no model"),
+					),
+					"the bare string is still resolved as a reference",
+				);
+			});
+		},
+	},
+	{
 		name: "red: items special.base missing model is diagnosed with coverage",
 		run: async (check) => {
 			await withPackDir(async (dir) => {

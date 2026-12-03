@@ -1384,7 +1384,10 @@ function pushItemSkip(
  * node semantics; foreign namespaces and unknown types become coverage
  * skips, never accusations. `special.base` names a model file through the
  * shared resolver; nested renderer fields stay uninterpreted with one
- * coverage skip each.
+ * coverage skip each. A model node position holding a bare string is a
+ * broken reference: the client decodes those positions with a dispatch
+ * codec and cannot read a string as a node. The string still resolves as a
+ * reference, so a missing target is reported in the same pass.
  */
 function checkItemModelDefinitions(
 	state: ScanState,
@@ -1410,7 +1413,7 @@ function checkItemModelDefinitions(
 		if (doc === undefined || !isRecord(doc)) {
 			continue;
 		}
-		const { refs, skips } = collectItemModelRefs(doc.model);
+		const { refs, skips, broken } = collectItemModelRefs(doc.model);
 		for (const skip of skips) {
 			pushItemSkip(
 				rel,
@@ -1445,6 +1448,16 @@ function checkItemModelDefinitions(
 			if (!ok && state.errorFiles.has(rel)) {
 				break;
 			}
+		}
+		for (const entry of broken) {
+			push(
+				state.findings,
+				"PACK_BROKEN_REFERENCE",
+				"error",
+				`"${rel}" has a broken item model node at "${entry.fieldPath}": ${entry.reason}.`,
+				rel,
+			);
+			state.errorFiles.add(rel);
 		}
 	}
 }

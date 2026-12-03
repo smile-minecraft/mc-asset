@@ -46,6 +46,7 @@ export { scanPack } from "./pack.ts";
 export type {
 	BlockstateBroken,
 	BlockstateRef,
+	ItemNodeBroken,
 	ItemRef,
 	ItemSkip,
 	ModelDocView,
