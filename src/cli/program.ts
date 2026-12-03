@@ -1735,6 +1735,18 @@ Examples:
 		.option("--columns <N>", "Grid column count (required with grid).")
 		.option("--ascii", "Sheet pixels as a .grid-compatible ASCII document.")
 		.option(
+			"--format <format>",
+			"Preview format: sheet (default) or a playable APNG.",
+		)
+		.option(
+			"--scale <N>",
+			"Nearest-neighbour scale from 1 to 16 for APNG frames (default 1).",
+		)
+		.option(
+			"--mcmeta <path>",
+			"Explicit .mcmeta for APNG timing, frame order, and interpolation.",
+		)
+		.option(
 			"--output <path>",
 			"Optional sheet PNG; without it nothing is written.",
 		)

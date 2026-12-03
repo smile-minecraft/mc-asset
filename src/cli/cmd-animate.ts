@@ -3,6 +3,7 @@ import { join as joinPath } from "node:path";
 import { addLayer, createCanvas, replaceLayerPixels } from "../core/canvas.ts";
 import { McAssetError } from "../core/errors.ts";
 import {
+	buildApngPreviewFrames,
 	createFrameSet,
 	describeFrameSet,
 	frameFileName,
@@ -14,6 +15,7 @@ import {
 	parseFrameOutputFormat,
 	parseFrameSize,
 	parseGridColumns,
+	parsePreviewScale,
 	reorderFrames,
 	resizeFrameSet,
 	unpackSheetToFrameSet,
@@ -38,6 +40,7 @@ import {
 } from "../core/sweep.ts";
 import type { ResizeMode } from "../core/transform.ts";
 import type { PixelCanvas } from "../core/types.ts";
+import { encodeApng } from "../io/apng.ts";
 import { decodePng, encodePng } from "../io/png.ts";
 import { parseMcpx } from "../mcpx/index.ts";
 import { resolveStyle } from "../style/load.ts";
@@ -109,6 +112,27 @@ export interface AnimateOptions {
 	outputMcmeta?: string | undefined;
 	/** unpack: per-frame output format, mcpx by default. */
 	format?: string | undefined;
+	/** preview: nearest-neighbour scale for APNG frames, 1 to 16. */
+	scale?: string | undefined;
+}
+
+export type PreviewFormat = "sheet" | "apng";
+
+const PREVIEW_FORMATS: readonly PreviewFormat[] = ["sheet", "apng"];
+
+/** Parse preview --format: the omitted value keeps the historical sheet. */
+export function parsePreviewFormat(raw: string | undefined): PreviewFormat {
+	if (raw === undefined || raw === "") {
+		return "sheet";
+	}
+	if (!(PREVIEW_FORMATS as ReadonlyArray<string>).includes(raw)) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`Unknown preview format "${raw}". Formats: sheet, apng.`,
+			{ format: raw, supported: [...PREVIEW_FORMATS] },
+		);
+	}
+	return raw as PreviewFormat;
 }
 
 /** Byte-lexicographic order per section 100.3 (UTF-8 bytes, not UTF-16 units). */
@@ -709,15 +733,24 @@ async function runPreview(
 	streams: OutputStreams,
 ): Promise<number> {
 	const ascii = options.ascii === true;
+	const apngBytesToStdout =
+		options.format === "apng" &&
+		(options.output === undefined || options.output === "");
 	const route = routeStreams({
 		json: globalJson,
-		stdoutArtifact: ascii && !globalJson,
+		stdoutArtifact: (ascii || apngBytesToStdout) && !globalJson,
 	});
 	try {
 		const profile = parseProfile(options.profile);
 		rejectFileFlags(options, "preview");
-		const layout = parseAnimationLayout(options.layout);
-		const columns = parseGridColumns(layout, options.columns);
+		const format = parsePreviewFormat(options.format);
+		if (ascii && format === "apng") {
+			throw new McAssetError(
+				"ARGUMENT_CONFLICT",
+				"animate preview --ascii cannot be combined with --format apng.",
+				{ ascii: true, format: "apng" },
+			);
+		}
 		if (options.framesDir === undefined || options.framesDir === "") {
 			throw new McAssetError(
 				"INVALID_ARGUMENT",
@@ -726,7 +759,6 @@ async function runPreview(
 		}
 		const loaded = await loadFramesDir(options.framesDir);
 		const frameSet = createFrameSet(loaded.frames);
-		const sheet = packFrameSet(frameSet, layout, columns);
 		const frameList = frameSet.frames.map((_, index) => ({ index }));
 		const outputPath =
 			options.output === undefined || options.output === ""
@@ -735,6 +767,69 @@ async function runPreview(
 		if (outputPath !== undefined) {
 			assertMinecraftOutputPath(profile, outputPath);
 		}
+		if (format === "apng") {
+			const scale = parsePreviewScale(options.scale);
+			const animation =
+				options.mcmeta === undefined || options.mcmeta === ""
+					? undefined
+					: await readAnimationMcmeta(options.mcmeta);
+			const apngFrames = buildApngPreviewFrames(frameSet, animation, scale);
+			const apngWidth = frameSet.frameWidth * scale;
+			const apngHeight = frameSet.frameHeight * scale;
+			const bytes = encodeApng({
+				width: apngWidth,
+				height: apngHeight,
+				frames: apngFrames,
+			});
+			const written =
+				outputPath === undefined
+					? undefined
+					: await writeApngImage(bytes, outputPath, options);
+			if (written === undefined && !globalJson) {
+				emitArtifact(bytes, streams, route);
+			}
+			const report = {
+				command: "animate",
+				mode: "preview",
+				profile,
+				frameCount: frameSet.frames.length,
+				frameWidth: frameSet.frameWidth,
+				frameHeight: frameSet.frameHeight,
+				frames: frameList,
+				format: "apng" as const,
+				scale,
+				apngWidth,
+				apngHeight,
+				apngFrameCount: apngFrames.length,
+				apng: apngFrames.map((frame) => ({
+					sourceIndex: frame.sourceIndex,
+					...(frame.blendIndex !== undefined
+						? { blendIndex: frame.blendIndex }
+						: {}),
+					blendStep: frame.blendStep,
+					timeTicks: frame.timeTicks,
+					delayNum: frame.delayNum,
+					delayDen: frame.delayDen,
+				})),
+				...(written !== undefined ? { output: written } : {}),
+				warnings: loaded.warnings,
+			};
+			if (globalJson) {
+				emitEnvelope(successEnvelope(report), streams, route);
+			} else {
+				emitLog(
+					`ok animate mode=preview profile=${profile} frames=${frameSet.frames.length} format=apng scale=${scale} apngFrames=${apngFrames.length}${written !== undefined ? ` output=${written}` : ""}`,
+					streams,
+					route,
+				);
+				emitHumanWarnings(loaded.warnings, streams, route);
+			}
+			return 0;
+		}
+		// Only the sheet and ASCII paths need a layout or a packed sheet.
+		const layout = parseAnimationLayout(options.layout);
+		const columns = parseGridColumns(layout, options.columns);
+		const sheet = packFrameSet(frameSet, layout, columns);
 		if (ascii) {
 			const doc = buildAsciiDoc([], sheet.pixels, sheet.width, sheet.height);
 			if (globalJson) {
@@ -821,6 +916,25 @@ async function writeSheetImage(
 	await preflightArtifactTargets(resolved, { mkdir: options.mkdir });
 	await writeArtifactPayloads(
 		[{ targets: resolved.pngFiles, data: pngBytes }],
+		options.mkdir,
+	);
+	return outputPath;
+}
+
+/** Write the assembled APNG through the same target guards as a sheet PNG. */
+async function writeApngImage(
+	bytes: Uint8Array,
+	outputPath: string,
+	options: AnimateOptions,
+): Promise<string> {
+	const resolved: ResolvedArtifacts = {
+		pngStdout: false,
+		pngFiles: [{ path: outputPath, force: options.force === true }],
+		mcpxFiles: [],
+	};
+	await preflightArtifactTargets(resolved, { mkdir: options.mkdir });
+	await writeArtifactPayloads(
+		[{ targets: resolved.pngFiles, data: bytes }],
 		options.mkdir,
 	);
 	return outputPath;
