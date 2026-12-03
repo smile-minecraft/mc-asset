@@ -15,11 +15,9 @@ function textResult(value: object): McpTextResult {
 }
 
 /**
-/**
  * Same shape as the errorResult in handlers.ts. MCP exposes force and mkdir
  * as input fields, not CLI flags, so the CLI flag sentences stay out of the
  * frozen messages. The optional hint uses the shared table and conditions.
- */
  */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {

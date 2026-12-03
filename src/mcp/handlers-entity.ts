@@ -6,11 +6,9 @@ import type { McpTextResult } from "./handlers.ts";
 import type { EntityAssetInput } from "./schema.ts";
 
 /**
-/**
  * MCP exposes force and mkdir as input fields, not CLI flags, so the CLI
  * flag sentences stay out of the frozen messages. The optional hint uses the
  * shared table and conditions as every surface.
- */
  */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {
