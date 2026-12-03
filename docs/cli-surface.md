@@ -71,7 +71,7 @@ All commands that produce or modify files adhere to strict path and safety rules
 
 ## Watch Mode (`--watch`)
 
-`render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below.
+`render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below. `pack dev` is the pack-project form of the same loop: it always watches, and adds an optional safe mirror into a resource pack directory (see the pack section).
 
 - **Debounce and serialization**: filesystem events are coalesced in a 100 ms window; a change arriving while a run is in progress queues exactly one later run, so runs never overlap.
 - **Failure policy**: a failing run is logged and watching continues; a failed run never changes the final exit code. `SIGINT` closes every watcher, cancels pending work, and exits 0.
@@ -92,6 +92,7 @@ All commands that produce or modify files adhere to strict path and safety rules
 | `build [source]` | `.mcpx` source file or stdin (`--stdin`) | PNG and/or `.mcpx` | Builds editable source files into textures or re-serializes source. |
 | `pack init <dir>` | None | Project skeleton | Creates the project document, pack root metadata, placeholder icon, and the resource pack directories. |
 | `pack build` | Project document (`mc-asset.pack.json`), recipes | Resource pack textures, item definitions, and lockfile | Builds a pack project from its recipes, tracking outputs with a lockfile. |
+| `pack dev [dir]` | Pack project sources | Incremental rebuilds and an optional mirrored pack | Watches the project, debounces source changes, and optionally mirrors the built pack into a resource pack directory. |
 | `pack catalog` | Vanilla tree containing `assets/` | Read-only texture listing | Lists textures with category, size, animation flag, and mask family. |
 | `pack extract` | Caller-specified client jar | Copied `assets/` files | Extracts only `assets/` entries into an output directory. |
 | `pack check` | Project document (`mc-asset.pack.json`) | Read-only verdict with fix list | Merges pack validation and style measurement with an ordered fix list. |
@@ -106,6 +107,7 @@ build  [source] [--stdin] [--output <png>] [--source <mcpx>] [--stdout] [--opera
 pack init <dir> --namespace <ns> --minecraft-version <version> [--name <name>] [--description <text>]
        [--style <id|path>] [--resource-pack-version <N>] [--allow-minecraft-namespace]
 pack build [--project <file>] [--recipe <file>] [--dry-run] [--json]
+pack dev [dir] [--project <file>] [--recipe <file>] [--sync-to <dir>]
 pack catalog --vanilla <path> [--category <c>] [--page <n>] [--page-size <n>] [--include-families] [--json]
 pack extract --jar <path> --output-dir <dir> [--force] [--mkdir]
 pack check [--project <file>] [--vanilla <path>] [--minecraft-version <v>] [--json]
@@ -121,6 +123,8 @@ pack fix <dir> [--metadata] [--naming] [--optimize] [--minecraft-version <v>] [-
 - `namespace: minecraft` overrides the game's own assets, so it needs `--allow-minecraft-namespace`; without it the call is `PACK_PROJECT_INVALID` naming `namespace`.
 - The placeholder icon is an original 64x64 motif painted from integer geometry (a checker field, a bordered plate, and a diamond mark), so the same request always writes the same bytes.
 - `pack build [--project <file>] [--recipe <file>] [--dry-run]` builds the pack project from its recipes. `--project` specifies the project document and defaults to `./mc-asset.pack.json` (the only implicit path in the toolchain; all other paths must be explicit). `--recipe` targets a single recipe file; when omitted, every `*.recipe.json` in `recipeDir` is read in byte-sorted order.
+- `pack dev [dir]` runs `pack build` once, then re-runs it whenever a source inside the project changes. `--project` and `--recipe` select the same inputs as `pack build`; the optional directory argument is a shorthand for `--project <dir>/mc-asset.pack.json`. It watches the project directory recursively, so the project document, recipes, `.mcpx` / `.grid` sources, textures, and models all fire. The lockfile, the configured output directory, and the sync target are excluded so a rebuild never triggers itself. Source bursts share one debounce window and runs are serialized exactly like other watch commands; each run prints elapsed milliseconds, the planned and completed output counts, and, with `--sync-to`, the mirror counts.
+- `--sync-to <dir>` mirrors the built output directory into a Minecraft resource pack directory. The target must not overlap the build output, must not be a symbolic link, and must be empty or already carry a `.mc-asset-dev.json` marker; an unmarked directory with other files is refused so foreign content is never overwritten. The marker lists the byte-sorted relative paths this tool manages: each sync writes those paths atomically, removes only paths that were managed by the previous run and are no longer in the build output, and writes the marker last as the commit record. Paths are resolved with case-preserving realpath and checked to stay inside the target; symlinked parents, symlinked managed files, and manifest entries that climb out with `..` are refused before anything is written. A build or sync failure is logged and the watch stays alive; the target keeps its last successful version until a corrected source rebuilds and re-syncs. The game reload is left to the player (F3+T). `pack dev` reports progress on stderr under `--json` and emits no envelope, because the session outlives any single result.
 - Build execution runs in three stages:
   1. *Parse & Plan*: Reads the project document, recipes, resolved style, lockfile (`mc-asset.lock.json`), and source files; expands variables, resolves palettes and outlines, and validates all planned outputs in memory without writing any bytes.
   2. *Classify*: Compares each planned output against the lockfile and disk state into four judgements: `new` (not in lock, not on disk; planned for write), `own-clean` (in lock with matching output hash; skipped if input hash is unchanged, or planned for rewrite if input hash changed), `own-modified` (in lock but disk file output hash differs; user-modified conflict), and `foreign` (not in lock but file exists on disk; conflict). If any output is `own-modified` or `foreign`, the entire batch is refused with `PACK_BUILD_CONFLICT` (exit 4), writing nothing and listing all conflicting paths in `details.conflicts`.
@@ -231,7 +235,7 @@ pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <fi
 |---|---|---|---|
 | `tile <input>` | PNG, JPEG, WebP, `.mcpx` | Report only, or PNG | Seam analysis, edge repetition analysis, or tile fix/preview. |
 | `generate <pattern>` | None | PNG and/or `.mcpx` | Deterministic procedural texture generator. |
-| `preview <input>` | PNG, JPEG, WebP, `.mcpx` | Report only, or PNG | ASCII preview, palette map, 9-slice guide, nearest upscale, or contact sheet. |
+| `preview <input>` | PNG, JPEG, WebP, `.mcpx` | Report only, or PNG | ASCII preview, palette map, 9-slice guide, nearest upscale, contact sheet, block/inventory context, or a side-by-side reference comparison. |
 | `gui-scale <input>` | PNG, JPEG, WebP, `.mcpx` | PNG | Scales a GUI sprite to an explicit target size with the mcmeta stretch/tile/nine_slice mapping. |
 
 ```text
@@ -241,6 +245,11 @@ generate <pattern> --size <N|WxH> --palette <name|path> --seed <int>
                   [--output <png>] [--source <mcpx>] [--stdout] <file flags>
 preview  <input> --ascii | --palette-map | --scale <N> | --nine-slice --mcmeta <path>
                   [--output <png>] [--stdout] <file flags>
+preview  <input> --context <block|inventory> [--neighbor <path>]...
+                  [--context-backfill <gray|procedural>] [--seed <int>]
+                  [--view-scale <N>] [--output <png> | --stdout] <file flags>
+preview  <input> --compare-with <reference.png> [--view-scale <N>]
+                  [--output <png> | --stdout] <file flags>
 preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
                   [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
 gui-scale <input> --size <N|WxH> [--mcmeta <path>]
@@ -254,6 +263,8 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
   - `--palette-map`: Emits JSON palette indexing.
   - `--scale <N>`: Nearest-neighbor upscale PNG output.
   - `--nine-slice`: Evaluates GUI 9-slice borders from `.mcmeta` with visual guides.
+  - `--context <block|inventory>`: Synthesizes a scene around the input sprite. `block` tiles the sprite as the centre cell of a 3x3 ring; `--neighbor <path>` supplies ring images in row-major order (north-west, north, north-east, west, east, south-west, south, south-east) and may repeat up to eight times, with unfilled cells taken from `--context-backfill`. The eight images fill the north-west, north, north-east, west, east, south-west, south, and south-east cells of the 3x3 grid in that order; the centre cell is always the input sprite. `inventory` draws the sprite inside a beveled 18x18 slot with a 16x16 inner cell, and refuses `--neighbor` as `ARGUMENT_CONFLICT`. `--context-backfill` accepts `gray` (flat `#808080`, the default) or `procedural` (2x2 cells of two gray tones from the frozen xorshift32 stream); `--seed` (unsigned 32-bit integer, default 0) keys that stream. `--view-scale` (integer 1 to 16, default 1) scales the whole PNG with nearest-neighbor sampling. The JSON result reports `mode` as `context-block` or `context-inventory` plus `context` with the backfill, seed, scale, target size, each ring slot's source, and the slot dimensions for `inventory`.
+  - `--compare-with <reference.png>`: Builds three side-by-side panels — the reference, the input sprite, and a difference marker (red for a pixel whose RGBA differs, `#404040` otherwise) — separated by one scaled column. A candidate of a different size is nearest-sampled to the reference size before comparison. Comparison metrics and the difference marker read raw RGBA without compositing, so a translucent pixel keeps its colour and alpha: comparing an image with itself reports `differing: 0` and matching color counts, and an alpha-only change counts as one differing pixel. The displayed candidate panel keeps its composited bytes. `--neighbor`, `--context-backfill`, and `--seed` are refused with `ARGUMENT_CONFLICT` in this mode instead of being ignored. The JSON result reports distinct RGBA `colorCount` for both images, integer luminance `mean` (fixed three decimals) and `contrast` (dynamic range `max - min`) for visible pixels, and `pixelDiff` with `total`, `differing`, `ratio` (fixed six decimals), `maxChannelDelta`, and `meanChannelDelta` (fixed three decimals). The reference is supplied by the caller; no reference image is bundled with the tool.
 - `gui-scale` maps a GUI sprite to an explicit target size with the `.mcmeta` `gui.scaling` stretch/tile/nine_slice rules:
   - `--mcmeta` is an explicit path and is never derived from a same-named sibling; omitting it means `stretch`.
   - Output is PNG only.
