@@ -247,6 +247,63 @@ export async function runCli(
 	return code;
 }
 
+/**
+ * README Command Reference categories, reused verbatim as `--help` group
+ * headings. The hidden `stub` probe has no entry, so it stays out of help.
+ */
+const HELP_GROUPS = {
+	INTAKE_BUILD: "Intake & Build",
+	TRANSFORM_GEOMETRY: "Transform & Geometry",
+	COLOR_CLEANUP: "Color & Cleanup",
+	GENERATION_TILES: "Generation & Tiles",
+	ANIMATION: "Animation",
+	VALIDATION: "Validation",
+	OPTIMIZATION_MODELS: "Optimization & Models",
+	ENTITY_RESOURCES: "Entity & resources",
+	AGENT_INTERFACE: "Agent Interface",
+} as const;
+
+/**
+ * One heading per visible top-level command. Commands are not reordered:
+ * Commander prints groups in the order their first command was registered.
+ * `style`, `pack` and `pixelize` are not rows in the README table, so they
+ * join the closest categories (palette/style work, resource-pack projects and
+ * reference-image intake respectively).
+ */
+const HELP_GROUP_BY_COMMAND: Readonly<Partial<Record<string, string>>> = {
+	analyze: HELP_GROUPS.VALIDATION,
+	validate: HELP_GROUPS.VALIDATION,
+	"validate-pack": HELP_GROUPS.VALIDATION,
+	import: HELP_GROUPS.INTAKE_BUILD,
+	render: HELP_GROUPS.INTAKE_BUILD,
+	transform: HELP_GROUPS.TRANSFORM_GEOMETRY,
+	"gui-scale": HELP_GROUPS.GENERATION_TILES,
+	quantize: HELP_GROUPS.COLOR_CLEANUP,
+	cleanup: HELP_GROUPS.COLOR_CLEANUP,
+	palette: HELP_GROUPS.COLOR_CLEANUP,
+	material: HELP_GROUPS.COLOR_CLEANUP,
+	style: HELP_GROUPS.COLOR_CLEANUP,
+	pack: HELP_GROUPS.ENTITY_RESOURCES,
+	recolor: HELP_GROUPS.COLOR_CLEANUP,
+	build: HELP_GROUPS.INTAKE_BUILD,
+	pixelize: HELP_GROUPS.INTAKE_BUILD,
+	variant: HELP_GROUPS.COLOR_CLEANUP,
+	tile: HELP_GROUPS.GENERATION_TILES,
+	generate: HELP_GROUPS.GENERATION_TILES,
+	preview: HELP_GROUPS.GENERATION_TILES,
+	animate: HELP_GROUPS.ANIMATION,
+	inspect: HELP_GROUPS.VALIDATION,
+	mcp: HELP_GROUPS.AGENT_INTERFACE,
+	optimize: HELP_GROUPS.OPTIMIZATION_MODELS,
+	compare: HELP_GROUPS.VALIDATION,
+	mcmeta: HELP_GROUPS.ANIMATION,
+	particle: HELP_GROUPS.ENTITY_RESOURCES,
+	model: HELP_GROUPS.OPTIMIZATION_MODELS,
+	font: HELP_GROUPS.ENTITY_RESOURCES,
+	entity: HELP_GROUPS.ENTITY_RESOURCES,
+	equipment: HELP_GROUPS.ENTITY_RESOURCES,
+};
+
 export function buildProgram(streams: OutputStreams = realStreams()): Command {
 	const program = new Command();
 	program
@@ -365,6 +422,12 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 		.description(
 			"Validate a resource pack directory and print a read-only verdict (exit 3 when the pack fails).",
 		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset validate-pack ./pack --minecraft-version 26.3 --json`,
+		)
 		.option(
 			"--minecraft-version <version>",
 			"Target Minecraft version (release 1.19.3 through 26.3).",
@@ -454,6 +517,12 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 		.command("render <grid>")
 		.description(
 			"Render a hand-authored ASCII Grid file into PNG and/or .mcpx.",
+		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset render sprite.grid --output sprite.png --source sprite.mcpx`,
 		)
 		.option("--output <path>", "Explicit PNG output file path.")
 		.option("--stdout", "Write PNG bytes to stdout.")
@@ -580,6 +649,13 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 		.command("quantize <input>")
 		.description(
 			"Reduce the color count with the integer median-cut, or map onto an explicit palette.",
+		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset quantize sprite.png --colors 8 --output quantized.png
+  mc-asset quantize sprite.png --palette iron --output material.png`,
 		)
 		.option(
 			"--colors <n>",
@@ -907,6 +983,12 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 	pack
 		.command("build")
 		.description("Build a pack project from its recipe(s).")
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset pack build --project ./demo-pack/mc-asset.pack.json`,
+		)
 		.option("--project <file>", "Project document (mc-asset.pack.json).")
 		.option("--recipe <file>", "Single recipe file.")
 		.option("--dry-run", "Plan only, write nothing.")
@@ -1075,6 +1157,13 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 	program
 		.command("build [source]")
 		.description("Build a .mcpx source file (or stdin) into PNG and/or .mcpx.")
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset build sprite.mcpx --output sprite.png
+  mc-asset build sprite.mcpx --operations ops.json --output edited.png`,
+		)
 		.option("--stdin", "Read the .mcpx source from stdin.")
 		.option("--output <path>", "Explicit PNG output file path.")
 		.option("--stdout", "Write PNG bytes to stdout.")
@@ -1576,6 +1665,16 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 
 	program
 		.command("optimize [input...]")
+		.description(
+			"Losslessly re-encode PNGs into the smallest exact encoding, or keep the source when nothing is smaller.",
+		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset optimize sprite.png --dry-run
+  mc-asset optimize --input-dir ./textures --recursive --output-dir ./optimized --mkdir`,
+		)
 		.option("--input-dir <dir>")
 		.option("--recursive")
 		.option("--output <path>")
@@ -1817,7 +1916,13 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 				)
 				.option("--output <file>")
 				.option("--force")
-				.option("--mkdir");
+				.option("--mkdir")
+				.addHelpText(
+					"after",
+					`
+Examples:
+  mc-asset model preview shrine.json --pack ./pack --size 128 --output shrine-preview.png`,
+				);
 		if (mode === "create" || mode === "apply" || mode === "preview")
 			command.option("--stdout");
 		command.action(async (...args: unknown[]) => {
@@ -2010,6 +2115,18 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 				);
 			},
 		);
+
+	for (const command of program.commands) {
+		const group = HELP_GROUP_BY_COMMAND[command.name()];
+		if (group !== undefined) command.helpGroup(group);
+	}
+
+	// Commander creates its `help` command lazily without a help group, which
+	// would add a tenth "Commands:" heading next to the nine categories. Make
+	// it explicit with the same name/description and place it with the other
+	// interface command; no option or exit behaviour changes.
+	program.commandsGroup(HELP_GROUPS.AGENT_INTERFACE);
+	program.helpCommand("help [command]", "display help for command");
 
 	return program;
 }
