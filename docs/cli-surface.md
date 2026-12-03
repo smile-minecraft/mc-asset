@@ -225,7 +225,7 @@ pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <fi
 |---|---|---|---|
 | `tile <input>` | PNG, JPEG, WebP, `.mcpx` | Report only, or PNG | Seam analysis, edge repetition analysis, or tile fix/preview. |
 | `generate <pattern>` | None | PNG and/or `.mcpx` | Deterministic procedural texture generator. |
-| `preview <input>` | PNG, JPEG, WebP, `.mcpx` | Report only, or PNG | ASCII preview, palette map, 9-slice guide, nearest upscale, or contact sheet. |
+| `preview <input>` | PNG, JPEG, WebP, `.mcpx` | Report only, or PNG | ASCII preview, palette map, 9-slice guide, nearest upscale, contact sheet, block/inventory context, or a side-by-side reference comparison. |
 | `gui-scale <input>` | PNG, JPEG, WebP, `.mcpx` | PNG | Scales a GUI sprite to an explicit target size with the mcmeta stretch/tile/nine_slice mapping. |
 
 ```text
@@ -235,6 +235,11 @@ generate <pattern> --size <N|WxH> --palette <name|path> --seed <int>
                   [--output <png>] [--source <mcpx>] [--stdout] <file flags>
 preview  <input> --ascii | --palette-map | --scale <N> | --nine-slice --mcmeta <path>
                   [--output <png>] [--stdout] <file flags>
+preview  <input> --context <block|inventory> [--neighbor <path>]...
+                  [--context-backfill <gray|procedural>] [--seed <int>]
+                  [--view-scale <N>] [--output <png> | --stdout] <file flags>
+preview  <input> --compare-with <reference.png> [--view-scale <N>]
+                  [--output <png> | --stdout] <file flags>
 preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
                   [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
 gui-scale <input> --size <N|WxH> [--mcmeta <path>]
@@ -248,6 +253,8 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
   - `--palette-map`: Emits JSON palette indexing.
   - `--scale <N>`: Nearest-neighbor upscale PNG output.
   - `--nine-slice`: Evaluates GUI 9-slice borders from `.mcmeta` with visual guides.
+  - `--context <block|inventory>`: Synthesizes a scene around the input sprite. `block` tiles the sprite as the centre cell of a 3x3 ring; `--neighbor <path>` supplies ring images in row-major order (north-west, north, north-east, west, east, south-west, south, south-east) and may repeat up to eight times, with unfilled cells taken from `--context-backfill`. `inventory` draws the sprite inside a beveled 18x18 slot with a 16x16 inner cell, and refuses `--neighbor` as `ARGUMENT_CONFLICT`. `--context-backfill` accepts `gray` (flat `#808080`, the default) or `procedural` (2x2 cells of two gray tones from the frozen xorshift32 stream); `--seed` (unsigned 32-bit integer, default 0) keys that stream. `--view-scale` (integer 1 to 16, default 1) scales the whole PNG with nearest-neighbor sampling. The JSON result reports `mode` as `context-block` or `context-inventory` plus `context` with the backfill, seed, scale, target size, each ring slot's source, and the slot dimensions for `inventory`.
+  - `--compare-with <reference.png>`: Builds three side-by-side panels — the reference, the input sprite, and a difference marker (red for a pixel whose RGBA differs, `#404040` otherwise) — separated by one scaled column. A candidate of a different size is nearest-sampled to the reference size before comparison. The JSON result reports distinct RGBA `colorCount` for both images, integer luminance `mean` (fixed three decimals) and `contrast` (dynamic range `max - min`) for visible pixels, and `pixelDiff` with `total`, `differing`, `ratio` (fixed six decimals), `maxChannelDelta`, and `meanChannelDelta` (fixed three decimals). The reference is supplied by the caller; no reference image is bundled with the tool.
 - `gui-scale` maps a GUI sprite to an explicit target size with the `.mcmeta` `gui.scaling` stretch/tile/nine_slice rules:
   - `--mcmeta` is an explicit path and is never derived from a same-named sibling; omitting it means `stretch`.
   - Output is PNG only.

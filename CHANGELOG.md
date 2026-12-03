@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Context and reference previews for `preview`: `--context block` places the input sprite in the centre of a 3x3 ring filled by up to eight caller-supplied `--neighbor` images in row-major order or by a flat mid-gray / seeded procedural filler, and `--context inventory` draws it inside a beveled 18x18 item slot with a 16x16 inner cell. `--compare-with <reference.png>` writes the reference, input, and a red difference marker side by side and reports distinct color counts, integer luminance mean and dynamic-range contrast, and pixel-difference counts with fixed-decimal ratios in the same JSON envelope; `--view-scale` integer-upscales every new panel. All three modes are pure integer, deterministic, write through the existing output guard, and leave the four earlier preview modes byte-identical.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added
