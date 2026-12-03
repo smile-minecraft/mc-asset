@@ -1,8 +1,8 @@
 /**
  * Deterministic property-test helpers.
  *
- * The suites run under both Bun and Node, and `Math.random` is forbidden in
- * `src/` and `tests/` so every generated case must be reproducible from a
+ * The suites run under both Bun and Node, and unseeded randomness is forbidden
+ * in `src/` and `tests/`, so every generated case must be reproducible from a
  * seed. A xorshift32 generator keeps the sequence integer-only and identical
  * across runtimes; `forSeeds` walks a fixed seed list and reports the seed
  * that failed.
