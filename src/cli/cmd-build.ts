@@ -33,6 +33,8 @@ export interface BuildOptions {
 	profile?: string | undefined;
 	operations?: string | undefined;
 	stdin?: boolean | undefined;
+	/** CLI-only: watch the source and operations files; the run itself ignores it. */
+	watch?: boolean | undefined;
 }
 
 /**

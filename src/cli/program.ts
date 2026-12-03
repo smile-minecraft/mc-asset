@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { McAssetError } from "../core/errors.ts";
 import { VERSION } from "../index.ts";
 import { type AnalyzeCommandOptions, runAnalyze } from "./analyze.ts";
+import { resolveInputPath } from "./artifacts.ts";
 import {
 	emitArtifact,
 	emitEnvelope,
@@ -58,6 +59,7 @@ import { atomicWriteFile } from "./filesystem.ts";
 import { resolveOutputTarget } from "./output-guard.ts";
 import { parseProfile } from "./profiles.ts";
 import { runValidate, type ValidateCommandOptions } from "./validate.ts";
+import { runWithWatch } from "./watch.ts";
 
 export interface StubOptions {
 	output?: string | undefined;
@@ -111,6 +113,59 @@ function toErrorEnvelope(error: unknown): {
 		};
 	}
 	return { code: "INTERNAL_ERROR", message: String(error), details: undefined };
+}
+
+/** Inputs only: skip stdin/stdout markers and repeated paths. */
+function watchPathsOf(paths: readonly (string | undefined)[]): string[] {
+	const result: string[] = [];
+	for (const path of paths) {
+		if (
+			path === undefined ||
+			path === "" ||
+			path === "-" ||
+			result.includes(path)
+		) {
+			continue;
+		}
+		result.push(path);
+	}
+	return result;
+}
+
+/**
+ * A watched command re-runs into the same explicit outputs, so it must be
+ * allowed to overwrite them. `--in-place` already forces its own target and
+ * refuses `--force`, so it is left untouched.
+ */
+function watchOptions<
+	T extends { force?: boolean | undefined; inPlace?: boolean | undefined },
+>(options: T, watch: boolean): T {
+	if (!watch || options.inPlace === true) return options;
+	return { ...options, force: true };
+}
+
+function watchReport(
+	streams: OutputStreams,
+	json: boolean,
+	stdoutArtifact: boolean,
+): (message: string) => void {
+	const route = routeStreams({ json, stdoutArtifact });
+	return (message) => {
+		emitLog(message, streams, route);
+	};
+}
+
+/** Resolve a positional input for watching without pre-empting the run's own error. */
+function watchableInput(
+	positional: string | undefined,
+	inputOpt: string | undefined,
+	what: string,
+): string | undefined {
+	try {
+		return resolveInputPath(positional, inputOpt, what);
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -525,7 +580,8 @@ Examples:
 			"after",
 			`
 Examples:
-  mc-asset render sprite.grid --output sprite.png --source sprite.mcpx`,
+  mc-asset render sprite.grid --output sprite.png --source sprite.mcpx
+  mc-asset render sprite.grid --output sprite.png --watch`,
 		)
 		.option("--output <path>", "Explicit PNG output file path.")
 		.option("--stdout", "Write PNG bytes to stdout.")
@@ -545,15 +601,26 @@ Examples:
 			"--operations <path>",
 			'Batch operations JSON file ("-" reads stdin).',
 		)
+		.option(
+			"--watch",
+			"Re-run when the grid or operations file changes; stop with Ctrl+C (SIGINT).",
+		)
 		.action(async (grid: string, options: RenderOptions, command: Command) => {
 			const globals = command.optsWithGlobals<{ json?: boolean }>();
-			const code = await runRender(
-				grid,
-				options,
-				globals.json === true,
-				realStreams(),
-			);
-			process.exitCode = code;
+			const json = globals.json === true;
+			const streams = realStreams();
+			const watch = options.watch === true;
+			const paths = watchPathsOf([
+				watchableInput(grid, options.input, "render"),
+				options.operations,
+			]);
+			const runOptions = watchOptions(options, watch);
+			process.exitCode = await runWithWatch({
+				enabled: watch,
+				paths,
+				run: () => runRender(grid, runOptions, json, streams),
+				report: watchReport(streams, json, options.stdout === true),
+			});
 		});
 
 	program
@@ -1186,6 +1253,10 @@ Examples:
 			"--operations <path>",
 			'Batch operations JSON file ("-" reads stdin).',
 		)
+		.option(
+			"--watch",
+			"Re-run when the source or operations file changes; stop with Ctrl+C (SIGINT).",
+		)
 		.action(
 			async (
 				source: string | undefined,
@@ -1193,13 +1264,22 @@ Examples:
 				command: Command,
 			) => {
 				const globals = command.optsWithGlobals<{ json?: boolean }>();
-				const code = await runBuild(
-					source,
-					options,
-					globals.json === true,
-					realStreams(),
-				);
-				process.exitCode = code;
+				const json = globals.json === true;
+				const streams = realStreams();
+				const watch = options.watch === true;
+				const paths = watchPathsOf([
+					options.stdin === true
+						? undefined
+						: watchableInput(source, options.input, "build"),
+					options.operations,
+				]);
+				const runOptions = watchOptions(options, watch);
+				process.exitCode = await runWithWatch({
+					enabled: watch,
+					paths,
+					run: () => runBuild(source, runOptions, json, streams),
+					report: watchReport(streams, json, options.stdout === true),
+				});
 			},
 		);
 
@@ -1933,23 +2013,42 @@ Examples:
 				.option("--output <file>")
 				.option("--force")
 				.option("--mkdir")
+				.option(
+					"--watch",
+					"Re-run when the model, pack, vanilla, or dependency files change; stop with Ctrl+C (SIGINT).",
+				)
 				.addHelpText(
 					"after",
 					`
 Examples:
-  mc-asset model preview shrine.json --pack ./pack --size 128 --output shrine-preview.png`,
+  mc-asset model preview shrine.json --pack ./pack --size 128 --output shrine-preview.png
+  mc-asset model preview shrine.json --pack ./pack --output shrine-preview.png --watch`,
 				);
 		if (mode === "create" || mode === "apply" || mode === "preview")
 			command.option("--stdout");
 		command.action(async (...args: unknown[]) => {
 			const current = args[args.length - 1] as Command;
-			process.exitCode = await runModel(
-				mode as ModelMode,
-				mode === "create" ? undefined : (args[0] as string),
-				current.opts() as ModelCliOptions,
-				current.optsWithGlobals().json === true,
-				streams,
-			);
+			const input =
+				mode === "create" ? undefined : (args[0] as string | undefined);
+			const options = current.opts() as ModelCliOptions;
+			const json = current.optsWithGlobals().json === true;
+			const watch = mode === "preview" && options.watch === true;
+			// --texture belongs to export-bbmodel; preview refuses it, so its
+			// real inputs are the model file and the three resolution roots.
+			const paths = watchPathsOf([
+				input,
+				options.pack,
+				options.vanilla,
+				...(options.dependency ?? []),
+			]);
+			const runOptions = watchOptions(options, watch);
+			process.exitCode = await runWithWatch({
+				enabled: watch,
+				paths,
+				run: () =>
+					runModel(mode as ModelMode, input, runOptions, json, streams),
+				report: watchReport(streams, json, options.stdout === true),
+			});
 		});
 	}
 
