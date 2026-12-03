@@ -97,6 +97,28 @@ const outputMcpxField = z
 		"Explicit .mcpx output path. When omitted, the .mcpx text is embedded in the result instead of written to disk.",
 	);
 
+/**
+ * Optional output policy for every tool that writes to an explicit path.
+ * Omitted means today's guarded behavior: an occupied target is
+ * OUTPUT_EXISTS and a missing parent is FILESYSTEM_ERROR. `force` replaces
+ * the whole file atomically; `mkdir` creates missing parents. Neither flag
+ * derives or invents a filename.
+ */
+const outputPolicyFields = {
+	force: z
+		.boolean()
+		.optional()
+		.describe(
+			"Replace existing output files as a whole; default false refuses an occupied path with OUTPUT_EXISTS.",
+		),
+	mkdir: z
+		.boolean()
+		.optional()
+		.describe(
+			"Create missing parent directories; default false refuses with FILESYSTEM_ERROR.",
+		),
+} as const;
+
 /** One batch operation: the `type` selects the Core primitive; any extra keys are per-type arguments. */
 const batchOperationField = z
 	.object({ type: z.string().min(1), id: z.string().min(1).optional() })
@@ -197,7 +219,10 @@ export const optimizeAssetInput = {
 		.string()
 		.min(1)
 		.optional()
-		.describe("Existing directory receiving <input basename> for every input."),
+		.describe(
+			"Directory receiving <input basename> for every input; must exist unless mkdir is true.",
+		),
+	...outputPolicyFields,
 };
 
 const direction = z.enum(["down", "up", "north", "south", "west", "east"]);
@@ -605,6 +630,7 @@ export const modelAssetInput = {
 		.describe(
 			"preview only: explicit .png path. When omitted nothing is written and the image is returned as a standard image block.",
 		),
+	...outputPolicyFields,
 };
 
 export const compareAssetsInput = {
@@ -671,6 +697,7 @@ export const entityAssetInput = {
 		.describe(
 			"preview: panel edge size, one of 64, 128, or 256; default 128. The image is 4 panels wide plus a label strip.",
 		),
+	...outputPolicyFields,
 };
 export type EntityAssetInput = z.infer<z.ZodObject<typeof entityAssetInput>>;
 
@@ -909,6 +936,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	render_pixel_asset: {
 		gridPath: z
@@ -935,6 +963,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	apply_asset_operations: {
 		sourcePath: z
@@ -956,6 +985,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		feedback: feedbackField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	recolor_asset: {
 		sourcePath: z
@@ -996,6 +1026,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	create_variants: {
 		sourcePath: z
@@ -1045,6 +1076,7 @@ export const TOOL_INPUT_SCHEMAS = {
 				"Explicit output directory receiving <stem>_<material>.png plus .mcpx per material.",
 			),
 		profile: profileField,
+		...outputPolicyFields,
 	},
 	validate_asset: {
 		path: z.string().min(1).describe("Asset file path to validate (PNG)."),
@@ -1072,6 +1104,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	build_asset: {
 		sourcePath: z.string().min(1).describe("Editable .mcpx source path."),
@@ -1083,6 +1116,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	transform_asset: {
 		inputPath: z
@@ -1121,6 +1155,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	quantize_asset: {
 		inputPath: z
@@ -1154,6 +1189,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	cleanup_asset: {
 		inputPath: z
@@ -1181,6 +1217,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	palette_asset: {
 		mode: z
@@ -1220,6 +1257,7 @@ export const TOOL_INPUT_SCHEMAS = {
 			.describe("Brightness-match axis: horizontal, vertical, or both."),
 		profile: profileField,
 		outputPngPath: outputPngField,
+		...outputPolicyFields,
 	},
 	generate_asset: {
 		pattern: z
@@ -1242,6 +1280,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,
+		...outputPolicyFields,
 	},
 	preview_asset: {
 		inputPath: z
@@ -1285,6 +1324,7 @@ export const TOOL_INPUT_SCHEMAS = {
 			.describe("Explicit .mcmeta path used by nine-slice mode."),
 		profile: profileField,
 		outputPngPath: outputPngField,
+		...outputPolicyFields,
 	},
 	animate_asset: {
 		mode: z
@@ -1390,6 +1430,7 @@ export const TOOL_INPUT_SCHEMAS = {
 			.min(1)
 			.optional()
 			.describe("Explicit output directory for unpack, reorder, and resize."),
+		...outputPolicyFields,
 	},
 	validate_pack_asset: {
 		packPath: z.string().min(1).describe("Resource pack root directory."),
@@ -1425,6 +1466,7 @@ export const TOOL_INPUT_SCHEMAS = {
 		minecraftVersion: minecraftVersionField,
 		resourcePackVersion: resourcePackVersionField,
 		outputPngPath: outputPngField,
+		...outputPolicyFields,
 	},
 	inspect_asset: {
 		inputPath: z

@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { basename, join as joinPath } from "node:path";
 import type { z } from "zod";
 import {
@@ -332,14 +332,28 @@ function pngBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Guarded single-file write: no auto-creation of parents and no
- * overwrite, matching the CLI default without --mkdir/--force.
+ * Guarded single-file write. Omitting both flags keeps the historical MCP
+ * behavior byte for byte: no parent creation and no overwrite. `force`
+ * replaces the whole file atomically; `mkdir` creates missing parents.
+ * Neither flag invents a filename.
  */
 async function writeMcpArtifact(
 	path: string,
 	data: Uint8Array | string,
+	options: { force?: boolean | undefined; mkdir?: boolean | undefined } = {},
 ): Promise<void> {
-	await atomicWriteFile(path, data, {});
+	await atomicWriteFile(path, data, {
+		force: options.force === true,
+		mkdir: options.mkdir === true,
+	});
+}
+
+/** Carry the caller's output policy into every write of one tool call. */
+function mcpWriteOptions(args: {
+	force?: boolean | undefined;
+	mkdir?: boolean | undefined;
+}): { force: boolean; mkdir: boolean } {
+	return { force: args.force === true, mkdir: args.mkdir === true };
 }
 
 /** One sheet buffer as PNG bytes, 1:1 and never resampled. */
@@ -354,11 +368,26 @@ function sheetPngBytes(
 	return encodePng(canvas);
 }
 
-async function assertOutputDirectory(outputDir: string): Promise<void> {
+async function assertOutputDirectory(
+	outputDir: string,
+	makeParents = false,
+): Promise<void> {
 	let dirStat: Awaited<ReturnType<typeof stat>> | undefined;
 	try {
 		dirStat = await stat(outputDir);
 	} catch {
+		if (makeParents) {
+			try {
+				await mkdir(outputDir, { recursive: true });
+			} catch {
+				throw new McAssetError(
+					"FILESYSTEM_ERROR",
+					`Cannot create output directory: ${outputDir}.`,
+					{ path: outputDir },
+				);
+			}
+			return;
+		}
 		throw new McAssetError(
 			"FILESYSTEM_ERROR",
 			`Output directory is missing: ${outputDir}.`,
@@ -452,10 +481,18 @@ export async function handlePixelizeAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -525,10 +562,18 @@ export async function handleRenderPixelAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -621,10 +666,18 @@ export async function handleApplyAssetOperations(
 				? undefined
 				: buildFeedback(before, canvas, typed, feedbackRequest);
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		if (feedback === undefined) {
 			return textResult({
@@ -796,10 +849,18 @@ export async function handleRecolorAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -854,7 +915,7 @@ export async function handleCreateVariants(
 			seen.add(id);
 		}
 		requireEditableOrPngSource("create_variants", args.sourcePath);
-		await assertOutputDirectory(args.outputDir);
+		await assertOutputDirectory(args.outputDir, args.mkdir === true);
 		const isMcpx = args.sourcePath.toLowerCase().endsWith(".mcpx");
 		const stem = basename(args.sourcePath).replace(/\.(mcpx|png)$/i, "");
 		if (stem === "") {
@@ -934,8 +995,8 @@ export async function handleCreateVariants(
 			const mcpxText = ensureMcpxText(canvas, (warning) => {
 				warnings.push({ code: warning.code, message: warning.message });
 			});
-			await writeMcpArtifact(pngPath, pngBytes);
-			await writeMcpArtifact(mcpxPath, mcpxText);
+			await writeMcpArtifact(pngPath, pngBytes, mcpWriteOptions(args));
+			await writeMcpArtifact(mcpxPath, mcpxText, mcpWriteOptions(args));
 			files.push({
 				material: entry.name,
 				png: pngPath,
@@ -1142,10 +1203,18 @@ export async function handleImportAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -1198,10 +1267,18 @@ export async function handleBuildAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -1442,10 +1519,18 @@ export async function handleTransformAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -1515,22 +1600,30 @@ export async function handleQuantizeAsset(
 		const mcpxText = ensureMcpxText(canvas, (warning) => {
 			warnings.push({ code: warning.code, message: warning.message });
 		});
+		const policy = mcpWriteOptions(args);
 		const targets = {
 			pngStdout: false,
 			pngFiles:
 				args.outputPngPath === undefined
 					? []
-					: [{ path: args.outputPngPath, force: false }],
+					: [{ path: args.outputPngPath, force: policy.force }],
 			mcpxFiles:
 				args.outputMcpxPath === undefined
 					? []
-					: [{ path: args.outputMcpxPath, force: false }],
+					: [{ path: args.outputMcpxPath, force: policy.force }],
 		};
 		const outputPlan = await planQuantizeOutputs(targets, {
 			inputPath: args.inputPath,
 			palette: palettePath,
+			mkdir: policy.mkdir,
 		});
-		await writeQuantizeOutputs(outputPlan, targets, pngBytes, mcpxText, false);
+		await writeQuantizeOutputs(
+			outputPlan,
+			targets,
+			pngBytes,
+			mcpxText,
+			policy.mkdir,
+		);
 		return textResult({
 			profile,
 			applied: 0,
@@ -1637,10 +1730,18 @@ export async function handleCleanupAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -1852,7 +1953,11 @@ export async function handleTileAsset(
 		replaceLayerPixels(artifactCanvas, layer.id, artifactPixels);
 		const pngBytes = encodePng(artifactCanvas);
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -1940,10 +2045,18 @@ export async function handleGenerateAsset(
 			warnings.push({ code: warning.code, message: warning.message });
 		});
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		if (args.outputMcpxPath !== undefined) {
-			await writeMcpArtifact(args.outputMcpxPath, mcpxText);
+			await writeMcpArtifact(
+				args.outputMcpxPath,
+				mcpxText,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			profile,
@@ -2079,7 +2192,11 @@ export async function handlePreviewAsset(
 			resize(canvas, outWidth, outHeight, "nearest");
 			const pngBytes = encodePng(canvas);
 			if (args.outputPngPath !== undefined) {
-				await writeMcpArtifact(args.outputPngPath, pngBytes);
+				await writeMcpArtifact(
+					args.outputPngPath,
+					pngBytes,
+					mcpWriteOptions(args),
+				);
 			}
 			return textResult({
 				mode: "scale",
@@ -2185,7 +2302,11 @@ export async function handlePreviewAsset(
 			replaceLayerPixels(outCanvas, outLayer.id, outPixels);
 			const pngBytes = encodePng(outCanvas);
 			if (args.outputPngPath !== undefined) {
-				await writeMcpArtifact(args.outputPngPath, pngBytes);
+				await writeMcpArtifact(
+					args.outputPngPath,
+					pngBytes,
+					mcpWriteOptions(args),
+				);
 			}
 			return textResult({
 				...result,
@@ -2241,7 +2362,7 @@ export async function handlePreviewAsset(
 					const target = args.outputPngPath.includes("{page}")
 						? args.outputPngPath.replace("{page}", String(i + 1))
 						: args.outputPngPath;
-					await writeMcpArtifact(target, pngBytes);
+					await writeMcpArtifact(target, pngBytes, mcpWriteOptions(args));
 					pages.push({ path: target, labelFallbacks: page.labelFallbacks });
 				} else {
 					pages.push({
@@ -2360,7 +2481,11 @@ export async function handleAnimateAsset(
 			replaceLayerPixels(canvas, layer.id, sheet.pixels);
 			const pngBytes = encodePng(canvas);
 			if (args.outputPngPath !== undefined) {
-				await writeMcpArtifact(args.outputPngPath, pngBytes);
+				await writeMcpArtifact(
+					args.outputPngPath,
+					pngBytes,
+					mcpWriteOptions(args),
+				);
 			}
 			return textResult({
 				mode: "pack",
@@ -2417,16 +2542,21 @@ export async function handleAnimateAsset(
 			}).text;
 			if (args.outputPngPath !== undefined) {
 				assertMinecraftOutputPath(profile, args.outputPngPath);
-				await writeMcpArtifact(args.outputPngPath, pngBytes);
+				await writeMcpArtifact(
+					args.outputPngPath,
+					pngBytes,
+					mcpWriteOptions(args),
+				);
 			}
 			if (args.outputMcmetaPath !== undefined) {
+				const policy = mcpWriteOptions(args);
 				const plan = await planMcmetaOutput({
 					output: args.outputMcmetaPath,
 					inputPath: args.inputPath,
-					force: false,
-					mkdir: false,
+					force: policy.force,
+					mkdir: policy.mkdir,
 				});
-				await writeMcmetaOutput(plan, document, false);
+				await writeMcmetaOutput(plan, document, policy.mkdir);
 			}
 			return textResult({
 				mode: "sweep",
@@ -2468,7 +2598,7 @@ export async function handleAnimateAsset(
 					"animate_asset unpack needs outputDir with an explicit directory.",
 				);
 			}
-			await assertOutputDirectory(args.outputDir);
+			await assertOutputDirectory(args.outputDir, args.mkdir === true);
 			const bytes = await readInputFile(args.sheetPath, "sheet input");
 			const decoded = decodePng(bytes);
 			const sheetLayer = decoded.canvas.layers[0];
@@ -2540,7 +2670,11 @@ export async function handleAnimateAsset(
 					format === "png"
 						? sheetPngBytes(source.pixels, frame.width, frame.height)
 						: ensureMcpxText(frame, () => {});
-				await writeMcpArtifact(joinPath(args.outputDir, name), payload);
+				await writeMcpArtifact(
+					joinPath(args.outputDir, name),
+					payload,
+					mcpWriteOptions(args),
+				);
 				files.push(name);
 			}
 			return textResult({
@@ -2570,7 +2704,7 @@ export async function handleAnimateAsset(
 					"animate_asset reorder needs outputDir with an explicit directory.",
 				);
 			}
-			await assertOutputDirectory(args.outputDir);
+			await assertOutputDirectory(args.outputDir, args.mkdir === true);
 			const loaded = await loadMcpFramesDir(args.framesDir);
 			const order = parseFrameOrder(args.order, loaded.frames.length);
 			const reordered = reorderFrames(loaded.texts, order);
@@ -2580,6 +2714,7 @@ export async function handleAnimateAsset(
 				await writeMcpArtifact(
 					joinPath(args.outputDir, name),
 					reordered[index] as string,
+					mcpWriteOptions(args),
 				);
 				files.push(name);
 			}
@@ -2608,7 +2743,7 @@ export async function handleAnimateAsset(
 					"animate_asset resize needs outputDir with an explicit directory.",
 				);
 			}
-			await assertOutputDirectory(args.outputDir);
+			await assertOutputDirectory(args.outputDir, args.mkdir === true);
 			const loaded = await loadMcpFramesDir(args.framesDir);
 			const frameSet = createFrameSet(loaded.frames);
 			resizeFrameSet(frameSet, size.width, size.height, resizeMode);
@@ -2617,7 +2752,11 @@ export async function handleAnimateAsset(
 				const frame = frameSet.frames[index] as PixelCanvas;
 				const name = frameFileName(index, frameSet.frames.length);
 				const text = ensureMcpxText(frame, () => {});
-				await writeMcpArtifact(joinPath(args.outputDir, name), text);
+				await writeMcpArtifact(
+					joinPath(args.outputDir, name),
+					text,
+					mcpWriteOptions(args),
+				);
 				files.push(name);
 			}
 			return textResult({
@@ -2703,6 +2842,7 @@ export async function handleAnimateAsset(
 				await writeMcpArtifact(
 					args.outputPngPath,
 					sheetPngBytes(sheet.pixels, sheet.width, sheet.height),
+					mcpWriteOptions(args),
 				);
 				output = args.outputPngPath;
 			}
@@ -2875,7 +3015,11 @@ export async function handleScaleGuiAsset(
 		const out = scaleGuiCanvas(canvas, scaling, size.width, size.height);
 		const pngBytes = encodePng(out);
 		if (args.outputPngPath !== undefined) {
-			await writeMcpArtifact(args.outputPngPath, pngBytes);
+			await writeMcpArtifact(
+				args.outputPngPath,
+				pngBytes,
+				mcpWriteOptions(args),
+			);
 		}
 		return textResult({
 			size: `${size.width}x${size.height}`,

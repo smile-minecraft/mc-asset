@@ -6,8 +6,9 @@ import type { McpTextResult } from "./handlers.ts";
 import type { EntityAssetInput } from "./schema.ts";
 
 /**
- * MCP has no --force or --mkdir, so the CLI hint sentences are dropped. The
- * optional hint uses the same shared table and conditions as every surface.
+ * MCP exposes force and mkdir as input fields, not CLI flags, so the CLI
+ * flag sentences stay out of the frozen messages. The optional hint uses the
+ * shared table and conditions as every surface.
  */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {
@@ -70,8 +71,8 @@ export async function handleEntityAsset(
 			outputPngPath: input.outputPngPath,
 			outputMcpxPath: input.outputMcpxPath,
 			stdout: false,
-			force: false,
-			mkdir: false,
+			force: input.force === true,
+			mkdir: input.mkdir === true,
 			size: input.size,
 			requireOutput: false,
 		});

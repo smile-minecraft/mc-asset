@@ -15,9 +15,9 @@ function textResult(value: object): McpTextResult {
 }
 
 /**
- * Same shape as the errorResult in handlers.ts. MCP has no --force or --mkdir,
- * so the CLI hint sentences are dropped from the messages. The optional hint
- * uses the same shared table and conditions as every other tool surface.
+ * Same shape as the errorResult in handlers.ts. MCP exposes force and mkdir
+ * as input fields, not CLI flags, so the CLI flag sentences stay out of the
+ * frozen messages. The optional hint uses the shared table and conditions.
  */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {
@@ -61,7 +61,37 @@ async function isDirectory(path: string): Promise<boolean> {
 	}
 }
 
-/** MCP never creates directories: outputDir must already exist. */
+/**
+ * The default refuses a missing or non-directory sink with the frozen
+ * message. With mkdir a missing directory is allowed through: the shared
+ * atomic writer creates it as a parent of the first explicit target. An
+ * existing file is still refused.
+ */
+async function assertOptimizeOutputDir(
+	dir: string,
+	makeParents: boolean,
+): Promise<void> {
+	if (await isDirectory(dir)) return;
+	if (makeParents) {
+		let exists = true;
+		try {
+			await stat(dir);
+		} catch {
+			exists = false;
+		}
+		if (!exists) return;
+	}
+	throw new McAssetError(
+		"FILESYSTEM_ERROR",
+		`Output directory is missing or not a directory: ${dir}.`,
+	);
+}
+
+/**
+ * Without mkdir, outputDir must already exist. With mkdir the destination is
+ * still explicit: missing parents are created by the shared atomic writer,
+ * never derived from the input name.
+ */
 async function optimizeDestination(
 	input: OptimizeAssetInput,
 ): Promise<OptimizeDestination> {
@@ -84,12 +114,7 @@ async function optimizeDestination(
 		}
 		if (input.dryRun === true) return { kind: "dry-run" };
 		if (input.outputDir !== undefined) {
-			if (!(await isDirectory(input.outputDir))) {
-				throw new McAssetError(
-					"FILESYSTEM_ERROR",
-					`Output directory is missing or not a directory: ${input.outputDir}.`,
-				);
-			}
+			await assertOptimizeOutputDir(input.outputDir, input.mkdir === true);
 			return { kind: "dir", dir: input.outputDir };
 		}
 		throw new McAssetError(
@@ -159,8 +184,8 @@ export async function handleOptimizeAsset(
 			mode: input.mode ?? "auto",
 			ancillary: input.ancillary ?? "preserve",
 			destination: await optimizeDestination(input),
-			force: false,
-			mkdir: false,
+			force: input.force === true,
+			mkdir: input.mkdir === true,
 		});
 		return textResult(
 			outcome.artifact === undefined
@@ -220,8 +245,8 @@ export async function handleModelAsset(
 				tints: input.tints,
 				outputPath: input.outputPngPath,
 				stdout: !hasOutput,
-				force: false,
-				mkdir: false,
+				force: input.force === true,
+				mkdir: input.mkdir === true,
 				requireOutput: false,
 			});
 			const report = outcome.result;
@@ -304,6 +329,8 @@ export async function handleModelAsset(
 			blockstateOutputPath: input.blockstateOutputPath,
 			textureOutputDir: input.textureOutputDir,
 			texturePaths: input.texturePaths,
+			force: input.force === true,
+			mkdir: input.mkdir === true,
 			requireOutput: false,
 		});
 		return textResult(outcome.result);
