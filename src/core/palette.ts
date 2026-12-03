@@ -78,12 +78,36 @@ function colorKey(r: number, g: number, b: number, a: number): number {
 	return r * 16777216 + g * 65536 + b * 256 + a;
 }
 
-function squaredDistance(a: RGBA, b: RGBA): number {
-	const dr = a.r - b.r;
-	const dg = a.g - b.g;
-	const db = a.b - b.b;
-	const da = a.a - b.a;
-	return dr * dr + dg * dg + db * db + da * da;
+/**
+ * Nearest entry in a flattened palette. Distance is the integer sum of
+ * squared RGBA channel differences and a strict `<` in ascending entry order
+ * keeps the lowest index on an exact tie. Float64 slots preserve any numeric
+ * channel value the caller supplies (not just byte-sized ones).
+ */
+function nearestEntryIndex(
+	r: number,
+	g: number,
+	b: number,
+	a: number,
+	pr: Float64Array,
+	pg: Float64Array,
+	pb: Float64Array,
+	pa: Float64Array,
+): number {
+	let best = 0;
+	let bestDistance = Number.POSITIVE_INFINITY;
+	for (let j = 0; j < pr.length; j += 1) {
+		const dr = r - (pr[j] as number);
+		const dg = g - (pg[j] as number);
+		const db = b - (pb[j] as number);
+		const da = a - (pa[j] as number);
+		const distance = dr * dr + dg * dg + db * db + da * da;
+		if (distance < bestDistance) {
+			bestDistance = distance;
+			best = j;
+		}
+	}
+	return best;
 }
 
 /**
@@ -140,25 +164,57 @@ export function mapPixelsToPalette(
 	const entries = palette.entries;
 	const total = pixels.length / 4;
 	const indices = new Uint16Array(total);
+	const count = entries.length;
+	const pr = new Float64Array(count);
+	const pg = new Float64Array(count);
+	const pb = new Float64Array(count);
+	const pa = new Float64Array(count);
+	const exact = new Map<number, number>();
+	for (let j = 0; j < count; j += 1) {
+		const color = (entries[j] as { color: RGBA }).color;
+		pr[j] = color.r;
+		pg[j] = color.g;
+		pb[j] = color.b;
+		pa[j] = color.a;
+		// An exact byte-sized entry is distance zero, so it always wins; keep
+		// the lowest index when the same color is declared more than once.
+		if (
+			Number.isInteger(color.r) &&
+			color.r >= 0 &&
+			color.r <= 255 &&
+			Number.isInteger(color.g) &&
+			color.g >= 0 &&
+			color.g <= 255 &&
+			Number.isInteger(color.b) &&
+			color.b >= 0 &&
+			color.b <= 255 &&
+			Number.isInteger(color.a) &&
+			color.a >= 0 &&
+			color.a <= 255
+		) {
+			const key = colorKey(color.r, color.g, color.b, color.a);
+			if (!exact.has(key)) {
+				exact.set(key, j);
+			}
+		}
+	}
+	// Distinct pixel colors reuse the resolved index instead of rescanning the
+	// whole palette for every pixel.
+	const resolved = new Map<number, number>();
 	for (let i = 0; i < total; i += 1) {
 		const base = i * 4;
-		const color: RGBA = {
-			r: pixels[base] as number,
-			g: pixels[base + 1] as number,
-			b: pixels[base + 2] as number,
-			a: pixels[base + 3] as number,
-		};
-		let best = 0;
-		let bestDistance = Number.POSITIVE_INFINITY;
-		for (let j = 0; j < entries.length; j += 1) {
-			const distance = squaredDistance(
-				color,
-				(entries[j] as { color: RGBA }).color,
-			);
-			if (distance < bestDistance) {
-				bestDistance = distance;
-				best = j;
+		const r = pixels[base] as number;
+		const g = pixels[base + 1] as number;
+		const b = pixels[base + 2] as number;
+		const a = pixels[base + 3] as number;
+		const key = colorKey(r, g, b, a);
+		let best = resolved.get(key);
+		if (best === undefined) {
+			best = exact.get(key);
+			if (best === undefined) {
+				best = nearestEntryIndex(r, g, b, a, pr, pg, pb, pa);
 			}
+			resolved.set(key, best);
 		}
 		indices[i] = best;
 	}

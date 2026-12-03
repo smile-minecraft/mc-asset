@@ -112,6 +112,12 @@ interface Bucket {
 	bins: ColorBin[];
 	pixelCount: number;
 	minIndex: number;
+	/**
+	 * Representative computed once when the bucket is created. Bucket contents
+	 * never change afterwards, so this is the same value the frozen comparator
+	 * used to recompute on every comparison.
+	 */
+	avg: RGBA;
 }
 
 function colorKey(r: number, g: number, b: number, a: number): number {
@@ -180,21 +186,31 @@ function makeBucket(bins: ColorBin[]): Bucket {
 			minIndex = bin.firstIndex;
 		}
 	}
-	return { bins, pixelCount, minIndex };
+	const bucket: Bucket = {
+		bins,
+		pixelCount,
+		minIndex,
+		avg: { r: 0, g: 0, b: 0, a: 0 },
+	};
+	if (pixelCount > 0) {
+		bucket.avg = bucketAverage(bucket);
+	}
+	return bucket;
 }
 
 /**
  * Frozen total order for buckets: pixel count descending, representative
- * r/g/b ascending, smallest member pixel index ascending. Averages are
- * recomputed per comparison from integer sums, so the order is a pure
- * function of bucket contents.
+ * r/g/b ascending, smallest member pixel index ascending. The representative
+ * is cached at bucket creation; because bucket contents are immutable after
+ * creation, this is exactly the value the old comparator recomputed from
+ * integer sums on every comparison.
  */
 function compareBuckets(left: Bucket, right: Bucket): number {
 	if (right.pixelCount !== left.pixelCount) {
 		return right.pixelCount - left.pixelCount;
 	}
-	const leftAvg = bucketAverage(left);
-	const rightAvg = bucketAverage(right);
+	const leftAvg = left.avg;
+	const rightAvg = right.avg;
 	if (leftAvg.r !== rightAvg.r) {
 		return leftAvg.r - rightAvg.r;
 	}
@@ -205,6 +221,25 @@ function compareBuckets(left: Bucket, right: Bucket): number {
 		return leftAvg.b - rightAvg.b;
 	}
 	return left.minIndex - right.minIndex;
+}
+
+/**
+ * Insert one bucket into an already sorted array. The comparator is a strict
+ * total order (bucket member indices are unique), so the result matches a full
+ * re-sort while avoiding O(n log n) work on every split.
+ */
+function insertBucketOrdered(ordered: Bucket[], bucket: Bucket): void {
+	let low = 0;
+	let high = ordered.length;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		if (compareBuckets(ordered[middle] as Bucket, bucket) <= 0) {
+			low = middle + 1;
+		} else {
+			high = middle;
+		}
+	}
+	ordered.splice(low, 0, bucket);
 }
 
 function channelValue(bin: ColorBin, channel: 0 | 1 | 2 | 3): number {
@@ -280,19 +315,28 @@ function splitBucket(bucket: Bucket): { left: Bucket; right: Bucket } {
 	return { left, right };
 }
 
-function squaredDistance(a: RGBA, b: RGBA): number {
-	const dr = a.r - b.r;
-	const dg = a.g - b.g;
-	const db = a.b - b.b;
-	const da = a.a - b.a;
-	return dr * dr + dg * dg + db * db + da * da;
-}
-
-function nearestIndex(color: RGBA, palette: RGBA[]): number {
+/**
+ * Nearest palette entry with the frozen tie rule: a strict `<` comparison in
+ * ascending palette order keeps the earliest entry on an exact distance tie.
+ * Palette channels are flattened into typed arrays once, so the inner loop
+ * touches only numeric slots instead of allocating or dereferencing objects.
+ * All distance arithmetic stays integer-valued and identical to the original.
+ */
+function nearestIndex(
+	color: RGBA,
+	pr: Uint8Array,
+	pg: Uint8Array,
+	pb: Uint8Array,
+	pa: Uint8Array,
+): number {
 	let best = 0;
 	let bestDistance = Number.POSITIVE_INFINITY;
-	for (let i = 0; i < palette.length; i += 1) {
-		const distance = squaredDistance(color, palette[i] as RGBA);
+	for (let i = 0; i < pr.length; i += 1) {
+		const dr = color.r - (pr[i] as number);
+		const dg = color.g - (pg[i] as number);
+		const db = color.b - (pb[i] as number);
+		const da = color.a - (pa[i] as number);
+		const distance = dr * dr + dg * dg + db * db + da * da;
 		if (distance < bestDistance) {
 			bestDistance = distance;
 			best = i;
@@ -345,25 +389,36 @@ export function quantizePixels(
 			colorCount: palette.length,
 		};
 	}
-	let buckets: Bucket[] = [makeBucket(bins)];
+	const buckets = [makeBucket(bins)];
 	while (buckets.length < limit) {
-		const ordered = [...buckets].sort(compareBuckets);
-		const splittable = ordered.findIndex((bucket) => bucket.bins.length > 1);
+		const splittable = buckets.findIndex((bucket) => bucket.bins.length > 1);
 		if (splittable === -1) {
 			break;
 		}
-		const victim = ordered[splittable] as Bucket;
+		const victim = buckets[splittable] as Bucket;
 		const { left, right } = splitBucket(victim);
-		ordered.splice(splittable, 1, left, right);
-		buckets = ordered;
+		buckets.splice(splittable, 1);
+		insertBucketOrdered(buckets, left);
+		insertBucketOrdered(buckets, right);
 	}
 	buckets.sort(compareBuckets);
 	const palette = buckets.map((bucket) => bucketAverage(bucket));
+	const pr = new Uint8Array(palette.length);
+	const pg = new Uint8Array(palette.length);
+	const pb = new Uint8Array(palette.length);
+	const pa = new Uint8Array(palette.length);
+	for (let i = 0; i < palette.length; i += 1) {
+		const pick = palette[i] as RGBA;
+		pr[i] = pick.r;
+		pg[i] = pick.g;
+		pb[i] = pick.b;
+		pa[i] = pick.a;
+	}
 	const representativeOf = new Map<number, number>();
 	for (const bin of bins) {
 		representativeOf.set(
 			colorKey(bin.r, bin.g, bin.b, bin.a),
-			nearestIndex(bin, palette),
+			nearestIndex(bin, pr, pg, pb, pa),
 		);
 	}
 	const out = new Uint8Array(pixels.length);
