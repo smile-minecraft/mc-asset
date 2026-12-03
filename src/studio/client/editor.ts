@@ -9,6 +9,7 @@
 import { flattenCanvas, type PixelCanvas } from "../../sdk/browser.ts";
 import { applyEditSteps, cloneCanvas, type EditStep } from "../steps.ts";
 import { errorMessage, h, postJson } from "./dom.ts";
+import { type IconName, icon } from "./icons.ts";
 import type { RasterContext, RasterExtras, ViewerHost } from "./viewers.ts";
 
 type Tool = "brush" | "eraser" | "picker" | "select";
@@ -28,11 +29,16 @@ interface FileState {
 	selection: Rect | undefined;
 }
 
-const TOOLS: readonly { tool: Tool; label: string; key: string }[] = [
-	{ tool: "brush", label: "Brush", key: "b" },
-	{ tool: "eraser", label: "Eraser", key: "e" },
-	{ tool: "picker", label: "Picker", key: "i" },
-	{ tool: "select", label: "Select", key: "m" },
+const TOOLS: readonly {
+	tool: Tool;
+	label: string;
+	key: string;
+	icon: IconName;
+}[] = [
+	{ tool: "brush", label: "Brush", key: "b", icon: "brush" },
+	{ tool: "eraser", label: "Eraser", key: "e", icon: "eraser" },
+	{ tool: "picker", label: "Color picker", key: "i", icon: "picker" },
+	{ tool: "select", label: "Rectangle selection", key: "m", icon: "select" },
 ];
 
 function hex2(value: number): string {
@@ -169,14 +175,17 @@ export function createEditor(): RasterExtras {
 					"button",
 					{
 						type: "button",
+						className: "tool",
 						"aria-pressed": String(tool === entry.tool),
+						"aria-label": entry.label,
+						"aria-keyshortcuts": entry.key.toUpperCase(),
 						title: `${entry.label} (${entry.key.toUpperCase()})`,
 						onclick: () => {
 							tool = entry.tool;
 							host.rerender();
 						},
 					},
-					[entry.label],
+					[icon(entry.icon)],
 				),
 			);
 			const colorInput = h("input", {
@@ -208,54 +217,72 @@ export function createEditor(): RasterExtras {
 					{ className: "group", role: "group", "aria-label": "Tools" },
 					toolButtons,
 				),
-				h("div", { className: "group" }, [
+				h("div", { className: "group", role: "group", "aria-label": "Color" }, [
 					colorInput,
-					h("span", { className: "badge" }, [color]),
+					h("span", { className: "badge", title: "Brush color" }, [color]),
 					layers.length > 1 ? layerSelect : "",
 				]),
-				h("div", { className: "group" }, [
-					h(
-						"button",
-						{
-							type: "button",
-							disabled: st.staged.length === 0,
-							title: "Undo (Ctrl/Cmd+Z)",
-							onclick: () => undo(host),
-						},
-						["Undo"],
-					),
-					h(
-						"button",
-						{
-							type: "button",
-							disabled: st.redo.length === 0,
-							title: "Redo (Ctrl/Cmd+Shift+Z)",
-							onclick: () => redo(host),
-						},
-						["Redo"],
-					),
-					h("span", { className: "badge" }, [`${st.staged.length} staged`]),
-					h("label", {}, [
-						h("input", {
-							type: "checkbox",
-							checked: writePng,
-							onchange: (event: Event) => {
-								writePng = (event.target as HTMLInputElement).checked;
+				h(
+					"div",
+					{ className: "group", role: "group", "aria-label": "History" },
+					[
+						h(
+							"button",
+							{
+								type: "button",
+								className: "tool",
+								disabled: st.staged.length === 0,
+								title: "Undo (Ctrl/Cmd+Z)",
+								"aria-label": "Undo",
+								"aria-keyshortcuts": "Control+Z Meta+Z",
+								onclick: () => undo(host),
 							},
-						}),
-						"+PNG",
-					]),
+							[icon("undo")],
+						),
+						h(
+							"button",
+							{
+								type: "button",
+								className: "tool",
+								disabled: st.redo.length === 0,
+								title: "Redo (Ctrl/Cmd+Shift+Z)",
+								"aria-label": "Redo",
+								"aria-keyshortcuts": "Control+Shift+Z Meta+Shift+Z",
+								onclick: () => redo(host),
+							},
+							[icon("redo")],
+						),
+						h("span", { className: "badge" }, [`${st.staged.length} staged`]),
+					],
+				),
+				h("div", { className: "group", role: "group", "aria-label": "Write" }, [
+					h(
+						"label",
+						{ title: "Also write the rendered PNG next to the source" },
+						[
+							h("input", {
+								type: "checkbox",
+								checked: writePng,
+								onchange: (event: Event) => {
+									writePng = (event.target as HTMLInputElement).checked;
+								},
+							}),
+							"+PNG",
+						],
+					),
 					h(
 						"button",
 						{
 							type: "button",
-							className: "primary",
+							className: "primary labelled",
+							title: "Write staged edits (Ctrl/Cmd+S)",
+							"aria-keyshortcuts": "Control+S Meta+S",
 							disabled: st.staged.length === 0 || st.conflictHash !== undefined,
 							onclick: () => {
 								write(host);
 							},
 						},
-						["Write"],
+						[icon("write"), "Write"],
 					),
 				]),
 			);

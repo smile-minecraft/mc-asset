@@ -518,11 +518,18 @@ Starts a local web workbench for a texture, a model, or a whole resource pack, a
 What the workbench shows:
 
 - **`.mcpx` / `.grid` sources:** per-layer visibility toggles and the authoring palette with each entry's role; clicking an entry dims every pixel that does not share its role.
-- **PNG textures:** checker, dark, or light backgrounds, integer zoom, and a 4×4 tile view with the same seam and repetition scores as `tile`. When `<texture>.png.mcmeta` exists, an `animation` section plays with its `frametime`, `frames` order, and per-frame `time` (interpolation is shown as hard cuts), and a `gui.scaling` section gets interactive width and height sliders rendered with the `gui-scale` mapping.
+- **PNG textures:** checker, dark, or light backgrounds and a 4×4 tile view with the same seam and repetition scores as `tile`. When `<texture>.png.mcmeta` exists, an `animation` section plays with its `frametime`, `frames` order, and per-frame `time` (interpolation is shown as hard cuts), and a `gui.scaling` section gets interactive width and height sliders rendered with the `gui-scale` mapping.
 - **Model JSON under `models/`:** the three-view, the four isometric directions, and every `--display` slot, with optional lighting and the preview report, rendered by the same engine as `model preview`. Inside a resource pack, parents and textures resolve through the pack.
 - **Resource packs** (a root with `pack.mcmeta` or `assets/`): the asset list plus the `validate-pack` findings; clicking a finding with a path opens that asset.
 
 Every change under the root (from an editor, an agent, or another `mc-asset` command) is pushed to the browser over Server-Sent Events and the open view re-renders; the asset list and pack findings refresh too.
+
+Finding your way around:
+
+- **Asset tree:** the sidebar is a collapsible folder tree with an icon per file type. PNG, `.grid`, and `.mcpx` rows get a small thumbnail, decoded in the browser only when the row scrolls into view, so a large pack does not slow the list down. The filter box opens every folder that holds a match; the arrow keys move through the tree (Right/Left open and close folders) and Enter opens a file.
+- **Overview:** with no file open, the stage shows the root at a glance: file counts per asset type, the `validate-pack` verdict and most frequent finding codes for a resource pack, recently opened files, and the keyboard shortcuts. **H** or the home button returns to it, and **?** opens the shortcut list anywhere.
+- **Canvas:** the zoom label always shows the real scale, including the one **Fit** picked (whole steps, or 50% / 25% for a picture larger than the view). **+**, **−**, and **0** zoom in, out, and back to fit; Ctrl/Cmd+wheel zooms at the pointer, and holding Space while dragging pans (it never paints). **G** toggles a pixel grid drawn from 6× zoom up. The status bar shows the pixel coordinate and `#RRGGBBAA` / RGBA value under the pointer. In fit mode the GUI scaling preview is sized to the space left below the border editor, so it stays fully visible.
+- **Theme and memory:** the interface follows the system light or dark theme. Expanded folders, recently opened files, the last opened file (revealed in the tree on the next visit), and the grid toggle are remembered per root in the browser's local storage; when storage is blocked the studio keeps them for the open tab only.
 
 The workbench is read-only by default. `--allow-write` enables light touch-ups:
 
