@@ -201,6 +201,20 @@ input[type=color] { width: 28px; height: 26px; padding: 0; border: 1px solid var
 .conflict strong { color: var(--error); }
 .conflict p { margin: 4px 0 8px; color: var(--muted); }
 .conflict button { margin: 0 6px 6px 0; }
+.palette li[aria-pressed=true] .swatch { box-shadow: 0 0 0 2px var(--accent); }
+button.tool.mini { width: 22px; height: 22px; flex: none; }
+.palette li button.tool.mini { margin-left: 4px; }
+.recent { display: inline-flex; gap: 3px; align-items: center; }
+button.swatch-button { padding: 2px; line-height: 0; border-radius: 5px; }
+.edit-wrap .mirror-axis { position: absolute; pointer-events: none; border: 0 dashed var(--accent); }
+.edit-wrap .mirror-axis.vertical { top: 0; bottom: 0; width: 0; border-left-width: 1px; }
+.edit-wrap .mirror-axis.horizontal { left: 0; right: 0; height: 0; border-top-width: 1px; }
+#inspect section h3 { font-size: 11px; font-weight: 600; margin: 10px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+ol.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+ol.steps button { width: 100%; text-align: left; font: 11px var(--mono); padding: 3px 6px; background: none; border-color: transparent; overflow-wrap: anywhere; }
+ol.steps button:hover { background: var(--raised); }
+ol.steps button[aria-current=step] { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+ol.steps li.undone button { color: var(--muted); text-decoration: line-through; }
 pre.summary { font: 11px var(--mono); background: var(--panel); padding: 8px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nine-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .nine-editor { position: relative; line-height: 0; }

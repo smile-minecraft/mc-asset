@@ -4,51 +4,99 @@
  * Every edit is staged locally as a batch-operation step, previewed through
  * the same core engine, and written in one request: the server re-runs the
  * steps on the exact bytes the edit started from (sha256) and refuses the
- * write if anything else changed the file meanwhile.
+ * write if anything else changed the file meanwhile. The tool logic itself
+ * (operations, mirroring, history) lives in `tools.ts`.
  */
 import { flattenCanvas, type PixelCanvas } from "../../sdk/browser.ts";
-import { applyEditSteps, cloneCanvas, type EditStep } from "../steps.ts";
+import { applyEditSteps, cloneCanvas } from "../steps.ts";
 import { errorMessage, h, postJson } from "./dom.ts";
-import { type IconName, icon } from "./icons.ts";
+import { icon } from "./icons.ts";
+import { withShortcut } from "./shortcuts.ts";
+import {
+	agentSummary,
+	canRedo,
+	canUndo,
+	colorHex,
+	describeStep,
+	EDITOR_TOOLS,
+	EMPTY_HISTORY,
+	fillOperations,
+	type History,
+	historyJump,
+	historyPush,
+	historyRedo,
+	historyUndo,
+	lineOperations,
+	type Mirror,
+	NO_MIRROR,
+	type Point,
+	paletteMatch,
+	parseRecentColors,
+	pushRecentColor,
+	type Rect,
+	rectOf,
+	rectOperations,
+	type StagedEntry,
+	stagedBatch,
+	stagedSteps,
+	type Tool,
+	type ToolTarget,
+} from "./tools.ts";
 import type { RasterContext, RasterExtras, ViewerHost } from "./viewers.ts";
-
-type Tool = "brush" | "eraser" | "picker" | "select";
-
-interface Rect {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-}
 
 interface FileState {
 	baseHash: string | undefined;
-	staged: EditStep[];
-	redo: EditStep[];
+	/** The file canvas as loaded (before staged steps), for the agent batch. */
+	base: PixelCanvas | undefined;
+	history: History;
 	conflictHash: string | undefined;
 	selection: Rect | undefined;
 }
 
-const TOOLS: readonly {
-	tool: Tool;
-	label: string;
-	key: string;
-	icon: IconName;
-}[] = [
-	{ tool: "brush", label: "Brush", key: "b", icon: "brush" },
-	{ tool: "eraser", label: "Eraser", key: "e", icon: "eraser" },
-	{ tool: "picker", label: "Color picker", key: "i", icon: "picker" },
-	{ tool: "select", label: "Rectangle selection", key: "m", icon: "select" },
-];
+const RECENT_KEY = "mc-asset-studio:recent-colors";
 
-function hex2(value: number): string {
-	return value.toString(16).padStart(2, "0").toUpperCase();
+function loadRecent(): string[] {
+	try {
+		return parseRecentColors(window.localStorage.getItem(RECENT_KEY));
+	} catch {
+		return [];
+	}
+}
+
+function saveRecent(recent: readonly string[]): void {
+	try {
+		window.localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+	} catch {
+		// blocked or full storage: the list still lives for this tab
+	}
+}
+
+function swatchButton(
+	color: string,
+	label: string,
+	onclick: () => void,
+): HTMLButtonElement {
+	const inner = h("i");
+	inner.style.background = `#${color.slice(1)}`;
+	return h(
+		"button",
+		{
+			type: "button",
+			className: "swatch-button",
+			title: label,
+			"aria-label": label,
+			onclick,
+		},
+		[h("span", { className: "swatch" }, [inner])],
+	);
 }
 
 export function createEditor(): RasterExtras {
 	const files = new Map<string, FileState>();
 	let tool: Tool = "brush";
 	let color = "#000000FF";
+	let mirror: Mirror = NO_MIRROR;
+	let recent = loadRecent();
 	let layerId: string | undefined;
 	let writePng = false;
 	let keyHandler: ((event: KeyboardEvent) => void) | undefined;
@@ -58,8 +106,8 @@ export function createEditor(): RasterExtras {
 		if (entry === undefined) {
 			entry = {
 				baseHash: undefined,
-				staged: [],
-				redo: [],
+				base: undefined,
+				history: EMPTY_HISTORY,
 				conflictHash: undefined,
 				selection: undefined,
 			};
@@ -70,7 +118,8 @@ export function createEditor(): RasterExtras {
 
 	const write = async (host: ViewerHost): Promise<void> => {
 		const st = state(host.path);
-		if (st.staged.length === 0 || st.baseHash === undefined) return;
+		const steps = stagedSteps(st.history);
+		if (steps.length === 0 || st.baseHash === undefined) return;
 		const result = await postJson<{
 			hash: string;
 			operations: number;
@@ -78,12 +127,11 @@ export function createEditor(): RasterExtras {
 		}>("/api/edit", {
 			path: host.path,
 			baseHash: st.baseHash,
-			steps: st.staged,
+			steps,
 			writePng,
 		});
 		if (result.ok) {
-			st.staged = [];
-			st.redo = [];
+			st.history = EMPTY_HISTORY;
 			st.conflictHash = undefined;
 			st.baseHash = result.value.hash;
 			host.status(
@@ -98,64 +146,82 @@ export function createEditor(): RasterExtras {
 		host.rerender();
 	};
 
-	const push = (host: ViewerHost, step: EditStep): void => {
+	const commit = (host: ViewerHost, entry: StagedEntry): void => {
 		const st = state(host.path);
-		st.staged.push(step);
-		st.redo = [];
+		st.history = historyPush(st.history, entry);
+		const used = entry.label.color;
+		if (used !== undefined && entry.label.tool !== "eraser") {
+			recent = pushRecentColor(recent, used);
+			saveRecent(recent);
+		}
 		host.rerender();
 	};
 
-	const undo = (host: ViewerHost): void => {
+	const move = (
+		host: ViewerHost,
+		change: (history: History) => History,
+	): void => {
 		const st = state(host.path);
-		const step = st.staged.pop();
-		if (step !== undefined) st.redo.push(step);
+		st.history = change(st.history);
 		host.rerender();
 	};
 
-	const redo = (host: ViewerHost): void => {
-		const st = state(host.path);
-		const step = st.redo.pop();
-		if (step !== undefined) st.staged.push(step);
+	const setColor = (host: ViewerHost, value: string): void => {
+		color = value.toUpperCase();
 		host.rerender();
 	};
 
 	return {
 		prepare(host, canvas, hash) {
 			const st = state(host.path);
-			if (st.baseHash === undefined || st.staged.length === 0) {
+			const staged = stagedSteps(st.history);
+			if (st.baseHash === undefined || staged.length === 0) {
 				st.baseHash = hash;
 				st.conflictHash = undefined;
 			} else if (hash !== st.baseHash) {
 				st.conflictHash = hash;
 			}
-			if (st.staged.length === 0) return canvas;
+			st.base = canvas;
+			// Always paint on a copy: tool previews mutate the shown canvas.
 			const work = cloneCanvas(canvas);
+			if (staged.length === 0) return work;
 			try {
-				applyEditSteps(work, st.staged);
+				applyEditSteps(work, staged);
 				return work;
 			} catch (error) {
 				host.status(
 					`staged edits no longer apply: ${errorMessage(error)}`,
 					true,
 				);
-				return canvas;
+				return cloneCanvas(canvas);
 			}
+		},
+
+		paletteSelect(host, entry) {
+			setColor(host, colorHex(entry.color));
+		},
+
+		paletteCurrent(entry) {
+			return colorHex(entry.color) === color;
 		},
 
 		paletteControl(host, entry) {
 			if (entry.color.a === 0) return undefined;
-			const value =
-				`#${hex2(entry.color.r)}${hex2(entry.color.g)}${hex2(entry.color.b)}`.toLowerCase();
+			const hex = colorHex(entry.color);
 			return h("input", {
 				type: "color",
-				value,
+				value: hex.slice(0, 7).toLowerCase(),
 				title: `Recolor ${entry.id} (keeps its symbol and role)`,
 				"aria-label": `Recolor palette entry ${entry.id}`,
 				onclick: (event: Event) => event.stopPropagation(),
+				onkeydown: (event: Event) => event.stopPropagation(),
 				onchange: (event: Event) => {
 					const picked = (event.target as HTMLInputElement).value.toUpperCase();
-					push(host, {
-						palette: { id: entry.id, color: `${picked}${hex2(entry.color.a)}` },
+					commit(host, {
+						step: {
+							palette: { id: entry.id, color: `${picked}${hex.slice(7)}` },
+						},
+						label: { tool: "recolor" },
 					});
 				},
 			});
@@ -167,10 +233,18 @@ export function createEditor(): RasterExtras {
 			const layers = canvas.layers.map((layer) => layer.id);
 			if (layerId === undefined || !layers.includes(layerId))
 				layerId = layers[0];
-			const layerKey = canvas.layers.length > 1 ? { layerId } : {};
+			const target: ToolTarget = {
+				width: canvas.width,
+				height: canvas.height,
+				layerId: canvas.layers.length > 1 ? layerId : undefined,
+				mirror,
+			};
+			const entries = canvas.palette?.entries ?? [];
+			const matched = paletteMatch(entries, color);
+			const stagedCount = st.history.cursor;
 
-			// Toolbar: tools, colour, layer, history, write.
-			const toolButtons = TOOLS.map((entry) =>
+			// Toolbar: tools, mirror, colour, layer, history, write.
+			const toolButtons = EDITOR_TOOLS.map((entry) =>
 				h(
 					"button",
 					{
@@ -179,7 +253,10 @@ export function createEditor(): RasterExtras {
 						"aria-pressed": String(tool === entry.tool),
 						"aria-label": entry.label,
 						"aria-keyshortcuts": entry.key.toUpperCase(),
-						title: `${entry.label} (${entry.key.toUpperCase()})`,
+						title:
+							entry.tool === "rect"
+								? `${withShortcut(entry.label, entry.label)}, Shift: filled`
+								: withShortcut(entry.label, entry.label),
 						onclick: () => {
 							tool = entry.tool;
 							host.rerender();
@@ -188,13 +265,34 @@ export function createEditor(): RasterExtras {
 					[icon(entry.icon)],
 				),
 			);
+			const mirrorButton = (
+				axis: "horizontal" | "vertical",
+				label: string,
+			): HTMLButtonElement =>
+				h(
+					"button",
+					{
+						type: "button",
+						className: "tool",
+						"aria-pressed": String(mirror[axis]),
+						"aria-label": label,
+						title: `${label} (brush, eraser, line, rectangle)`,
+						onclick: () => {
+							mirror = { ...mirror, [axis]: !mirror[axis] };
+							host.rerender();
+						},
+					},
+					[icon(axis === "horizontal" ? "mirror-h" : "mirror-v")],
+				);
 			const colorInput = h("input", {
 				type: "color",
 				value: color.slice(0, 7).toLowerCase(),
 				"aria-label": "Brush color",
 				onchange: (event: Event) => {
-					color = `${(event.target as HTMLInputElement).value.toUpperCase()}FF`;
-					host.rerender();
+					setColor(
+						host,
+						`${(event.target as HTMLInputElement).value.toUpperCase()}FF`,
+					);
 				},
 			});
 			const layerSelect = h(
@@ -217,9 +315,42 @@ export function createEditor(): RasterExtras {
 					{ className: "group", role: "group", "aria-label": "Tools" },
 					toolButtons,
 				),
+				h(
+					"div",
+					{ className: "group", role: "group", "aria-label": "Mirror" },
+					[
+						mirrorButton("horizontal", "Mirror horizontally"),
+						mirrorButton("vertical", "Mirror vertically"),
+					],
+				),
 				h("div", { className: "group", role: "group", "aria-label": "Color" }, [
 					colorInput,
-					h("span", { className: "badge", title: "Brush color" }, [color]),
+					h(
+						"span",
+						{
+							className: "badge",
+							title:
+								matched === undefined
+									? "Brush color"
+									: `Brush color = palette entry ${matched}`,
+						},
+						[matched === undefined ? color : `${color} · ${matched}`],
+					),
+					recent.length > 0
+						? h(
+								"span",
+								{
+									className: "recent",
+									role: "group",
+									"aria-label": "Recent colors",
+								},
+								recent.map((value) =>
+									swatchButton(value, `Use recent color ${value}`, () =>
+										setColor(host, value),
+									),
+								),
+							)
+						: "",
 					layers.length > 1 ? layerSelect : "",
 				]),
 				h(
@@ -231,11 +362,11 @@ export function createEditor(): RasterExtras {
 							{
 								type: "button",
 								className: "tool",
-								disabled: st.staged.length === 0,
+								disabled: !canUndo(st.history),
 								title: "Undo (Ctrl/Cmd+Z)",
 								"aria-label": "Undo",
 								"aria-keyshortcuts": "Control+Z Meta+Z",
-								onclick: () => undo(host),
+								onclick: () => move(host, historyUndo),
 							},
 							[icon("undo")],
 						),
@@ -244,15 +375,15 @@ export function createEditor(): RasterExtras {
 							{
 								type: "button",
 								className: "tool",
-								disabled: st.redo.length === 0,
+								disabled: !canRedo(st.history),
 								title: "Redo (Ctrl/Cmd+Shift+Z)",
 								"aria-label": "Redo",
 								"aria-keyshortcuts": "Control+Shift+Z Meta+Shift+Z",
-								onclick: () => redo(host),
+								onclick: () => move(host, historyRedo),
 							},
 							[icon("redo")],
 						),
-						h("span", { className: "badge" }, [`${st.staged.length} staged`]),
+						h("span", { className: "badge" }, [`${stagedCount} staged`]),
 					],
 				),
 				h("div", { className: "group", role: "group", "aria-label": "Write" }, [
@@ -277,7 +408,7 @@ export function createEditor(): RasterExtras {
 							className: "primary labelled",
 							title: "Write staged edits (Ctrl/Cmd+S)",
 							"aria-keyshortcuts": "Control+S Meta+S",
-							disabled: st.staged.length === 0 || st.conflictHash !== undefined,
+							disabled: stagedCount === 0 || st.conflictHash !== undefined,
 							onclick: () => {
 								write(host);
 							},
@@ -287,22 +418,21 @@ export function createEditor(): RasterExtras {
 				]),
 			);
 
-			// Conflict and selection panels.
+			// Edit panel: conflict, staged steps, selection, agent hand-off.
 			const panel: (Node | string)[] = [];
 			if (st.conflictHash !== undefined) {
 				panel.push(
 					h("div", { className: "conflict", role: "alert" }, [
 						h("strong", {}, ["Changed on disk"]),
 						h("p", {}, [
-							`Another writer changed ${host.path} after your edits started. Your ${st.staged.length} staged step(s) were not written.`,
+							`Another writer changed ${host.path} after your edits started. Your ${stagedCount} staged step(s) were not written.`,
 						]),
 						h(
 							"button",
 							{
 								type: "button",
 								onclick: () => {
-									st.staged = [];
-									st.redo = [];
+									st.history = EMPTY_HISTORY;
 									st.conflictHash = undefined;
 									st.baseHash = undefined;
 									host.rerender();
@@ -325,28 +455,85 @@ export function createEditor(): RasterExtras {
 					]),
 				);
 			}
+			if (st.history.entries.length > 0) {
+				const stepButton = (count: number, text: string): HTMLLIElement =>
+					h(
+						"li",
+						{
+							className: count > st.history.cursor ? "undone" : "",
+						},
+						[
+							h(
+								"button",
+								{
+									type: "button",
+									"aria-current":
+										count === st.history.cursor ? "step" : undefined,
+									title:
+										count === 0
+											? "Undo every staged step"
+											: `Go back to the state after step ${count}`,
+									onclick: () =>
+										move(host, (history) => historyJump(history, count)),
+								},
+								[text],
+							),
+						],
+					);
+				panel.push(
+					h("h3", {}, ["Staged steps"]),
+					h("ol", { className: "steps", start: "0" }, [
+						stepButton(0, "File as loaded"),
+						...st.history.entries.map((entry, index) =>
+							stepButton(index + 1, describeStep(entry)),
+						),
+					]),
+				);
+			}
 			const sel = st.selection;
 			if (sel !== undefined) {
-				const summary = selectionSummary(
-					host.path,
-					sel,
-					color,
-					canvas.layers.length > 1 ? layerId : undefined,
-				);
 				panel.push(
 					h("dl", { className: "kv" }, [
 						h("dt", {}, ["selection"]),
 						h("dd", {}, [`rect:${sel.x},${sel.y},${sel.width},${sel.height}`]),
 					]),
+				);
+			}
+			if (sel !== undefined || stagedCount > 0) {
+				let summary: string;
+				try {
+					const operations =
+						stagedCount > 0 && st.base !== undefined
+							? stagedBatch(st.base, stagedSteps(st.history))
+							: sel !== undefined
+								? rectOperations(
+										[sel.x, sel.y],
+										[sel.x + sel.width - 1, sel.y + sel.height - 1],
+										color,
+										true,
+										{ ...target, mirror: NO_MIRROR },
+									)
+								: [];
+					summary = agentSummary({
+						path: host.path,
+						selection: sel,
+						operations,
+					});
+				} catch (error) {
+					summary = `staged edits no longer apply: ${errorMessage(error)}`;
+				}
+				panel.push(
 					h("pre", { className: "summary" }, [summary]),
 					h(
 						"button",
 						{
 							type: "button",
+							title:
+								"Copy the file, the selection, and the staged steps (or a fill for the selection) as one batch",
 							onclick: async () => {
 								try {
 									await navigator.clipboard.writeText(summary);
-									host.status("Selection summary copied");
+									host.status("Batch for the agent copied");
 								} catch (error) {
 									host.status(`copy failed: ${errorMessage(error)}`, true);
 								}
@@ -374,6 +561,16 @@ export function createEditor(): RasterExtras {
 				hidden: sel === undefined,
 			});
 			wrap.append(element, overlay);
+			if (mirror.horizontal) {
+				const axis = h("div", { className: "mirror-axis vertical" });
+				axis.style.left = `${(canvas.width * zoom) / 2}px`;
+				wrap.append(axis);
+			}
+			if (mirror.vertical) {
+				const axis = h("div", { className: "mirror-axis horizontal" });
+				axis.style.top = `${(canvas.height * zoom) / 2}px`;
+				wrap.append(axis);
+			}
 			const showRect = (rect: Rect | undefined): void => {
 				overlay.hidden = rect === undefined;
 				if (rect === undefined) return;
@@ -384,7 +581,7 @@ export function createEditor(): RasterExtras {
 			};
 			showRect(sel);
 			element.style.cursor = tool === "picker" ? "copy" : "crosshair";
-			const pixelAt = (event: PointerEvent): [number, number] => {
+			const pixelAt = (event: PointerEvent): Point => {
 				const rect = element.getBoundingClientRect();
 				const x = Math.floor((event.clientX - rect.left) / zoom);
 				const y = Math.floor((event.clientY - rect.top) / zoom);
@@ -405,29 +602,57 @@ export function createEditor(): RasterExtras {
 					0,
 				);
 			};
-			let stroke: unknown[] | undefined;
-			let last: [number, number] | undefined;
-			let anchor: [number, number] | undefined;
-			const paint = (to: [number, number]): void => {
-				const from = last ?? to;
-				const op = {
-					type: "drawLine",
-					from,
-					to,
-					color: tool === "eraser" ? "transparent" : color,
-					...layerKey,
-				};
+			const apply = (operations: readonly unknown[]): boolean => {
 				try {
-					applyEditSteps(canvas as PixelCanvas, [{ operations: [op] }]);
-					stroke?.push(op);
-					repaint();
+					applyEditSteps(canvas, [{ operations }]);
+					return true;
 				} catch (error) {
 					host.status(errorMessage(error), true);
+					return false;
+				}
+			};
+			const paintColor = (): string =>
+				tool === "eraser" ? "transparent" : color;
+
+			// Brush / eraser: one drawLine per pointer segment, mirrored.
+			let stroke: unknown[] | undefined;
+			let last: Point | undefined;
+			const paint = (to: Point): void => {
+				const operations = lineOperations(last ?? to, to, paintColor(), target);
+				if (apply(operations)) {
+					stroke?.push(...operations);
+					repaint();
 				}
 				last = to;
 			};
+
+			// Line / rectangle: preview on a snapshot until the pointer is released.
+			let anchor: Point | undefined;
+			let snapshot: Uint8Array[] | undefined;
+			let shape: unknown[] = [];
+			const shapeOperations = (to: Point, filled: boolean): unknown[] =>
+				anchor === undefined
+					? []
+					: tool === "line"
+						? lineOperations(anchor, to, color, target)
+						: rectOperations(anchor, to, color, filled, target);
+			const restore = (): void => {
+				if (snapshot === undefined) return;
+				canvas.layers.forEach((layer, index) => {
+					const saved = snapshot?.[index];
+					if (saved !== undefined) layer.pixels.set(saved);
+				});
+			};
+			const previewShape = (to: Point, filled: boolean): void => {
+				restore();
+				const operations = shapeOperations(to, filled);
+				shape = apply(operations) ? operations : [];
+				repaint();
+			};
+
 			let dragging = false;
 			element.addEventListener("pointerdown", (event) => {
+				if (event.button !== 0) return;
 				dragging = true;
 				try {
 					element.setPointerCapture(event.pointerId);
@@ -435,27 +660,60 @@ export function createEditor(): RasterExtras {
 					// synthetic or already-released pointers cannot be captured
 				}
 				const point = pixelAt(event);
-				if (tool === "picker") {
-					const rgba = flattenCanvas(canvas);
-					const offset = (point[1] * canvas.width + point[0]) * 4;
-					color = `#${[0, 1, 2, 3].map((i) => hex2(rgba[offset + i] ?? 0)).join("")}`;
-					host.rerender();
-					return;
+				switch (tool) {
+					case "picker": {
+						dragging = false;
+						const rgba = flattenCanvas(canvas);
+						const offset = (point[1] * canvas.width + point[0]) * 4;
+						setColor(
+							host,
+							colorHex({
+								r: rgba[offset] ?? 0,
+								g: rgba[offset + 1] ?? 0,
+								b: rgba[offset + 2] ?? 0,
+								a: rgba[offset + 3] ?? 0,
+							}),
+						);
+						return;
+					}
+					case "select":
+						anchor = point;
+						showRect({ x: point[0], y: point[1], width: 1, height: 1 });
+						return;
+					case "fill": {
+						dragging = false;
+						const operations = fillOperations(point, color, target);
+						if (apply(operations)) {
+							commit(host, {
+								step: { operations },
+								label: { tool: "fill", color },
+							});
+						}
+						return;
+					}
+					case "line":
+					case "rect":
+						anchor = point;
+						snapshot = canvas.layers.map(
+							(layer) => new Uint8Array(layer.pixels),
+						);
+						previewShape(point, event.shiftKey);
+						return;
+					default:
+						stroke = [];
+						last = undefined;
+						paint(point);
 				}
-				if (tool === "select") {
-					anchor = point;
-					showRect({ x: point[0], y: point[1], width: 1, height: 1 });
-					return;
-				}
-				stroke = [];
-				last = undefined;
-				paint(point);
 			});
 			element.addEventListener("pointermove", (event) => {
 				if (!dragging) return;
 				const point = pixelAt(event);
 				if (tool === "select" && anchor !== undefined) {
 					showRect(rectOf(anchor, point));
+					return;
+				}
+				if ((tool === "line" || tool === "rect") && anchor !== undefined) {
+					previewShape(point, event.shiftKey);
 					return;
 				}
 				if (
@@ -468,17 +726,47 @@ export function createEditor(): RasterExtras {
 			element.addEventListener("pointerup", (event) => {
 				if (!dragging) return;
 				dragging = false;
+				const point = pixelAt(event);
 				if (tool === "select" && anchor !== undefined) {
-					st.selection = rectOf(anchor, pixelAt(event));
+					st.selection = rectOf(anchor, point);
 					anchor = undefined;
 					host.rerender();
 					return;
 				}
-				if (stroke !== undefined && stroke.length > 0) {
-					const ops = stroke;
-					stroke = undefined;
-					push(host, { operations: ops });
+				if ((tool === "line" || tool === "rect") && anchor !== undefined) {
+					const filled = tool === "rect" && event.shiftKey;
+					previewShape(point, filled);
+					anchor = undefined;
+					snapshot = undefined;
+					if (shape.length > 0) {
+						commit(host, {
+							step: { operations: shape },
+							label: { tool, color, mirror },
+						});
+					}
+					return;
 				}
+				if (stroke !== undefined && stroke.length > 0) {
+					const operations = stroke;
+					stroke = undefined;
+					commit(host, {
+						step: { operations },
+						label: {
+							tool,
+							color: tool === "eraser" ? undefined : color,
+							mirror,
+						},
+					});
+				}
+			});
+			element.addEventListener("pointercancel", () => {
+				if (!dragging) return;
+				dragging = false;
+				restore();
+				anchor = undefined;
+				snapshot = undefined;
+				stroke = undefined;
+				host.rerender();
 			});
 
 			if (keyHandler !== undefined)
@@ -490,13 +778,12 @@ export function createEditor(): RasterExtras {
 				const mod = event.metaKey || event.ctrlKey;
 				if (mod && event.key.toLowerCase() === "z") {
 					event.preventDefault();
-					if (event.shiftKey) redo(host);
-					else undo(host);
+					move(host, event.shiftKey ? historyRedo : historyUndo);
 					return;
 				}
 				if (mod && event.key.toLowerCase() === "y") {
 					event.preventDefault();
-					redo(host);
+					move(host, historyRedo);
 					return;
 				}
 				if (mod && event.key.toLowerCase() === "s") {
@@ -504,10 +791,10 @@ export function createEditor(): RasterExtras {
 					write(host);
 					return;
 				}
-				const match = TOOLS.find(
+				const match = EDITOR_TOOLS.find(
 					(entry) => entry.key === event.key.toLowerCase(),
 				);
-				if (!mod && match !== undefined) {
+				if (!mod && !event.altKey && match !== undefined) {
 					tool = match.tool;
 					host.rerender();
 				}
@@ -520,32 +807,4 @@ export function createEditor(): RasterExtras {
 			});
 		},
 	};
-}
-
-function rectOf(a: [number, number], b: [number, number]): Rect {
-	const x = Math.min(a[0], b[0]);
-	const y = Math.min(a[1], b[1]);
-	return {
-		x,
-		y,
-		width: Math.abs(a[0] - b[0]) + 1,
-		height: Math.abs(a[1] - b[1]) + 1,
-	};
-}
-
-/** Plain-text hand-off for an agent: where, and a ready-to-edit batch. */
-export function selectionSummary(
-	path: string,
-	rect: Rect,
-	color: string,
-	layerId: string | undefined,
-): string {
-	const layer = layerId === undefined ? {} : { layerId };
-	const operations = [{ type: "fillRect", rect: { ...rect }, color, ...layer }];
-	return [
-		`file: ${path}`,
-		`selection: rect:${rect.x},${rect.y},${rect.width},${rect.height} (x ${rect.x}..${rect.x + rect.width - 1}, y ${rect.y}..${rect.y + rect.height - 1})`,
-		"suggested operations (mc-asset batch JSON, apply_asset_operations / --operations):",
-		JSON.stringify(operations, null, 2),
-	].join("\n");
 }

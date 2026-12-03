@@ -506,7 +506,7 @@ mc-asset studio <path> [--port <n>] [--open] [--allow-write]
 
 工作台可以檢視：
 
-- **`.mcpx` / `.grid` 來源：** 逐圖層顯示開關，以及附帶各項角色的編寫調色盤；點選一項會把角色不同的像素調暗。
+- **`.mcpx` / `.grid` 來源：** 逐圖層顯示開關，以及附帶各項角色的編寫調色盤；點選一項會把角色不同的像素調暗（加上 `--allow-write` 時改用眼睛按鈕或 Alt+點擊）。
 - **PNG 貼圖：** 棋盤格、暗色或亮色底，以及與 `tile` 相同接縫與重複分數的 4×4 平鋪檢視。若存在 `<texture>.png.mcmeta`，`animation` 區段會依 `frametime`、`frames` 順序與逐幀 `time` 播放（interpolate 以硬切換呈現），`gui.scaling` 區段則提供以 `gui-scale` 對應方式算出的寬高互動拉桿。
 - **`models/` 下的模型 JSON：** 三視圖、四個等角方向與每個 `--display` 欄位，可選擇打光並顯示預覽報告，渲染引擎與 `model preview` 相同；在資源包內時，父模型與貼圖會透過資源包解析。
 - **資源包**（根目錄有 `pack.mcmeta` 或 `assets/`）：資產清單加上 `validate-pack` 診斷；點選帶路徑的診斷項會開啟該資產。
@@ -522,8 +522,8 @@ mc-asset studio <path> [--port <n>] [--open] [--allow-write]
 
 工作台預設唯讀。`--allow-write` 會開啟輕量微調：
 
-- **`.mcpx` / `.grid` 來源：** 筆刷、橡皮擦、滴管與矩形框選，支援復原／重做（Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Z）與單鍵切換工具（B、E、I、M）。調色盤每項都有顏色控制，可在保留符號與角色的前提下重新上色該項的所有像素。編輯會先暫存並預覽，按下 **Write**（Ctrl/Cmd+S）才寫入。每一筆畫都是 `drawLine` batch operation，改色則是每個圖層一個以選區裁切的 `fillRect`，因此寫入時會透過核心引擎執行標準的 [batch operations](#批次操作規格--operations)，全有或全無，並以標準格式原子替換檔案（不保留註解與排版）。`.grid` 檔會維持 `.grid` 格式，且必須保持單一圖層；勾選 **+PNG** 會在來源旁同時寫出 `<name>.png`。
-- **框選交接：** **Copy for agent** 會複製檔案路徑、`rect:x,y,w,h` 選區，以及可直接給 `apply_asset_operations` 或 `--operations` 使用的 `fillRect` batch。
+- **`.mcpx` / `.grid` 來源：** 筆刷、橡皮擦、填色、直線、矩形、滴管與矩形框選，支援單鍵切換工具（B、E、F、L、R、I、M）與復原／重做（Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Z）。直線與矩形在拖曳時先預覽，放開後才暫存成一個步驟；矩形預設畫外框（`drawRect`），按住 Shift 則改成實心（`fillRect`）。兩個鏡像切換鈕可讓筆刷、橡皮擦、直線與矩形同時畫出水平、垂直或四向對稱的副本，並放在同一個步驟裡，一次復原就會一起還原（引擎畫線時若無法畫出完全鏡像的斜線，該副本改以 `setPixel` 暫存）。點調色盤某一項會把它設為筆刷色；改用眼睛按鈕或 Alt+點擊才會標示該項的像素。與筆刷色相同的調色盤項目會被標出，最近用過的八個筆刷色可一鍵取用（瀏覽器的 local storage 可用時會保存）。每一項也有顏色控制，可在保留符號與角色的前提下重新上色該項的所有像素。編輯會先暫存並預覽，按下 **Write**（Ctrl/Cmd+S）才寫入；檢查面板的 **Staged steps** 清單列出每一步的工具、範圍與顏色，點選某一步會回到該步之後的狀態（與復原／重做共用同一份歷程）。所有工具都只暫存標準的 [batch operations](#批次操作規格--operations)（`drawLine`、`setPixel`、`floodFill`、`drawRect`、`fillRect`，改色則是每個圖層一個以選區裁切的 `fillRect`），因此寫入時會透過核心引擎執行，全有或全無，並以標準格式原子替換檔案（不保留註解與排版）。`.grid` 檔會維持 `.grid` 格式，且必須保持單一圖層；勾選 **+PNG** 會在來源旁同時寫出 `<name>.png`。
+- **交給代理：** **Copy for agent** 會複製檔案路徑、有框選時的 `rect:x,y,w,h` 選區，以及一份可直接給 `apply_asset_operations` 或 `--operations` 使用的 batch：內容是暫存的步驟（每個操作都標明圖層，改色會展開成對應的 `fillRect`）；沒有暫存步驟時則是填滿選區的 `fillRect`。
 - **GUI 九宮格邊界：** 拖拉精靈圖上的四條參考線（或聚焦後用方向鍵），縮放預覽會即時跟著變，**Write border** 會把新的 `gui.scaling.border` 寫回 `.mcmeta`，其他欄位保持不變。
 - **衝突：** 每次寫入都會附上編輯起點內容的 sha256。若期間代理、編輯器或其他指令改過檔案，寫入會以 `409` 拒絕且不寫入任何內容；工作台會保留你的暫存步驟，讓你選擇捨棄，或套用到新版本上。
 
