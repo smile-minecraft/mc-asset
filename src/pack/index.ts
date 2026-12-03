@@ -34,6 +34,17 @@ export {
 	extractVanillaJar,
 } from "./extract.ts";
 export {
+	executePackFix,
+	type PackFixCategory,
+	type PackFixChangeKind,
+	type PackFixManualAction,
+	type PackFixPlan,
+	type PackFixReport,
+	type PackFixReportChange,
+	type PackFixRequest,
+	planPackFix,
+} from "./fix.ts";
+export {
 	initializePackProject,
 	planPackInit,
 	resolvePackInitVersion,
@@ -44,6 +55,17 @@ export {
 	parseLockText,
 	serializeLockText,
 } from "./lock.ts";
+export {
+	executePackMigration,
+	type PackMigrateRequest,
+	type PackMigrationChange,
+	type PackMigrationChangeKind,
+	type PackMigrationManualAction,
+	type PackMigrationPlan,
+	type PackMigrationReport,
+	type PackMigrationReportChange,
+	planPackMigration,
+} from "./migrate.ts";
 export {
 	expandRecipeTargets,
 	parseRecipeText,
