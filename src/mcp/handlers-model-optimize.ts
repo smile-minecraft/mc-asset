@@ -5,6 +5,7 @@ import {
 	runOptimizeRequest,
 } from "../cli/cmd-optimize.ts";
 import { McAssetError } from "../core/errors.ts";
+import { errorHint } from "./error-hints.ts";
 import type { McpTextResult } from "./handlers.ts";
 import type { ModelAssetInput, OptimizeAssetInput } from "./schema.ts";
 
@@ -14,9 +15,11 @@ function textResult(value: object): McpTextResult {
 }
 
 /**
+/**
  * Same shape as the errorResult in handlers.ts. MCP exposes force and mkdir
  * as input fields, not CLI flags, so the CLI flag sentences stay out of the
- * frozen error messages.
+ * frozen messages. The optional hint uses the shared table and conditions.
+ */
  */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {
@@ -24,6 +27,7 @@ function errorResult(error: unknown): McpTextResult {
 			.replace(/^\[[A-Z0-9_]+\] /, "")
 			.replace(" Pass --force to overwrite.", "")
 			.replace(" Pass --mkdir to create it.", "");
+		const hint = errorHint(error.code, message);
 		return {
 			content: [
 				{
@@ -32,6 +36,7 @@ function errorResult(error: unknown): McpTextResult {
 						code: error.code,
 						message,
 						...(error.details === undefined ? {} : { details: error.details }),
+						...(hint === undefined ? {} : { hint }),
 					}),
 				},
 			],
