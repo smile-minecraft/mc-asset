@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pack dev [dir]` watches a pack project and re-runs the existing incremental `pack build` pipeline whenever the project document, a recipe, a `.mcpx` / `.grid` source, a texture, or a model changes. Source bursts share one debounce window, runs never overlap, generated output and the lockfile do not trigger a rebuild, and each run reports elapsed milliseconds plus planned and completed output counts. `--sync-to <dir>` mirrors the built pack into a Minecraft resource pack directory through a manifest-based sync: a `.mc-asset-dev.json` marker records the byte-sorted paths the tool manages, each sync writes them atomically and removes only previously managed paths that disappeared from the build, and the marker is written last as the commit record. The source and target must be disjoint by case-preserving realpath; an unmarked non-empty target, a symlinked target or managed path, a symlinked parent, and manifest entries that climb out with `..` are all refused before any write, so foreign files are never touched. A syntax or validation error in a source is reported while the watcher keeps running and the target keeps its last usable version; fixing the source rebuilds and re-syncs automatically. The game reload stays with the player.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added

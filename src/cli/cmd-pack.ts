@@ -2,6 +2,7 @@ import { McAssetError } from "../core/errors.ts";
 import { executePackBuild, planPackBuild } from "../pack/build.ts";
 import { catalogVanillaTextures } from "../pack/catalog.ts";
 import { checkResourcePack } from "../pack/check.ts";
+import { runPackDev } from "../pack/dev.ts";
 import { extractVanillaJar } from "../pack/extract.ts";
 import { initializePackProject, type PackInitRequest } from "../pack/index.ts";
 import { packageResourcePack } from "../pack/package.ts";
@@ -43,6 +44,7 @@ export interface PackOptions {
 	force?: boolean | undefined;
 	mkdir?: boolean | undefined;
 	output?: string | undefined;
+	syncTo?: string | undefined;
 }
 
 /** Read a required flag, naming the flag itself when it is missing. */
@@ -103,6 +105,15 @@ export async function runPack(
 				);
 			}
 			return 0;
+		}
+		if (mode === "dev") {
+			const projectPath = target ?? options.project ?? "./mc-asset.pack.json";
+			return runPackDev({
+				projectPath,
+				...(options.recipe === undefined ? {} : { recipe: options.recipe }),
+				...(options.syncTo === undefined ? {} : { syncTo: options.syncTo }),
+				report: (message) => emitLog(message, streams, route),
+			});
 		}
 		if (mode === "init") {
 			if (target === undefined || target === "") {
@@ -225,7 +236,7 @@ export async function runPack(
 		}
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
-			"pack takes init, build, catalog, extract, check, or package.",
+			"pack takes init, build, dev, catalog, extract, check, or package.",
 			{
 				mode,
 			},
