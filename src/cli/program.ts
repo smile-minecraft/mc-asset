@@ -1074,6 +1074,34 @@ Examples:
 			process.exitCode = code;
 		});
 	pack
+		.command("dev [dir]")
+		.description(
+			"Watch a pack project, rebuild changed sources, and optionally mirror the built pack into a resource pack directory.",
+		)
+		.option("--project <file>", "Project document (mc-asset.pack.json).")
+		.option("--recipe <file>", "Single recipe file.")
+		.option(
+			"--sync-to <dir>",
+			"Safely mirror the built pack into this resource pack directory.",
+		)
+		.action(
+			async (
+				target: string | undefined,
+				options: PackOptions,
+				command: Command,
+			) => {
+				const globals = command.optsWithGlobals<{ json?: boolean }>();
+				const code = await runPack(
+					"dev",
+					target,
+					options,
+					globals.json === true,
+					realStreams(),
+				);
+				process.exitCode = code;
+			},
+		);
+	pack
 		.command("init <dir>")
 		.description(
 			"Write one project skeleton: the project document, the pack root metadata, the placeholder icon, and the resource pack directories.",
