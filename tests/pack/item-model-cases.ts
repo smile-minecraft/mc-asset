@@ -419,6 +419,163 @@ export const ITEM_MODEL_CASES = [
 		},
 	},
 	{
+		name: "formatVersion 1 select, condition, and range_dispatch definitions wrap every model in a model node",
+		async run() {
+			await withProject(async (projectDir) => {
+				const recipePath = join(projectDir, "recipes", "v1-models.recipe.json");
+				await writeFile(
+					recipePath,
+					`${JSON.stringify(
+						{
+							formatVersion: 1,
+							id: "v1-model-nodes",
+							targets: [
+								{
+									id: "select_item",
+									steps: [
+										{ type: "model", item: "select_item", parent: "generated" },
+										{
+											type: "model",
+											item: "select_item_3d",
+											parent: "handheld",
+										},
+										{
+											type: "itemDefinition",
+											definition: {
+												type: "select",
+												property: "minecraft:display_context",
+												cases: [
+													{
+														when: ["gui", "fixed"],
+														model: `${NAMESPACE}:item/select_item`,
+													},
+													{
+														when: ["ground"],
+														model: `${NAMESPACE}:item/select_item_3d`,
+													},
+												],
+												fallback: `${NAMESPACE}:item/select_item`,
+											},
+										},
+									],
+								},
+								{
+									id: "condition_item",
+									steps: [
+										{
+											type: "model",
+											item: "condition_item",
+											parent: "generated",
+										},
+										{
+											type: "model",
+											item: "condition_item_broken",
+											parent: "generated",
+										},
+										{
+											type: "itemDefinition",
+											definition: {
+												type: "condition",
+												property: "minecraft:damaged",
+												on_true: `${NAMESPACE}:item/condition_item`,
+												on_false: `${NAMESPACE}:item/condition_item_broken`,
+											},
+										},
+									],
+								},
+								{
+									id: "range_item",
+									steps: [
+										{ type: "model", item: "range_item", parent: "generated" },
+										{
+											type: "itemDefinition",
+											definition: {
+												type: "range_dispatch",
+												property: "minecraft:damage",
+												entries: [
+													{
+														threshold: 0.5,
+														model: `${NAMESPACE}:item/range_item`,
+													},
+												],
+												fallback: `${NAMESPACE}:item/range_item`,
+											},
+										},
+									],
+								},
+							],
+						},
+						null,
+						2,
+					)}\n`,
+					"utf8",
+				);
+
+				const project = join(projectDir, "mc-asset.pack.json");
+				const executed = await executePackBuild(
+					await planPackBuild(project, { recipe: recipePath }),
+				);
+				assert.equal(
+					executed.completed.length,
+					8,
+					"every planned output written",
+				);
+
+				const documentAt = async (item: string) =>
+					JSON.parse(
+						(await textAt(
+							join(
+								projectDir,
+								"pack",
+								"assets",
+								NAMESPACE,
+								"items",
+								`${item}.json`,
+							),
+						)) ?? "null",
+					) as {
+						model?: {
+							cases?: Array<{ model?: unknown }>;
+							on_true?: unknown;
+							on_false?: unknown;
+							entries?: Array<{ model?: unknown }>;
+							fallback?: unknown;
+						};
+					};
+
+				const modelNode = (id: string) => ({
+					type: "minecraft:model",
+					model: `${NAMESPACE}:item/${id}`,
+				});
+
+				const select = await documentAt("select_item");
+				assert.deepEqual(
+					select.model?.cases?.[0]?.model,
+					modelNode("select_item"),
+				);
+				assert.deepEqual(
+					select.model?.cases?.[1]?.model,
+					modelNode("select_item_3d"),
+				);
+				assert.deepEqual(select.model?.fallback, modelNode("select_item"));
+
+				const condition = await documentAt("condition_item");
+				assert.deepEqual(condition.model?.on_true, modelNode("condition_item"));
+				assert.deepEqual(
+					condition.model?.on_false,
+					modelNode("condition_item_broken"),
+				);
+
+				const range = await documentAt("range_item");
+				assert.deepEqual(
+					range.model?.entries?.[0]?.model,
+					modelNode("range_item"),
+				);
+				assert.deepEqual(range.model?.fallback, modelNode("range_item"));
+			});
+		},
+	},
+	{
 		name: "itemDefinition step on pack format below 46.0 is refused with RECIPE_VERSION_UNSUPPORTED",
 		async run() {
 			await withProject(

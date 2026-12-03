@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FormatVersion 1 `select`, `condition`, and `range_dispatch` item definitions now write every model position — `cases[].model`, `on_true`, `on_false`, `entries[].model`, and `fallback` — as a `{ "type": "minecraft:model", "model": "<id>" }` node instead of a bare model id, so the generated `items/*.json` loads on 1.21.4 and later; `buildSimpleItemDefinition` and the formatVersion 2 builder keep their exact output. `validate-pack` reports a bare model id at any of those item model node positions (the definition root included) as `PACK_BROKEN_REFERENCE` with its field path, and the string still resolves as a reference so a missing target is reported in the same pass.
 - `pack migrate` no longer writes a `minecraft:select` definition with numeric `when` values and bare model strings; 1.21.4 reads `minecraft:range_dispatch` with integer `threshold` entries and model objects. `overrides` on models outside `models/item/**`, equipment `trim_overrides` on a 46.0-to-97.1 move, and per-file JSON parse failures are reported as manual actions instead of being skipped or aborting the whole pack.
 - `pack fix` no longer creates an unversioned `pack.mcmeta`, no longer writes a modern format range for a legacy target, no longer treats a same-named directory as an existing reference target, and reports an undecodable PNG as `undecodable-png` while continuing with the rest of the batch. An unrecognised `pack` mode now lists `migrate` and `fix` among the valid modes.
 

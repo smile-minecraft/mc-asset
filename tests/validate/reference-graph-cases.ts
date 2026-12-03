@@ -162,6 +162,57 @@ export const REFERENCE_GRAPH_CASES: ReferenceGraphCase[] = [
 		},
 	},
 	{
+		name: "items bare strings at model node positions are broken but still collected",
+		run: (check) => {
+			const select = collectItemModelRefs({
+				type: "minecraft:select",
+				property: "minecraft:display_context",
+				cases: [{ when: "gui", model: "testpack:item/gone" }],
+				fallback: "testpack:item/fallback",
+			});
+			check.equal(select.skips.length, 0, "no coverage skips for known nodes");
+			check.deepEqual(
+				select.refs.map((ref) => [ref.fieldPath, ref.value]),
+				[
+					["model.cases[0].model", "testpack:item/gone"],
+					["model.fallback", "testpack:item/fallback"],
+				],
+				"the strings still become references in order",
+			);
+			check.deepEqual(
+				select.broken.map((entry) => entry.fieldPath),
+				["model.cases[0].model", "model.fallback"],
+				"every node position is reported",
+			);
+			const root = collectItemModelRefs("testpack:item/root");
+			check.equal(root.broken.length, 1, "a bare root model is broken");
+			check.deepEqual(
+				root.refs.map((ref) => ref.fieldPath),
+				["model"],
+				"the bare root stays a reference",
+			);
+			const nodeModel = collectItemModelRefs({
+				type: "minecraft:model",
+				model: "testpack:item/ok",
+			});
+			check.equal(
+				nodeModel.broken.length,
+				0,
+				"a model node's own reference is not a node position",
+			);
+			const special = collectItemModelRefs({
+				type: "minecraft:special",
+				base: "testpack:item/base",
+				model: { type: "minecraft:chest" },
+			});
+			check.equal(
+				special.broken.length,
+				0,
+				"special.base is a reference, not a node position",
+			);
+		},
+	},
+	{
 		name: "items special contributes base plus one renderer skip",
 		run: (check) => {
 			const { refs, skips } = collectItemModelRefs({
