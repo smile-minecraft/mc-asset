@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { Stats } from "node:fs";
-import { statSync, watch as watchPath } from "node:fs";
+import { readFileSync, statSync, watch as watchPath } from "node:fs";
 import { lstat, mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { atomicWriteFile } from "../cli/filesystem.ts";
@@ -15,6 +15,7 @@ import {
 import { McAssetError } from "../core/errors.ts";
 import { executePackBuild, planPackBuild } from "./build.ts";
 import { isJsonObject, isRelativeProjectPath } from "./document.ts";
+import { parsePackProjectText } from "./load.ts";
 import { compareCodeUnits } from "./skeleton.ts";
 import { PACK_DEFAULT_OUTPUT_DIR, PACK_PROJECT_FILE_NAME } from "./types.ts";
 
@@ -387,10 +388,16 @@ export async function syncPackToTarget(options: {
 		removed += 1;
 	}
 
-	await atomicWriteFile(markerPath, serializeMarker(next), {
-		force: true,
-		mkdir: true,
-	});
+	const markerText = serializeMarker(next);
+	if (
+		markerStat?.isFile() !== true ||
+		(await readFile(markerPath, "utf8")) !== markerText
+	) {
+		await atomicWriteFile(markerPath, markerText, {
+			force: true,
+			mkdir: true,
+		});
+	}
 	return { written, removed, managed: next.length };
 }
 
@@ -436,6 +443,21 @@ export async function runPackDev(options: PackDevOptions): Promise<number> {
 	let outputRelative = toPosix(
 		relative(projectDir, join(projectDir, PACK_DEFAULT_OUTPUT_DIR)),
 	);
+	// The watcher filter is built before the first build runs. Read the
+	// configured output directory now so a custom one is ignored from the
+	// first generated file on; a broken document is left to the build to
+	// report while the default filter stays in place.
+	try {
+		const project = parsePackProjectText(
+			readFileSync(projectDoc, "utf8"),
+			projectDoc,
+		);
+		outputRelative = toPosix(
+			relative(projectDir, join(projectDir, project.outputDir)),
+		);
+	} catch {
+		// Reported by the first build; watching must still start.
+	}
 
 	const build =
 		options.build ??
@@ -463,35 +485,54 @@ export async function runPackDev(options: PackDevOptions): Promise<number> {
 
 	const runOnce = async (): Promise<number> => {
 		const started = now();
+		let result: PackDevBuildResult;
 		try {
-			const result = await build();
-			const sourceRelative = toPosix(relative(projectDir, result.sourceDir));
-			if (
-				sourceRelative !== "" &&
-				!sourceRelative.startsWith("..") &&
-				!isAbsolute(sourceRelative)
-			) {
-				outputRelative = sourceRelative;
-			}
-			report(
-				`pack dev: rebuilt in ${String(now() - started)}ms recipe=${result.recipeId} planned=${String(result.planned)} completed=${String(result.completed.length)}`,
-			);
-			if (targetDir !== undefined) {
-				const synced = await sync(result.sourceDir, targetDir);
-				report(
-					`pack dev: synced ${String(synced.written)} file(s), removed ${String(synced.removed)} stale file(s) to ${targetDir} (${String(synced.managed)} managed)`,
-				);
-			}
-			return 0;
+			result = await build();
 		} catch (error) {
 			report(
 				`pack dev: build failed (${errorText(error)}); previous output kept; continuing to watch.`,
 			);
 			return 1;
 		}
+		const sourceRelative = toPosix(relative(projectDir, result.sourceDir));
+		if (
+			sourceRelative !== "" &&
+			!sourceRelative.startsWith("..") &&
+			!isAbsolute(sourceRelative)
+		) {
+			outputRelative = sourceRelative;
+		}
+		report(
+			`pack dev: rebuilt in ${String(now() - started)}ms recipe=${result.recipeId} planned=${String(result.planned)} completed=${String(result.completed.length)}`,
+		);
+		if (targetDir !== undefined) {
+			try {
+				const synced = await sync(result.sourceDir, targetDir);
+				report(
+					`pack dev: synced ${String(synced.written)} file(s), removed ${String(synced.removed)} stale file(s) to ${targetDir} (${String(synced.managed)} managed)`,
+				);
+			} catch (error) {
+				report(
+					`pack dev: sync failed (${errorText(error)}); previous output kept; continuing to watch.`,
+				);
+				return 1;
+			}
+		}
+		return 0;
 	};
 
 	const scheduler = startWatchScheduler(options, runOnce);
+	const targetRelative =
+		targetDir === undefined
+			? undefined
+			: toPosix(relative(projectDir, targetDir));
+	const managedTarget =
+		targetRelative !== undefined &&
+		targetRelative !== "" &&
+		!targetRelative.startsWith("..") &&
+		!isAbsolute(targetRelative)
+			? targetRelative
+			: undefined;
 	const isSourceChange = (changed: string | undefined): boolean => {
 		if (changed === undefined || changed === "") return true;
 		const candidates = [resolve(changed), resolve(projectDir, changed)];
@@ -512,8 +553,8 @@ export async function runPackDev(options: PackDevOptions): Promise<number> {
 				return false;
 			}
 			if (
-				targetDir !== undefined &&
-				toPosix(relative(projectDir, targetDir)) === path
+				managedTarget !== undefined &&
+				(path === managedTarget || path.startsWith(`${managedTarget}/`))
 			) {
 				return false;
 			}

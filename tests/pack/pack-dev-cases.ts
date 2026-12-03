@@ -3,7 +3,9 @@ import {
 	mkdtemp,
 	readFile,
 	rm,
+	stat,
 	symlink,
+	utimes,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -184,6 +186,18 @@ export const PACK_DEV_CASES: PackDevCase[] = [
 						files: ["assets/demo/textures/item/gem.png", "pack.mcmeta"],
 					},
 					"marker lists only byte-sorted managed paths",
+				);
+
+				await utimes(marker, new Date(0), new Date(0));
+				const unchanged = await syncPackToTarget({
+					sourceDir: source,
+					targetDir: target,
+				});
+				check.equal(unchanged.written, 0, "an unchanged sync writes no files");
+				check.equal(
+					(await stat(marker)).mtimeMs,
+					0,
+					"an unchanged marker is not rewritten",
 				);
 
 				await writeFile(foreign, "still mine");
@@ -400,6 +414,132 @@ export const PACK_DEV_CASES: PackDevCase[] = [
 		},
 	},
 	{
+		name: "a sync target inside the project never schedules rebuilds",
+		run: async (check) => {
+			await withTemp(async (dir) => {
+				const timer = manualTimer();
+				const processRef = manualProcess();
+				let runs = 0;
+				let listener: ((changed: string | undefined) => void) | undefined;
+				const done = runPackDev({
+					projectPath: join(dir, "mc-asset.pack.json"),
+					syncTo: join(dir, "resourcepack"),
+					timer,
+					processRef,
+					report: () => {},
+					build: async () => {
+						runs += 1;
+						return {
+							recipeId: "demo",
+							planned: 1,
+							completed: ["pack.mcmeta"],
+							sourceDir: join(dir, "pack"),
+						};
+					},
+					sync: async () => ({ written: 1, removed: 0, managed: 1 }),
+					watch: (_path, onChange) => {
+						listener = onChange;
+						return { close() {} };
+					},
+				});
+				await flush();
+				check.equal(runs, 1, "one initial build");
+
+				listener?.(join(dir, "resourcepack", PACK_DEV_MARKER_FILE));
+				listener?.("resourcepack/.mc-asset-dev.json");
+				listener?.("resourcepack/assets/demo/textures/item/gem.png");
+				check.equal(
+					timer.pending(),
+					0,
+					"marker and mirrored files inside the target are ignored",
+				);
+
+				listener?.("recipes/demo.recipe.json");
+				check.equal(
+					timer.pending(),
+					1,
+					"a source change still schedules a rebuild",
+				);
+				timer.fire();
+				await flush();
+				check.equal(runs, 2, "the source rebuild still runs");
+
+				processRef.emit("SIGINT");
+				check.equal(await done, 0, "watch closes cleanly");
+			});
+		},
+	},
+	{
+		name: "a custom output directory is filtered before the first build",
+		run: async (check) => {
+			await withTemp(async (dir) => {
+				const document = join(dir, "mc-asset.pack.json");
+				await writeFile(
+					document,
+					`${JSON.stringify({
+						allowMinecraftNamespace: false,
+						description: "Aurelian forge demo pack",
+						formatVersion: 1,
+						minecraftVersion: "1.21.9",
+						name: "aurelian-forge",
+						namespace: "aurelian",
+						outputDir: "custom-pack",
+						recipeDir: "recipes",
+						resourcePackVersion: "69.0",
+						style: "vanilla",
+						vanillaSource: null,
+					})}\n`,
+					"utf8",
+				);
+				const timer = manualTimer();
+				const processRef = manualProcess();
+				let runs = 0;
+				let listener: ((changed: string | undefined) => void) | undefined;
+				const done = runPackDev({
+					projectPath: document,
+					timer,
+					processRef,
+					report: () => {},
+					build: async () => {
+						runs += 1;
+						// The first build generates output while the watcher is live.
+						listener?.("custom-pack/pack.mcmeta");
+						return {
+							recipeId: "demo",
+							planned: 1,
+							completed: ["pack.mcmeta"],
+							sourceDir: join(dir, "custom-pack"),
+						};
+					},
+					watch: (_path, onChange) => {
+						listener = onChange;
+						return { close() {} };
+					},
+				});
+				await flush();
+				check.equal(
+					runs,
+					1,
+					"generated output does not trigger a second build",
+				);
+				check.equal(
+					timer.pending(),
+					0,
+					"no debounce window for the custom output directory",
+				);
+
+				listener?.("recipes/demo.recipe.json");
+				check.equal(
+					timer.pending(),
+					1,
+					"source changes still schedule a rebuild",
+				);
+				processRef.emit("SIGINT");
+				check.equal(await done, 0, "watch closes cleanly");
+			});
+		},
+	},
+	{
 		name: "a source error keeps the target and a later change recovers the sync",
 		run: async (check) => {
 			await withTemp(async (dir) => {
@@ -515,6 +655,62 @@ export const PACK_DEV_CASES: PackDevCase[] = [
 					0,
 					"watch still closes cleanly after a failed run",
 				);
+			});
+		},
+	},
+	{
+		name: "a sync failure is named as a sync failure and keeps watching",
+		run: async (check) => {
+			await withTemp(async (dir) => {
+				const timer = manualTimer();
+				const processRef = manualProcess();
+				const reports: string[] = [];
+				let runs = 0;
+				let listener: ((changed: string | undefined) => void) | undefined;
+				const done = runPackDev({
+					projectPath: join(dir, "mc-asset.pack.json"),
+					syncTo: join(dir, "target"),
+					timer,
+					processRef,
+					report: (message) => reports.push(message),
+					build: async () => {
+						runs += 1;
+						return {
+							recipeId: "demo",
+							planned: 1,
+							completed: ["pack.mcmeta"],
+							sourceDir: join(dir, "pack"),
+						};
+					},
+					sync: async () => {
+						if (runs === 1) throw new Error("disk full");
+						return { written: 1, removed: 0, managed: 1 };
+					},
+					watch: (_path, onChange) => {
+						listener = onChange;
+						return { close() {} };
+					},
+				});
+				await flush();
+				check.ok(
+					reports.some(
+						(message) =>
+							message.includes("sync failed") && message.includes("disk full"),
+					),
+					"the mirror error is reported as a sync failure",
+				);
+				check.ok(
+					!reports.some((message) => message.includes("build failed")),
+					"a sync failure is not misreported as a build failure",
+				);
+
+				listener?.("recipes/demo.recipe.json");
+				timer.fire();
+				await flush();
+				check.equal(runs, 2, "a later source change still rebuilds");
+
+				processRef.emit("SIGINT");
+				check.equal(await done, 0, "watch closes cleanly after a sync failure");
 			});
 		},
 	},

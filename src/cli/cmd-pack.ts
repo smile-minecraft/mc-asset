@@ -57,6 +57,22 @@ function requiredFlag(value: string | undefined, flag: string): string {
 	return value;
 }
 
+/** A positional project path and --project are mutually exclusive. */
+function projectPathFor(
+	mode: string,
+	target: string | undefined,
+	optionProject: string | undefined,
+): string {
+	if (target !== undefined && optionProject !== undefined) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			`pack ${mode}: pass either the positional project path or --project, not both.`,
+			{ mode },
+		);
+	}
+	return target ?? optionProject ?? "./mc-asset.pack.json";
+}
+
 function initLine(result: {
 	minecraftVersion: string;
 	packFormat: string;
@@ -81,7 +97,7 @@ export async function runPack(
 	const route = routeStreams({ json: globalJson, stdoutArtifact: false });
 	try {
 		if (mode === "build") {
-			const projectPath = target ?? options.project ?? "./mc-asset.pack.json";
+			const projectPath = projectPathFor(mode, target, options.project);
 			const plan = await planPackBuild(projectPath, {
 				recipe: options.recipe,
 				dryRun: options.dryRun,
@@ -107,7 +123,7 @@ export async function runPack(
 			return 0;
 		}
 		if (mode === "dev") {
-			const projectPath = target ?? options.project ?? "./mc-asset.pack.json";
+			const projectPath = projectPathFor(mode, target, options.project);
 			return runPackDev({
 				projectPath,
 				...(options.recipe === undefined ? {} : { recipe: options.recipe }),
