@@ -607,3 +607,84 @@ describe("preview wiring in process", () => {
 		}
 	}, 30_000);
 });
+
+describe("preview context flag wiring", () => {
+	test("--context and repeatable --neighbor reach the preview engine", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-context-cli-"));
+		try {
+			const target = await writeChecker(dir);
+			const neighbor = join(dir, "neighbour.png");
+			await writeFile(
+				neighbor,
+				pngBytesFor(2, 2, () => ({ r: 255, g: 0, b: 0, a: 255 })),
+			);
+			const out = join(dir, "context.png");
+			const result = await runCli([
+				"--json",
+				"preview",
+				target,
+				"--context",
+				"block",
+				"--neighbor",
+				neighbor,
+				"--neighbor",
+				neighbor,
+				"--context-backfill",
+				"procedural",
+				"--seed",
+				"3",
+				"--view-scale",
+				"2",
+				"--output",
+				out,
+			]);
+			expect(result.code).toBe(0);
+			const body = parseJsonStdout(result).result as Record<string, unknown>;
+			expect(body.mode).toBe("context-block");
+			const context = body.context as Record<string, unknown>;
+			const slots = context.neighborSlots as Array<Record<string, unknown>>;
+			expect(slots.map((slot) => slot.source)).toEqual([
+				"image",
+				"image",
+				"procedural",
+				"procedural",
+				"procedural",
+				"procedural",
+				"procedural",
+				"procedural",
+			]);
+			expect(context.seed).toBe(3);
+			expect(context.scale).toBe(2);
+			expect((await readFile(out)).length).toBeGreaterThan(0);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	test("--compare-with writes a side-by-side PNG and a JSON report", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-compare-cli-"));
+		try {
+			const target = await writeChecker(dir);
+			const reference = join(dir, "reference.png");
+			await writeFile(reference, await readFile(target));
+			const out = join(dir, "compare.png");
+			const result = await runCli([
+				"--json",
+				"preview",
+				target,
+				"--compare-with",
+				reference,
+				"--output",
+				out,
+			]);
+			expect(result.code).toBe(0);
+			const body = parseJsonStdout(result).result as Record<string, unknown>;
+			expect(body.mode).toBe("compare");
+			expect(body.compareWith).toBe("reference.png");
+			expect((body.pixelDiff as Record<string, unknown>).differing).toBe(0);
+			expect((await readFile(out)).length).toBeGreaterThan(0);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
+});

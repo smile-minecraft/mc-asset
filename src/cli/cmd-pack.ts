@@ -2,6 +2,7 @@ import { McAssetError } from "../core/errors.ts";
 import { executePackBuild, planPackBuild } from "../pack/build.ts";
 import { catalogVanillaTextures } from "../pack/catalog.ts";
 import { checkResourcePack } from "../pack/check.ts";
+import { runPackDev } from "../pack/dev.ts";
 import { extractVanillaJar } from "../pack/extract.ts";
 import { initializePackProject, type PackInitRequest } from "../pack/index.ts";
 import { packageResourcePack } from "../pack/package.ts";
@@ -43,6 +44,7 @@ export interface PackOptions {
 	force?: boolean | undefined;
 	mkdir?: boolean | undefined;
 	output?: string | undefined;
+	syncTo?: string | undefined;
 }
 
 /** Read a required flag, naming the flag itself when it is missing. */
@@ -53,6 +55,22 @@ function requiredFlag(value: string | undefined, flag: string): string {
 		});
 	}
 	return value;
+}
+
+/** A positional project path and --project are mutually exclusive. */
+function projectPathFor(
+	mode: string,
+	target: string | undefined,
+	optionProject: string | undefined,
+): string {
+	if (target !== undefined && optionProject !== undefined) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			`pack ${mode}: pass either the positional project path or --project, not both.`,
+			{ mode },
+		);
+	}
+	return target ?? optionProject ?? "./mc-asset.pack.json";
 }
 
 function initLine(result: {
@@ -79,7 +97,7 @@ export async function runPack(
 	const route = routeStreams({ json: globalJson, stdoutArtifact: false });
 	try {
 		if (mode === "build") {
-			const projectPath = target ?? options.project ?? "./mc-asset.pack.json";
+			const projectPath = projectPathFor(mode, target, options.project);
 			const plan = await planPackBuild(projectPath, {
 				recipe: options.recipe,
 				dryRun: options.dryRun,
@@ -103,6 +121,15 @@ export async function runPack(
 				);
 			}
 			return 0;
+		}
+		if (mode === "dev") {
+			const projectPath = projectPathFor(mode, target, options.project);
+			return runPackDev({
+				projectPath,
+				...(options.recipe === undefined ? {} : { recipe: options.recipe }),
+				...(options.syncTo === undefined ? {} : { syncTo: options.syncTo }),
+				report: (message) => emitLog(message, streams, route),
+			});
 		}
 		if (mode === "init") {
 			if (target === undefined || target === "") {
@@ -225,7 +252,7 @@ export async function runPack(
 		}
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
-			"pack takes init, build, catalog, extract, check, or package.",
+			"pack takes init, build, dev, catalog, extract, check, or package.",
 			{
 				mode,
 			},
