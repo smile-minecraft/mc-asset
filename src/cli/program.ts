@@ -1463,7 +1463,7 @@ Examples:
 	program
 		.command("preview <input>")
 		.description(
-			"Preview an image as a .grid-compatible ASCII document, a palette map report, a scaled PNG, a nine-slice border report, or a contact sheet.",
+			"Preview an image as an ASCII document, palette map, scaled PNG, nine-slice report, contact sheet, block/inventory context, or a side-by-side comparison.",
 		)
 		.option(
 			"--ascii",
@@ -1487,6 +1487,29 @@ Examples:
 		.option("--background <name>", "Contact-sheet background: dark or light.")
 		.option("--pair-mode <mode>", "Contact-sheet pairing: none or sequential.")
 		.option(
+			"--context <mode>",
+			"Context preview: block (3x3 ring) or inventory (beveled item slot).",
+		)
+		.option(
+			"--neighbor <path>",
+			"Block context neighbor image; repeatable, up to eight in row-major order.",
+			(value: string, previous: string[]) => [...previous, value],
+			[] as string[],
+		)
+		.option(
+			"--context-backfill <name>",
+			"Unfilled context cells: gray (default) or procedural.",
+		)
+		.option("--seed <int>", "Seed for procedural context backfill (default 0).")
+		.option(
+			"--compare-with <path>",
+			"Reference image for a side-by-side difference preview and metric report.",
+		)
+		.option(
+			"--view-scale <N>",
+			"Integer nearest-neighbor panel scale for context and comparison previews (1 to 16).",
+		)
+		.option(
 			"--mcmeta <path>",
 			"Explicit mcmeta path for --nine-slice; a sibling file is never derived.",
 		)
@@ -1500,11 +1523,15 @@ Examples:
 			"Asset profile (generic, minecraft:item, minecraft:block, minecraft:gui, minecraft:particle).",
 		)
 		.action(
-			async (input: string, options: PreviewOptions, command: Command) => {
+			async (
+				input: string,
+				options: PreviewOptions & { neighbor?: string[] | undefined },
+				command: Command,
+			) => {
 				const globals = command.optsWithGlobals<{ json?: boolean }>();
 				const code = await runPreview(
 					input,
-					options,
+					{ ...options, neighbors: options.neighbor },
 					globals.json === true,
 					realStreams(),
 				);

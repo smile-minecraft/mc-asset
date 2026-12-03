@@ -33,6 +33,28 @@ export {
 	fixCleanup,
 	isCleanupClass,
 } from "./cleanup.ts";
+export type {
+	CompareOptions,
+	CompareReport,
+	CompareResult,
+	ContextBackfill,
+	ContextImage,
+	ContextMode,
+	ContextNeighborSlot,
+	ContextOptions,
+	ContextReport,
+	ContextResult,
+	LuminanceStats,
+} from "./context-preview.ts";
+export {
+	buildComparisonPreview,
+	buildContextPreview,
+	CONTEXT_NEIGHBOR_SLOTS,
+	parseContextBackfill,
+	parseContextMode,
+	parseContextSeed,
+	parseViewScale,
+} from "./context-preview.ts";
 export type { ErrorCode, ExitCode, FixedErrorCode } from "./errors.ts";
 export {
 	ERROR_EXIT_CODE,
