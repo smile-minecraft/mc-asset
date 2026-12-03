@@ -110,23 +110,19 @@ export const ANIMATE_APNG_CASES: AnimateApngCase[] = [
 		async run() {
 			await withFrames(async (framesDir, mcmeta, root) => {
 				const output = join(root, "preview.png");
-				const args = [
-					"--json",
+				const byteArgs = [
 					"animate",
 					"preview",
 					"--frames-dir",
 					framesDir,
-					"--layout",
-					"vertical",
 					"--format",
 					"apng",
 					"--scale",
 					"2",
 					"--mcmeta",
 					mcmeta,
-					"--output",
-					output,
 				];
+				const args = ["--json", ...byteArgs, "--output", output];
 				const first = await cli(args);
 				assert.strictEqual(first.code, 0, first.stderr);
 				const report = envelope(first).result;
@@ -155,11 +151,17 @@ export const ANIMATE_APNG_CASES: AnimateApngCase[] = [
 						step.delayDen,
 					]),
 					[
-						[2, undefined, 0, 2, 1, 10],
+						[2, undefined, 0, 2, 1, 20],
 						[2, 0, 1, 1, 1, 20],
-						[0, undefined, 0, 2, 1, 10],
+						[0, undefined, 0, 2, 1, 20],
 						[0, 2, 1, 1, 1, 20],
 					],
+				);
+				assert.deepStrictEqual(
+					Object.keys(report).includes("layout") ||
+						Object.keys(report).includes("sheetWidth"),
+					false,
+					"APNG must not report a packed-sheet layout",
 				);
 				const bytes = new Uint8Array(await readFile(output));
 				const chunks = parseApngChunks(
@@ -219,16 +221,22 @@ export const ANIMATE_APNG_CASES: AnimateApngCase[] = [
 						readUInt16BE(chunk.data, 22),
 					]);
 				assert.deepStrictEqual(delays, [
-					[1, 10],
 					[1, 20],
-					[1, 10],
+					[1, 20],
+					[1, 20],
 					[1, 20],
 				]);
-				const stdout = await cli([...args.slice(1, -2), "--mcmeta", mcmeta]);
+				const stdout = await cli(byteArgs);
 				assert.strictEqual(stdout.code, 0, stdout.stderr);
 				assert.strictEqual(sha256(stdout.stdout), sha256(bytes));
 				const again = join(root, "again.png");
-				const second = await cli([...args.slice(0, -1), again, "--force"]);
+				const second = await cli([
+					"--json",
+					...byteArgs,
+					"--output",
+					again,
+					"--force",
+				]);
 				assert.strictEqual(second.code, 0, second.stderr);
 				assert.strictEqual(
 					sha256(new Uint8Array(await readFile(again))),
@@ -247,8 +255,6 @@ export const ANIMATE_APNG_CASES: AnimateApngCase[] = [
 					"preview",
 					"--frames-dir",
 					framesDir,
-					"--layout",
-					"vertical",
 					"--format",
 					"apng",
 				];
@@ -293,8 +299,6 @@ export const ANIMATE_APNG_CASES: AnimateApngCase[] = [
 					"preview",
 					"--frames-dir",
 					bigFrames,
-					"--layout",
-					"vertical",
 					"--format",
 					"apng",
 					"--scale",
@@ -307,6 +311,70 @@ export const ANIMATE_APNG_CASES: AnimateApngCase[] = [
 				);
 				const files = await readFile(join(root, "animation.mcmeta"), "utf8");
 				assert.ok(files.includes("frametime"));
+			});
+		},
+	},
+	{
+		name: "animate preview rejects --ascii with APNG and needs no sheet layout",
+		async run() {
+			await withFrames(async (framesDir, mcmeta) => {
+				const args = [
+					"--json",
+					"animate",
+					"preview",
+					"--frames-dir",
+					framesDir,
+					"--ascii",
+					"--format",
+					"apng",
+					"--mcmeta",
+					mcmeta,
+				];
+				const conflict = await cli(args);
+				assert.strictEqual(conflict.code, 2);
+				assert.strictEqual(envelope(conflict).error?.code, "ARGUMENT_CONFLICT");
+				const withLayout = await cli([...args, "--layout", "vertical"]);
+				assert.strictEqual(withLayout.code, 2);
+				assert.strictEqual(
+					envelope(withLayout).error?.code,
+					"ARGUMENT_CONFLICT",
+				);
+				const human = await cli(args.slice(1));
+				assert.strictEqual(human.code, 2);
+				assert.ok(
+					human.stderr.includes("error [ARGUMENT_CONFLICT]"),
+					"human output reports the conflict code",
+				);
+				const gridWithoutColumns = await cli([
+					"--json",
+					"animate",
+					"preview",
+					"--frames-dir",
+					framesDir,
+					"--layout",
+					"grid",
+					"--format",
+					"apng",
+					"--mcmeta",
+					mcmeta,
+				]);
+				assert.strictEqual(
+					gridWithoutColumns.code,
+					0,
+					gridWithoutColumns.stderr,
+				);
+				const sheetWithoutLayout = await cli([
+					"--json",
+					"animate",
+					"preview",
+					"--frames-dir",
+					framesDir,
+				]);
+				assert.strictEqual(sheetWithoutLayout.code, 2);
+				assert.strictEqual(
+					envelope(sheetWithoutLayout).error?.code,
+					"INVALID_ARGUMENT",
+				);
 			});
 		},
 	},

@@ -758,7 +758,8 @@ export interface ApngPreviewFrame extends ApngFrame {
  * each entry's time in ticks, and interpolation; without it every source frame
  * plays once for one tick. With interpolation an entry of N ticks emits its
  * own frame for one tick followed by N-1 integer blends toward the next entry,
- * preserving the entry's total duration.
+ * so the N frames together preserve the entry's total duration instead of
+ * stretching it to 2N-1 ticks.
  */
 export function buildApngPreviewFrames(
 	frameSet: FrameSet,
@@ -790,7 +791,9 @@ export function buildApngPreviewFrames(
 	for (let position = 0; position < entries.length; position += 1) {
 		const entry = entries[position] as { index: number; time?: number };
 		const ticks = entry.time ?? animation?.frametime ?? 1;
-		const delay = ticksToApngDelay(ticks);
+		// Interpolation spreads the entry's ticks across the source frame and
+		// its blends; every emitted frame then lasts exactly one tick.
+		const delay = ticksToApngDelay(interpolate ? 1 : ticks);
 		result.push({
 			pixels: pixels[entry.index] as Uint8Array,
 			delayNum: delay.num,

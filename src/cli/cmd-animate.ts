@@ -744,8 +744,13 @@ async function runPreview(
 		const profile = parseProfile(options.profile);
 		rejectFileFlags(options, "preview");
 		const format = parsePreviewFormat(options.format);
-		const layout = parseAnimationLayout(options.layout);
-		const columns = parseGridColumns(layout, options.columns);
+		if (ascii && format === "apng") {
+			throw new McAssetError(
+				"ARGUMENT_CONFLICT",
+				"animate preview --ascii cannot be combined with --format apng.",
+				{ ascii: true, format: "apng" },
+			);
+		}
 		if (options.framesDir === undefined || options.framesDir === "") {
 			throw new McAssetError(
 				"INVALID_ARGUMENT",
@@ -754,7 +759,6 @@ async function runPreview(
 		}
 		const loaded = await loadFramesDir(options.framesDir);
 		const frameSet = createFrameSet(loaded.frames);
-		const sheet = packFrameSet(frameSet, layout, columns);
 		const frameList = frameSet.frames.map((_, index) => ({ index }));
 		const outputPath =
 			options.output === undefined || options.output === ""
@@ -762,38 +766,6 @@ async function runPreview(
 				: options.output;
 		if (outputPath !== undefined) {
 			assertMinecraftOutputPath(profile, outputPath);
-		}
-		if (ascii) {
-			const doc = buildAsciiDoc([], sheet.pixels, sheet.width, sheet.height);
-			if (globalJson) {
-				emitEnvelope(
-					successEnvelope({
-						command: "animate",
-						mode: "preview",
-						profile,
-						layout,
-						...(columns !== undefined ? { columns } : {}),
-						frameCount: frameSet.frames.length,
-						frameWidth: frameSet.frameWidth,
-						frameHeight: frameSet.frameHeight,
-						sheetWidth: sheet.width,
-						sheetHeight: sheet.height,
-						ascii: doc.lines,
-						palette: doc.palette,
-						warnings: loaded.warnings,
-					}),
-					streams,
-					route,
-				);
-			} else {
-				emitArtifact(
-					new TextEncoder().encode(`${doc.lines.join("\n")}\n`),
-					streams,
-					route,
-				);
-				emitHumanWarnings(loaded.warnings, streams, route);
-			}
-			return 0;
 		}
 		if (format === "apng") {
 			const scale = parsePreviewScale(options.scale);
@@ -820,13 +792,9 @@ async function runPreview(
 				command: "animate",
 				mode: "preview",
 				profile,
-				layout,
-				...(columns !== undefined ? { columns } : {}),
 				frameCount: frameSet.frames.length,
 				frameWidth: frameSet.frameWidth,
 				frameHeight: frameSet.frameHeight,
-				sheetWidth: sheet.width,
-				sheetHeight: sheet.height,
 				frames: frameList,
 				format: "apng" as const,
 				scale,
@@ -850,7 +818,43 @@ async function runPreview(
 				emitEnvelope(successEnvelope(report), streams, route);
 			} else {
 				emitLog(
-					`ok animate mode=preview profile=${profile} frames=${frameSet.frames.length} layout=${layout} sheet=${sheet.width}x${sheet.height} format=apng scale=${scale} apngFrames=${apngFrames.length}${written !== undefined ? ` output=${written}` : ""}`,
+					`ok animate mode=preview profile=${profile} frames=${frameSet.frames.length} format=apng scale=${scale} apngFrames=${apngFrames.length}${written !== undefined ? ` output=${written}` : ""}`,
+					streams,
+					route,
+				);
+				emitHumanWarnings(loaded.warnings, streams, route);
+			}
+			return 0;
+		}
+		// Only the sheet and ASCII paths need a layout or a packed sheet.
+		const layout = parseAnimationLayout(options.layout);
+		const columns = parseGridColumns(layout, options.columns);
+		const sheet = packFrameSet(frameSet, layout, columns);
+		if (ascii) {
+			const doc = buildAsciiDoc([], sheet.pixels, sheet.width, sheet.height);
+			if (globalJson) {
+				emitEnvelope(
+					successEnvelope({
+						command: "animate",
+						mode: "preview",
+						profile,
+						layout,
+						...(columns !== undefined ? { columns } : {}),
+						frameCount: frameSet.frames.length,
+						frameWidth: frameSet.frameWidth,
+						frameHeight: frameSet.frameHeight,
+						sheetWidth: sheet.width,
+						sheetHeight: sheet.height,
+						ascii: doc.lines,
+						palette: doc.palette,
+						warnings: loaded.warnings,
+					}),
+					streams,
+					route,
+				);
+			} else {
+				emitArtifact(
+					new TextEncoder().encode(`${doc.lines.join("\n")}\n`),
 					streams,
 					route,
 				);

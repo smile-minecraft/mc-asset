@@ -97,8 +97,10 @@ async function invoke(
 	};
 	const savedStdoutWrite = stdoutTarget.write;
 	const savedStderrWrite = stderrTarget.write;
-	const processWithStdin = process as unknown as { stdin: unknown };
-	const savedStdin = processWithStdin.stdin;
+	const savedStdinDescriptor = Object.getOwnPropertyDescriptor(
+		process,
+		"stdin",
+	) as PropertyDescriptor | undefined;
 	stdoutTarget.write = (chunk: unknown) => {
 		stdoutChunks.push(chunkBytes(chunk as string | Uint8Array));
 		return true;
@@ -108,9 +110,15 @@ async function invoke(
 		return true;
 	};
 	process.exitCode = undefined;
-	processWithStdin.stdin = Readable.from(
-		options.stdin === undefined ? [] : [options.stdin],
-	);
+	// `process.stdin` is a getter-only accessor on Node 22+: a plain assignment
+	// throws in ESM strict mode. Own the property for the duration of the call
+	// and restore its original descriptor (or delete it when it was inherited).
+	Object.defineProperty(process, "stdin", {
+		configurable: true,
+		enumerable: savedStdinDescriptor?.enumerable ?? true,
+		value: Readable.from(options.stdin === undefined ? [] : [options.stdin]),
+		writable: true,
+	});
 	try {
 		const code = await runCli(["node", "mc-asset", ...args], streams);
 		return {
@@ -121,7 +129,11 @@ async function invoke(
 	} finally {
 		stdoutTarget.write = savedStdoutWrite;
 		stderrTarget.write = savedStderrWrite;
-		processWithStdin.stdin = savedStdin;
+		if (savedStdinDescriptor === undefined) {
+			delete (process as unknown as { stdin?: unknown }).stdin;
+		} else {
+			Object.defineProperty(process, "stdin", savedStdinDescriptor);
+		}
 		process.exitCode = savedExitCode;
 	}
 }

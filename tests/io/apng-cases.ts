@@ -316,6 +316,28 @@ export const APNG_CASES: ApngCase[] = [
 				hasExplicitFrames: true,
 			};
 			const timeline = buildApngPreviewFrames(frameSet, animation, 1);
+			const totalTicks = timeline.reduce(
+				(sum, frame) => sum + (frame.delayNum * 20) / frame.delayDen,
+				0,
+			);
+			check.equal(
+				totalTicks,
+				5,
+				"interpolated entries still play for their total tick count",
+			);
+			const plain = buildApngPreviewFrames(
+				frameSet,
+				{ ...animation, interpolate: false },
+				1,
+			);
+			check.deepEqual(
+				plain.map((frame) => [frame.delayNum, frame.delayDen]),
+				[
+					[1, 10],
+					[3, 20],
+				],
+				"non-interpolated entries keep their full tick delay",
+			);
 			check.deepEqual(
 				timeline.map((frame) => ({
 					color: [...frame.pixels],
@@ -327,7 +349,7 @@ export const APNG_CASES: ApngCase[] = [
 				[
 					{
 						color: [0, 0, 255, 255],
-						delay: [1, 10],
+						delay: [1, 20],
 						step: 0,
 						source: 2,
 						next: undefined,
@@ -341,7 +363,7 @@ export const APNG_CASES: ApngCase[] = [
 					},
 					{
 						color: [255, 0, 0, 255],
-						delay: [3, 20],
+						delay: [1, 20],
 						step: 0,
 						source: 0,
 						next: undefined,
