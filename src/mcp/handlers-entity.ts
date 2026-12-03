@@ -4,7 +4,10 @@ import { McAssetError } from "../core/errors.ts";
 import type { McpTextResult } from "./handlers.ts";
 import type { EntityAssetInput } from "./schema.ts";
 
-/** MCP has no --force or --mkdir, so the CLI hint sentences are dropped. */
+/**
+ * MCP exposes force and mkdir as input fields, not CLI flags, so the CLI
+ * flag sentences stay out of the frozen error messages.
+ */
 function errorResult(error: unknown): McpTextResult {
 	if (error instanceof McAssetError) {
 		const message = error.message
@@ -64,8 +67,8 @@ export async function handleEntityAsset(
 			outputPngPath: input.outputPngPath,
 			outputMcpxPath: input.outputMcpxPath,
 			stdout: false,
-			force: false,
-			mkdir: false,
+			force: input.force === true,
+			mkdir: input.mkdir === true,
 			size: input.size,
 			requireOutput: false,
 		});

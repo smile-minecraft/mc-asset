@@ -63,31 +63,31 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "import_asset",
 		description:
-			"Decode a raster image (PNG, JPEG, WebP) into the Pixel Canvas with an optional batch applied after import. Returns PNG bytes and/or the editable .mcpx source via explicit output paths or embedded artifacts; no force, mkdir, or in-place writes.",
+			"Decode a raster image (PNG, JPEG, WebP) into the Pixel Canvas with an optional batch applied after import. Returns PNG bytes and/or the editable .mcpx source via explicit output paths or embedded artifacts; optional `force` replaces existing outputs atomically and `mkdir` creates missing parents, both off by default. Never writes in place or invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.import_asset,
 	},
 	{
 		name: "build_asset",
 		description:
-			"Build an editable .mcpx source into a texture or re-serialize the source, with an optional batch applied after parsing. Returns PNG bytes and/or the built source via explicit output paths or embedded artifacts; no force, mkdir, or in-place writes.",
+			"Build an editable .mcpx source into a texture or re-serialize the source, with an optional batch applied after parsing. Returns PNG bytes and/or the built source via explicit output paths or embedded artifacts; optional `force` replaces existing outputs atomically and `mkdir` creates missing parents, both off by default. Never writes in place or invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.build_asset,
 	},
 	{
 		name: "transform_asset",
 		description:
-			"Apply one spatial transformation (flip, rotate, crop, pad, resize, or translate) to a raster image or .mcpx source. Returns PNG bytes and/or the editable source via explicit output paths or embedded artifacts; no force, mkdir, or in-place writes.",
+			"Apply one spatial transformation (flip, rotate, crop, pad, resize, or translate) to a raster image or .mcpx source. Returns PNG bytes and/or the editable source via explicit output paths or embedded artifacts; optional `force` replaces existing outputs atomically and `mkdir` creates missing parents, both off by default. Never writes in place or invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.transform_asset,
 	},
 	{
 		name: "quantize_asset",
 		description:
-			"Reduce the distinct colors of a raster image or .mcpx source to a target count or an explicit palette, with reserved colors kept byte-identical and an optional selection. Returns PNG bytes and/or the editable source via explicit output paths or embedded artifacts; no force, mkdir, or in-place writes.",
+			"Reduce the distinct colors of a raster image or .mcpx source to a target count or an explicit palette, with reserved colors kept byte-identical and an optional selection. Returns PNG bytes and/or the editable source via explicit output paths or embedded artifacts; optional `force` replaces existing outputs atomically and `mkdir` creates missing parents, both off by default. Never writes in place or invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.quantize_asset,
 	},
 	{
 		name: "cleanup_asset",
 		description:
-			"Detect or eliminate isolated, noise, or outlier pixels in a raster image or .mcpx source, optionally scoped by a selection. Returns PNG bytes and/or the editable source via explicit output paths or embedded artifacts; no force, mkdir, or in-place writes.",
+			"Detect or eliminate isolated, noise, or outlier pixels in a raster image or .mcpx source, optionally scoped by a selection. Returns PNG bytes and/or the editable source via explicit output paths or embedded artifacts; optional `force` replaces existing outputs atomically and `mkdir` creates missing parents, both off by default. Never writes in place or invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.cleanup_asset,
 	},
 	{
@@ -111,7 +111,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "generate_asset",
 		description:
-			"Generate a deterministic procedural texture from a named pattern, size, palette, and seed. Returns PNG bytes and/or the editable .mcpx source via explicit output paths or embedded artifacts; no force, mkdir, or in-place writes.",
+			"Generate a deterministic procedural texture from a named pattern, size, palette, and seed. Returns PNG bytes and/or the editable .mcpx source via explicit output paths or embedded artifacts; optional `force` replaces existing outputs atomically and `mkdir` creates missing parents, both off by default. Never writes in place or invents filenames.",
 		inputSchema: TOOL_INPUT_SCHEMAS.generate_asset,
 	},
 	{
@@ -147,7 +147,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "optimize_asset",
 		description:
-			"Losslessly optimize explicit PNG inputs (inputPaths, 1-256 files) or a directory (inputDir, up to 4096 PNGs, optional recursive), without rewriting sources. Keep the smallest exact encoding with mode auto (default), or force rgba, rgb, grayscale, grayscale-alpha, or indexed; a forced mode that cannot hold the pixels exactly is refused. dryRun plans without writing; outputPath (one explicit input) or outputDir (an existing directory) selects the PNG destination, otherwise bytes are embedded. Never accepts force, mkdir, or in-place writes.",
+			"Losslessly optimize explicit PNG inputs (inputPaths, 1-256 files) or a directory (inputDir, up to 4096 PNGs, optional recursive), without rewriting sources. Keep the smallest exact encoding with mode auto (default), or force rgba, rgb, grayscale, grayscale-alpha, or indexed; a forced mode that cannot hold the pixels exactly is refused. dryRun plans without writing; outputPath (one explicit input) or outputDir selects the PNG destination, otherwise bytes are embedded. Optional `force` replaces existing outputs atomically and `mkdir` creates missing parents; both are off by default. Never writes in place.",
 		inputSchema: TOOL_INPUT_SCHEMAS.optimize_asset,
 	},
 	{
