@@ -22,7 +22,7 @@ import type {
 } from "../model/preview/types.ts";
 import { scanPack } from "../validate/pack.ts";
 import { VERSION } from "../version.ts";
-import { loadStudioClient } from "./client-asset.ts";
+import { openStudioClient, type StudioClientSource } from "./client-asset.ts";
 import {
 	type BorderEditRequest,
 	performBorderEdit,
@@ -54,6 +54,8 @@ export interface StudioServerOptions {
 	readonly watch?: boolean | undefined;
 	/** Client bundle override (tests): undefined loads the built bundle, null means none. */
 	readonly clientScript?: string | null | undefined;
+	/** Client source override (tests); used when `clientScript` is undefined. */
+	readonly clientSource?: StudioClientSource | undefined;
 	readonly onLog?: ((message: string) => void) | undefined;
 	/** Enable the write API (`--allow-write`); default false. */
 	readonly allowWrite?: boolean | undefined;
@@ -341,10 +343,13 @@ export async function startStudioServer(
 	const clients = new Set<ServerResponse>();
 	let validation: Promise<unknown> | undefined;
 	let port = options.port;
-	const client =
-		options.clientScript === null
-			? undefined
-			: (options.clientScript ?? (await loadStudioClient()));
+	const fixedClient = options.clientScript;
+	const clientSource: StudioClientSource =
+		fixedClient === null
+			? { read: async () => undefined }
+			: fixedClient !== undefined
+				? { read: async () => fixedClient }
+				: (options.clientSource ?? (await openStudioClient(log)));
 
 	const notify = (paths: readonly string[]): void => {
 		validation = undefined;
@@ -422,7 +427,7 @@ export async function startStudioServer(
 			case "/":
 			case "/index.html": {
 				const html =
-					client === undefined
+					(await clientSource.read()) === undefined
 						? missingClientHtml()
 						: studioPageHtml(basename(root), writeToken);
 				send(res, 200, html, "text/html; charset=utf-8", {
@@ -431,6 +436,7 @@ export async function startStudioServer(
 				return;
 			}
 			case "/client.js": {
+				const client = await clientSource.read();
 				if (client === undefined) {
 					sendError(
 						res,
