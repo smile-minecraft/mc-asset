@@ -637,6 +637,12 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 mc-asset completion <bash|zsh|fish> [--json]
 ```
 
+### Local preview workbench (`studio`)
+
+```text
+mc-asset studio <path> [--port <n>] [--open]
+```
+
 ## Watch mode
 
 `render`, `build`, and `model preview` accept `--watch`. With the flag the command runs once immediately, then re-runs the same action whenever a watched input changes. Without the flag, behavior and exit codes are exactly as documented below. `pack dev` is the pack-project form of the same loop: it always watches, and adds an optional safe mirror into a resource pack directory (see the pack section).
