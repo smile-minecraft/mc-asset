@@ -1,0 +1,13 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"noEmit": false,
+		"declaration": true,
+		"emitDeclarationOnly": true,
+		"allowImportingTsExtensions": true,
+		"rewriteRelativeImportExtensions": true,
+		"rootDir": "../",
+		"outDir": "../../dist/types"
+	},
+	"include": ["../index.ts", "./*.ts", "../io/pngjs.d.ts", "../io/jpeg-js.d.ts"]
+}
