@@ -779,4 +779,31 @@ export const PROPERTY_STATE_CASES: PropertyCase[] = [
 			});
 		},
 	},
+	{
+		name: "drawLine paints the same bitmap from either endpoint order",
+		run: (check) => {
+			const color: RGBA = { r: 9, g: 8, b: 7, a: 255 };
+			for (let width = 1; width <= 4; width += 1) {
+				for (let height = 1; height <= 4; height += 1) {
+					for (let x0 = 0; x0 < width; x0 += 1) {
+						for (let y0 = 0; y0 < height; y0 += 1) {
+							for (let x1 = 0; x1 < width; x1 += 1) {
+								for (let y1 = 0; y1 < height; y1 += 1) {
+									const forward = blankCanvas(width, height);
+									const backward = blankCanvas(width, height);
+									drawLine(forward, "base", x0, y0, x1, y1, color);
+									drawLine(backward, "base", x1, y1, x0, y0, color);
+									check.deepEqual(
+										snapshot(backward),
+										snapshot(forward),
+										`${width}x${height} (${x0},${y0})<->(${x1},${y1})`,
+									);
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+	},
 ];

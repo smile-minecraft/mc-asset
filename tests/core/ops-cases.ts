@@ -246,6 +246,22 @@ export const OPS_CASES: OpsCase[] = [
 		},
 	},
 	{
+		name: "drawLine reversed steep endpoints paint the same bitmap",
+		run: (check) => {
+			const forward = fresh(2, 3);
+			const backward = fresh(2, 3);
+			drawLine(forward.canvas, forward.layerId, 0, 0, 1, 2, INK);
+			drawLine(backward.canvas, backward.layerId, 1, 2, 0, 0, INK);
+			check.ok(
+				buffersEqual(
+					snapshot(forward.canvas, forward.layerId),
+					snapshot(backward.canvas, backward.layerId),
+				),
+				"reversed steep line must match",
+			);
+		},
+	},
+	{
 		name: "drawLine out-of-bounds endpoint fails without partial writes",
 		run: (check) => {
 			const { canvas, layerId } = fresh(5, 5);
