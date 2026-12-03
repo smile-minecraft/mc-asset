@@ -49,7 +49,8 @@
 - 检查单张贴图或整个资源包（`validate`、`validate-pack`）
 - 无损压缩 PNG（`optimize`）
 - 创建、检查、预览 Java 方块模型（`model`）
-- 按声明式配方制作完整资源包、审计风格、盘点原版素材与导出可重现 zip（`pack`、`style`）
+- 按声明式配方制作完整资源包、审计风格、盘点原版素材、跨版本迁移与修复、热同步重建并导出可重现 zip（`pack`、`style`）
+- 启动本地网页工作台实时预览贴图、动画、九宫格与模型并支持可选像素微调（`studio`）
 - 以 MCP 服务器提供给 AI 助手使用（`mcp`）
 
 ---
@@ -591,6 +592,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | **输入与构建** | `import <image>` | 读取 PNG/JPEG/WebP 并转成 PNG 或 `.mcpx`。 |
 | | `render <grid>` | 将字符网格（`.grid`）绘制成 PNG 或 `.mcpx`。 |
 | | `build [source]` | 将 `.mcpx` 源文件或标准输入（`--stdin`）转成 PNG。 |
+| | `pixelize <image>` | 将参考图缩减成像素风贴图（`--size`、`--preset`、`--profile`）。 |
 | **几何变换** | `transform <input>` | 几何操作：`--flip`、`--rotate`、`--crop`、`--pad`、`--resize`、`--translate`。 |
 | **色彩与清理** | `quantize <input>` | 把颜色减到指定数量（`--colors <N>`）或对齐调色板（`--palette`），可用 `--keep-color` 保留指定色。 |
 | | `cleanup <input>` | 清除孤立与噪点像素（`--fix isolated,noise,outlier`）。 |
@@ -598,18 +600,20 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | | `palette inspect` | 分析调色板分布、角色与明暗对比。 |
 | | `material list` | 列出内置的 Minecraft 材质。 |
 | | `material show` | 查看特定材质的色阶定义。 |
+| | `style list\|show\|export\|init\|lint\|audit` | 风格预设、自定义风格文件、调色板导出与贴图家族审计。 |
 | | `recolor <source>` | 按内置材质重新上色。 |
 | | `variant <source>` | 一次衍生多种材质变体到 `--output-dir`。 |
 | **纹理生成与平铺** | `generate <pattern>` | 用固定种子（`--seed <int>`）生成程序生成的纹理。 |
 | | `tile <input>` | 检查接缝分数与自动修补边缘。 |
-| | `preview <input>` | 多模式预览：`--ascii`、`--palette-map`、`--scale <N>`、`--nine-slice`。 |
+| | `preview <input>` | 多模式预览：`--ascii`、`--palette-map`、`--scale <N>`、`--nine-slice`、`--context`、`--compare-with`。 |
 | | `gui-scale <input>` | 按 mcmeta stretch/tile/nine_slice 规则把 GUI 贴图缩放到 `--size <N\|WxH>`。 |
+| | `studio <path>` | 在 `127.0.0.1` 启动本地浏览器预览工作台，支持贴图、动画、九宫格与模型实时预览及可选编辑（`--port`、`--open`、`--allow-write`）。 |
 | **动画与图集** | `animate pack` | 将帧文件夹打包成动画图集。 |
 | | `animate unpack` | 将动画图集拆成单张帧文件。 |
 | | `animate reorder` | 调整帧播放顺序。 |
 | | `animate resize` | 批量缩放帧尺寸。 |
 | | `animate validate`| 对照 `.mcmeta` 检查帧数与排列方式。 |
-| | `animate preview` | 预览动画序列。 |
+| | `animate preview` | 生成 ASCII、静态图表或动态 APNG（`--format apng`）动画预览。 |
 | | `mcmeta animation\|gui` | 按 PNG 尺寸生成 `.mcmeta` 动画或 GUI 缩放配置（`--output`、`--stdout`）。 |
 | **检查与比对** | `analyze <image>` | 只读分析尺寸、颜色分布与透明度。 |
 | | `inspect <input>` | 只读结构报告或合成视图（`--mode structure\|view`、`--crop`、`--scale`）。 |
@@ -621,10 +625,19 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | | `model create\|apply\|export` | 创建、修改或导出 Java 模型（长方体 `elements`）及其物品定义与 blockstate。 |
 | | `model preview <file>` | 生成三视图、等轴测视图或显示姿势诊断 PNG，并报告不支持的内容。 |
 | | `model import-bbmodel\|export-bbmodel` | 与 Blockbench 项目交换支持的模型数据和贴图。 |
-| **实体与资源** | `entity inspect\|template\|validate\|preview` | 查看 box-UV 布局、制作模板、校验贴图并预览四个视角。 |
+| **实体与资源** | `pack init <dir>` | 创建资源包项目骨架（`mc-asset.pack.json`、`pack.mcmeta`、占位图标与目录）。 |
+| | `pack build` | 按配方构建资源包项目（`--project`、`--recipe`、`--dry-run`）。 |
+| | `pack dev [dir]` | 监视资源包项目并在来源变化时增量重建，可选同步到资源包目录（`--sync-to`）。 |
+| | `pack catalog\|extract` | 盘点原版贴图与遮罩家族，或从 client jar 提取 `assets/`。 |
+| | `pack check\|package` | 运行联合验证与风格检查并输出修复列表，或将资源包打包成可重现 `.zip`。 |
+| | `pack migrate <dir>` | 跨版本升级资源包：将旧式 `overrides` 转为 `items/`、重设 `pack.mcmeta` 并迁移 `equipment/`。 |
+| | `pack fix <dir>` | 应用可证明安全的资源包修复（`--metadata`、`--naming`、`--optimize`、`--dry-run`）。 |
+| | `entity inspect\|template\|validate\|preview` | 查看 box-UV 布局、制作模板、校验贴图并预览四个视角。 |
 | | `equipment <id>` | 生成装备定义及支持的模板。 |
 | | `font <spec>` / `particle <frames>` | 构建位图字体或粒子定义与贴图。 |
 | **AI 助手接口** | `mcp` | 启动 stdio MCP 服务器；`--toolsets <list>` 选择 `core`、`textures`、`models` 或 `pack` 分组（可重复、逗号分隔，默认 `all`）。 |
+| | `mcp config <client>` | 输出可直接粘贴的 MCP 客户端配置片段（`claude-code`、`claude-desktop`、`cursor`、`opencode`）。 |
+| | `completion <shell>` | 输出 shell 自动补全脚本（`bash`、`zsh` 或 `fish`）。 |
 
 ### 生成动画与 GUI 设置（`mcmeta`）
 

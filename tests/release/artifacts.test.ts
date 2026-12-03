@@ -138,9 +138,10 @@ describe("release artifacts (deterministic staging)", () => {
 				join(stageDir, "THIRD_PARTY_NOTICES.md"),
 				"utf-8",
 			);
-			for (const token of ["commander", "pngjs", "MIT"]) {
+			for (const token of ["commander", "pako", "MIT"]) {
 				expect(notices).toContain(token);
 			}
+			expect(notices).not.toContain("pngjs");
 		} finally {
 			removeDir(dir);
 		}

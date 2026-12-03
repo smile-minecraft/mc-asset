@@ -49,7 +49,8 @@ Language models can't place pixels by eye, so `mc-asset` turns texture work into
 - Validate a single texture or a whole resource pack (`validate`, `validate-pack`)
 - Losslessly compress PNGs (`optimize`)
 - Create, validate, and preview Java block models (`model`)
-- Author complete resource packs from declarative recipes, audit styles, catalog vanilla assets, and export reproducible zips (`pack`, `style`)
+- Author complete resource packs from declarative recipes, audit styles, catalog vanilla assets, migrate/repair packs, watch-build with live sync, and export reproducible zips (`pack`, `style`)
+- Preview textures, animations, GUI nine-slices, and models live in a local browser workbench with opt-in editing (`studio`)
 - Expose all capabilities to AI agents over an MCP server (`mcp`)
 
 ---
@@ -605,6 +606,7 @@ Add to `opencode.json` or `opencode.jsonc`:
 | **Intake & Build** | `import <image>` | Decodes PNG, JPEG, or WebP to PNG and/or `.mcpx`. |
 | | `render <grid>` | Compiles ASCII grid (`.grid`) to PNG and/or `.mcpx`. |
 | | `build [source]` | Builds `.mcpx` source file or stdin (`--stdin`) to PNG. |
+| | `pixelize <image>` | Downsamples a reference image into pixel art (`--size`, `--preset`, `--profile`). |
 | **Transform & Geometry** | `transform <input>` | Spatial operations: `--flip`, `--rotate`, `--crop`, `--pad`, `--resize`, `--translate`. |
 | **Color & Cleanup** | `quantize <input>` | Color reduction to a count (`--colors <N>`) or an explicit palette (`--palette`), with `--keep-color`. |
 | | `cleanup <input>` | Artifact removal (`--fix isolated,noise,outlier`). |
@@ -612,18 +614,20 @@ Add to `opencode.json` or `opencode.jsonc`:
 | | `palette inspect` | Detailed palette analysis and role mapping. |
 | | `material list` | Lists built-in Minecraft materials. |
 | | `material show` | Shows color ramps for a material. |
+| | `style list\|show\|export\|init\|lint\|audit` | Style presets, custom style files, palette exports, and texture/family checks. |
 | | `recolor <source>` | Remaps `.mcpx` colors using a material ramp. |
 | | `variant <source>` | Generates multiple material variants into `--output-dir`. |
 | **Generation & Tiles** | `generate <pattern>` | Deterministic procedural texture generation (`--seed <int>`). |
 | | `tile <input>` | Seam measurement and automatic tile correction. |
-| | `preview <input>` | Visual previews: `--ascii`, `--palette-map`, `--scale <N>`, `--nine-slice`. |
+| | `preview <input>` | Visual previews: `--ascii`, `--palette-map`, `--scale <N>`, `--nine-slice`, `--context`, `--compare-with`. |
 | | `gui-scale <input>` | Scales a GUI sprite to `--size <N\|WxH>` with the mcmeta stretch/tile/nine_slice mapping. |
+| | `studio <path>` | Serves a local browser workbench on `127.0.0.1` for live texture, animation, nine-slice, and model preview (`--port`, `--open`, `--allow-write`). |
 | **Animation** | `animate pack` | Packs frame directory into sprite sheet. |
 | | `animate unpack` | Unpacks sprite sheet into frame directory. |
 | | `animate reorder` | Re-sequences animation frames. |
 | | `animate resize` | Rescales animation frames. |
 | | `animate validate`| Validates frame counts and layout against `.mcmeta`. |
-| | `animate preview` | ASCII or diagnostic preview of animation sequence. |
+| | `animate preview` | ASCII, sheet, or APNG (`--format apng`) preview of animation sequence. |
 | | `mcmeta animation\|gui` | Generates `.mcmeta` animation or GUI scaling document from PNG dimensions (`--output`, `--stdout`). |
 | **Validation** | `analyze <image>` | Read-only metric analysis (colors, alpha, dimensions). |
 | | `inspect <input>` | Read-only structure report or composited view (`--mode structure\|view`, `--crop`, `--scale`). |
@@ -635,10 +639,19 @@ Add to `opencode.json` or `opencode.jsonc`:
 | | `model create\|apply\|export` | Builds, edits, or places a Java model (cuboid `elements`) and its item definition and blockstate. |
 | | `model preview <file>` | Diagnostic three-view, isometric or display-pose PNG; reports unsupported content. |
 | | `model import-bbmodel\|export-bbmodel` | Convert supported model data and textures to or from Blockbench projects. |
-| **Entity & resources** | `entity inspect\|template\|validate\|preview` | Inspect box-UV layouts, make templates, validate textures and preview four views. |
+| **Entity & resources** | `pack init <dir>` | Creates a pack project skeleton (`mc-asset.pack.json`, `pack.mcmeta`, placeholder icon, directories). |
+| | `pack build` | Builds a pack project from its recipes (`--project`, `--recipe`, `--dry-run`). |
+| | `pack dev [dir]` | Watches a pack project, rebuilds changed sources, and optionally mirrors to a pack directory (`--sync-to`). |
+| | `pack catalog\|extract` | Catalogs vanilla textures with mask families, or extracts `assets/` from a client jar. |
+| | `pack check\|package` | Runs combined pack + style check with fix list, or packages a built pack into a reproducible `.zip`. |
+| | `pack migrate <dir>` | Migrates a resource pack to a newer release: legacy `overrides` to `items/`, `pack.mcmeta`, and `equipment/`. |
+| | `pack fix <dir>` | Applies deterministic safe repairs to a resource pack (`--metadata`, `--naming`, `--optimize`, `--dry-run`). |
+| | `entity inspect\|template\|validate\|preview` | Inspect box-UV layouts, make templates, validate textures and preview four views. |
 | | `equipment <id>` | Generate equipment definitions and supported templates. |
 | | `font <spec>` / `particle <frames>` | Build bitmap fonts or particle definitions and textures. |
 | **Agent Interface** | `mcp` | Starts the stdio MCP server; `--toolsets <list>` selects the `core`, `textures`, `models`, or `pack` groups (repeatable, comma-separated, default `all`). |
+| | `mcp config <client>` | Prints a ready-to-paste MCP client config snippet (`claude-code`, `claude-desktop`, `cursor`, `opencode`). |
+| | `completion <shell>` | Prints a shell completion script (`bash`, `zsh`, or `fish`). |
 
 ### Generate animation and GUI metadata (`mcmeta`)
 

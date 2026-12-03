@@ -116,7 +116,9 @@ pre.summary { font: 11px var(--mono); background: var(--panel-2); padding: 8px; 
 .nine-editor .guide::after { content: ""; position: absolute; inset: -5px; }
 .nine-editor .guide:focus-visible { outline: 2px solid var(--accent); }
 .nine-actions { display: flex; gap: 6px; align-items: center; }
-#stage:has(.nine-wrap) { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#stage:has(.nine-wrap) { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+#stage:has(.nine-wrap) > :first-child { margin-top: auto; }
+#stage:has(.nine-wrap) > :last-child { margin-bottom: auto; }
 @media (max-width: 900px) {
 	body { grid-template-columns: 220px 1fr; grid-template-areas: "top top" "side stage"; }
 	#inspect { display: none; }

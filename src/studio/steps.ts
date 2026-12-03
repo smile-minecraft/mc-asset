@@ -203,3 +203,24 @@ export function cloneCanvas(canvas: PixelCanvas): PixelCanvas {
 				}),
 	};
 }
+
+export interface NineSliceBorder {
+	readonly left: number;
+	readonly top: number;
+	readonly right: number;
+	readonly bottom: number;
+}
+
+/** True when a staged nine-slice border differs from the authored `.mcmeta` border. */
+export function hasNineBorderChanged(
+	authored: NineSliceBorder | undefined,
+	staged: NineSliceBorder | null,
+): boolean {
+	if (staged === null || authored === undefined) return false;
+	return (
+		staged.left !== authored.left ||
+		staged.top !== authored.top ||
+		staged.right !== authored.right ||
+		staged.bottom !== authored.bottom
+	);
+}

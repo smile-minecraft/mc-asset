@@ -7,7 +7,7 @@ import {
 	replaceLayerPixels,
 } from "../../src/core/canvas.ts";
 import { McAssetError } from "../../src/core/errors.ts";
-import { encodePng } from "../../src/io/png.ts";
+import { decodePng, encodePng, flattenCanvas } from "../../src/io/png.ts";
 import {
 	parseRelativePath,
 	resolveStudioTarget,
@@ -274,21 +274,9 @@ export const STUDIO_CASES: StudioCase[] = [
 		},
 	},
 	{
-		name: "pixel and model APIs apply the same path boundary",
+		name: "model API applies the same path boundary",
 		run: async (check) => {
 			await withServer(async (server) => {
-				await expectRefused(
-					check,
-					server.port,
-					"/api/pixels?path=..%2Foutside%2Fsecret.txt",
-					"pixels dot-dot",
-				);
-				await expectRefused(
-					check,
-					server.port,
-					"/api/pixels?path=link-dir%2Fsecret.txt",
-					"pixels symlink",
-				);
 				await expectRefused(
 					check,
 					server.port,
@@ -406,28 +394,23 @@ export const STUDIO_CASES: StudioCase[] = [
 		},
 	},
 	{
-		name: "pixels API decodes PNG with the core codec",
+		name: "file API serves exact PNG bytes for browser-side decoding",
 		run: async (check) => {
 			await withServer(async (server) => {
 				const response = await http(
 					server.port,
-					"/api/pixels?path=assets%2Fminecraft%2Ftextures%2Fitem%2Fsword.png",
+					"/api/file?path=assets%2Fminecraft%2Ftextures%2Fitem%2Fsword.png",
 				);
 				check.equal(response.status, 200);
-				const view = new DataView(
-					response.body.buffer,
-					response.body.byteOffset,
-					response.body.byteLength,
-				);
-				check.equal(view.getUint32(0), 2, "width");
-				check.equal(view.getUint32(4), 2, "height");
+				check.equal(response.headers["content-type"], "image/png");
+				const decoded = decodePng(new Uint8Array(response.body));
+				check.equal(decoded.canvas.width, 2, "width");
+				check.equal(decoded.canvas.height, 2, "height");
 				check.deepEqual(
-					[...response.body.subarray(8)],
+					[...flattenCanvas(decoded.canvas)],
 					[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128],
 					"exact RGBA, no premultiplication",
 				);
-				const notPng = await http(server.port, "/api/pixels?path=inside.txt");
-				check.equal(notPng.status, 400);
 			});
 		},
 	},

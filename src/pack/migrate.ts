@@ -171,8 +171,74 @@ function withMember(
 	key: string,
 	value: JsonNode | undefined,
 ): Extract<JsonNode, { type: "object" }> {
-	const members = node.members.filter((entry) => entry.key !== key);
-	if (value !== undefined) members.push({ key, value });
+	if (value === undefined) {
+		return {
+			type: "object",
+			members: node.members.filter((entry) => entry.key !== key),
+		};
+	}
+	let replaced = false;
+	const members: { key: string; value: JsonNode }[] = [];
+	for (const entry of node.members) {
+		if (entry.key !== key) {
+			members.push(entry);
+			continue;
+		}
+		if (!replaced) {
+			members.push({ key, value });
+			replaced = true;
+		}
+	}
+	if (!replaced) members.push({ key, value });
+	return { type: "object", members };
+}
+
+/**
+ * Replace pack format fields while keeping original member order. When
+ * switching between `pack_format` and `min_format`/`max_format`, new fields
+ * take the slot of the first removed format field instead of moving to the end.
+ */
+function replaceMembersInOrder(
+	node: Extract<JsonNode, { type: "object" }>,
+	removeKeys: readonly string[],
+	replacements: ReadonlyArray<{
+		readonly key: string;
+		readonly value: JsonNode;
+	}>,
+): Extract<JsonNode, { type: "object" }> {
+	const removeSet = new Set(removeKeys);
+	const replaceMap = new Map(
+		replacements.map((entry) => [entry.key, entry.value]),
+	);
+	const presentTargets = new Set(
+		node.members.map((entry) => entry.key).filter((key) => replaceMap.has(key)),
+	);
+	const pending = replacements.filter(
+		(entry) => !presentTargets.has(entry.key),
+	);
+	let insertedPending = false;
+	const members: { key: string; value: JsonNode }[] = [];
+	for (const entry of node.members) {
+		if (removeSet.has(entry.key)) {
+			if (presentTargets.size === 0 && !insertedPending) {
+				members.push(...pending);
+				insertedPending = true;
+			}
+			continue;
+		}
+		const updated = replaceMap.get(entry.key);
+		if (updated !== undefined) {
+			members.push({ key: entry.key, value: updated });
+			presentTargets.delete(entry.key);
+			if (presentTargets.size === 0 && !insertedPending) {
+				members.push(...pending);
+				insertedPending = true;
+			}
+			continue;
+		}
+		members.push(entry);
+	}
+	if (!insertedPending) members.push(...pending);
 	return { type: "object", members };
 }
 
@@ -218,10 +284,7 @@ function retargetMetadata(
 	if (!isRecord(node)) return undefined;
 	const pack = memberValue(node, "pack");
 	if (!isRecord(pack)) return undefined;
-	let next = pack;
 	if (comparePackFormats(toPackFormat, MODERN_METADATA_FORMAT) >= 0) {
-		next = withMember(next, "pack_format", undefined);
-		next = withMember(next, "supported_formats", undefined);
 		const [majorText, minorText] = toPackFormat.split(".");
 		const range: JsonNode = {
 			type: "array",
@@ -230,16 +293,25 @@ function retargetMetadata(
 				numberNode(Number(minorText ?? "0")),
 			],
 		};
-		next = withMember(next, "min_format", range);
-		next = withMember(next, "max_format", range);
+		const next = replaceMembersInOrder(
+			pack,
+			["pack_format", "supported_formats"],
+			[
+				{ key: "min_format", value: range },
+				{ key: "max_format", value: range },
+			],
+		);
 		return withMember(node, "pack", next);
 	}
-	next = withMember(next, "min_format", undefined);
-	next = withMember(next, "max_format", undefined);
-	next = withMember(
-		next,
-		"pack_format",
-		numberNode(Number(toPackFormat.split(".")[0])),
+	const next = replaceMembersInOrder(
+		pack,
+		["min_format", "max_format"],
+		[
+			{
+				key: "pack_format",
+				value: numberNode(Number(toPackFormat.split(".")[0])),
+			},
+		],
 	);
 	return withMember(node, "pack", next);
 }
