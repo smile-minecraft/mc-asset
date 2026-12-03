@@ -49,8 +49,17 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
 		items: [
 			{ keys: ["B"], action: "Brush", editing: true },
 			{ keys: ["E"], action: "Eraser", editing: true },
+			{ keys: ["F"], action: "Flood fill", editing: true },
+			{ keys: ["L"], action: "Line", editing: true },
+			{ keys: ["R"], action: "Rectangle", editing: true },
+			{ keys: ["Shift", "Drag"], action: "Filled rectangle", editing: true },
 			{ keys: ["I"], action: "Color picker", editing: true },
 			{ keys: ["M"], action: "Rectangle selection", editing: true },
+			{
+				keys: ["Alt", "Click"],
+				action: "Highlight a palette entry's pixels",
+				editing: true,
+			},
 			{ keys: ["Ctrl/Cmd", "Z"], action: "Undo", editing: true },
 			{ keys: ["Ctrl/Cmd", "Shift", "Z"], action: "Redo", editing: true },
 			{ keys: ["Ctrl/Cmd", "S"], action: "Write staged edits", editing: true },

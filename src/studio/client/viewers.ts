@@ -111,6 +111,13 @@ export interface RasterExtras {
 	prepare(host: ViewerHost, canvas: PixelCanvas, hash: string): PixelCanvas;
 	/** Called after a raster source is painted; may wire pointer tools. */
 	attach(context: RasterContext): void;
+	/**
+	 * Optional palette click handler: picks the entry as the brush colour.
+	 * When present, highlighting moves to a per-entry toggle and Alt+click.
+	 */
+	paletteSelect?(host: ViewerHost, entry: PaletteEntryView): void;
+	/** Optional: true marks the entry whose colour is the brush colour. */
+	paletteCurrent?(entry: PaletteEntryView): boolean;
 	/** Optional per-entry control in the palette list (recolor). */
 	paletteControl?(
 		host: ViewerHost,
@@ -119,6 +126,11 @@ export interface RasterExtras {
 			color: { r: number; g: number; b: number; a: number };
 		},
 	): HTMLElement | undefined;
+}
+
+export interface PaletteEntryView {
+	readonly id: string;
+	readonly color: { r: number; g: number; b: number; a: number };
 }
 
 export interface RasterContext {
@@ -353,6 +365,12 @@ export async function viewRasterSource(host: ViewerHost): Promise<void> {
 		]),
 	);
 	if (entries.length > 0) {
+		const extras = host.rasterExtras;
+		const picks = extras?.paletteSelect !== undefined;
+		const toggleHighlight = (id: string): void => {
+			store(host, "highlight", highlight === id ? null : id);
+			host.rerender();
+		};
 		host.inspect.append(
 			section("Palette", [
 				h(
@@ -364,15 +382,20 @@ export async function viewRasterSource(host: ViewerHost): Promise<void> {
 							{
 								tabindex: "0",
 								role: "button",
-								"aria-pressed": String(highlight === entry.id),
-								title: "Highlight pixels with this colour",
-								onclick: () => {
-									store(
-										host,
-										"highlight",
-										highlight === entry.id ? null : entry.id,
-									);
-									host.rerender();
+								"aria-pressed": String(
+									picks
+										? extras?.paletteCurrent?.(entry) === true
+										: highlight === entry.id,
+								),
+								title: picks
+									? "Use as brush color (Alt+click: highlight its pixels)"
+									: "Highlight pixels with this colour",
+								onclick: (event: MouseEvent) => {
+									if (picks && !event.altKey) {
+										extras?.paletteSelect?.(host, entry);
+										return;
+									}
+									toggleHighlight(entry.id);
 								},
 								onkeydown: (event: KeyboardEvent) => {
 									if (event.key === "Enter" || event.key === " ") {
@@ -386,13 +409,33 @@ export async function viewRasterSource(host: ViewerHost): Promise<void> {
 								h("span", {}, [entry.id]),
 								h("span", {}, [hexColor(entry.color)]),
 								h("span", { className: "role" }, [entry.role ?? ""]),
-								host.rasterExtras?.paletteControl?.(host, entry),
+								picks
+									? h(
+											"button",
+											{
+												type: "button",
+												className: "tool mini",
+												"aria-pressed": String(highlight === entry.id),
+												"aria-label": `Highlight pixels of ${entry.id}`,
+												title: "Highlight pixels with this colour (Alt+click)",
+												onclick: (event: Event) => {
+													event.stopPropagation();
+													toggleHighlight(entry.id);
+												},
+												onkeydown: (event: Event) => event.stopPropagation(),
+											},
+											[icon("highlight")],
+										)
+									: "",
+								extras?.paletteControl?.(host, entry),
 							],
 						),
 					),
 				),
 				h("p", { className: "note" }, [
-					"Click an entry to highlight its pixels; roles come from the source.",
+					picks
+						? "Click an entry to paint with its colour; the eye button or Alt+click highlights its pixels. Roles come from the source."
+						: "Click an entry to highlight its pixels; roles come from the source.",
 				]),
 			]),
 		);
