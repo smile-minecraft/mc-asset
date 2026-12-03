@@ -694,6 +694,19 @@ function borderEditor(
 		guides.top.style.top = `${border.top * zoom}px`;
 		guides.bottom.style.top = `${(height - border.bottom) * zoom}px`;
 	};
+	// A border never reaches the opposite one: nine_slice needs at least one
+	// inner pixel (left + right < width, top + bottom < height).
+	const borderLimit = (side: keyof NineBorder): number =>
+		Math.max(
+			0,
+			side === "left"
+				? width - border.right - 1
+				: side === "right"
+					? width - border.left - 1
+					: side === "top"
+						? height - border.bottom - 1
+						: height - border.top - 1,
+		);
 	for (const side of ["left", "right", "top", "bottom"] as const) {
 		const guide = guides[side];
 		guide.setAttribute("role", "slider");
@@ -714,14 +727,15 @@ function borderEditor(
 			const rect = sprite.getBoundingClientRect();
 			const x = Math.round((event.clientX - rect.left) / zoom);
 			const y = Math.round((event.clientY - rect.top) / zoom);
-			if (side === "left")
-				border.left = Math.max(0, Math.min(width - border.right, x));
-			if (side === "right")
-				border.right = Math.max(0, Math.min(width - border.left, width - x));
-			if (side === "top")
-				border.top = Math.max(0, Math.min(height - border.bottom, y));
-			if (side === "bottom")
-				border.bottom = Math.max(0, Math.min(height - border.top, height - y));
+			const wanted =
+				side === "left"
+					? x
+					: side === "right"
+						? width - x
+						: side === "top"
+							? y
+							: height - y;
+			border[side] = Math.max(0, Math.min(borderLimit(side), wanted));
 			place();
 		});
 		guide.addEventListener("pointerup", () => {
@@ -740,16 +754,10 @@ function borderEditor(
 			if (delta === 0) return;
 			event.preventDefault();
 			const sign = side === "right" || side === "bottom" ? -delta : delta;
-			// Same bounds as dragging: a border never crosses the opposite one.
-			const limit =
-				side === "left"
-					? width - border.right
-					: side === "right"
-						? width - border.left
-						: side === "top"
-							? height - border.bottom
-							: height - border.top;
-			border[side] = Math.max(0, Math.min(limit, border[side] + sign));
+			border[side] = Math.max(
+				0,
+				Math.min(borderLimit(side), border[side] + sign),
+			);
 			store(host, "border", { ...border });
 			host.rerender();
 		});
