@@ -139,7 +139,11 @@ export function applyRowFilters(
 	for (let row = 0; row < height; row += 1) {
 		const rowStart = row * rowBytes;
 		const aboveStart = rowStart - rowBytes;
-		const scores = [0, 0, 0, 0, 0];
+		let scoreNone = 0;
+		let scoreSub = 0;
+		let scoreUp = 0;
+		let scoreAvg = 0;
+		let scorePaeth = 0;
 		for (let column = 0; column < rowBytes; column += 1) {
 			const value = raw[rowStart + column] as number;
 			const left =
@@ -151,26 +155,38 @@ export function applyRowFilters(
 				row > 0 && column >= bytesPerPixel
 					? (raw[aboveStart + column - bytesPerPixel] as number)
 					: 0;
-			const residuals = [
-				value,
-				(value - left) & 0xff,
-				(value - above) & 0xff,
-				(value - Math.floor((left + above) / 2)) & 0xff,
-				(value - paethPredictor(left, above, upperLeft)) & 0xff,
-			];
-			for (let filter = 0; filter < residuals.length; filter += 1) {
-				const residual = residuals[filter] as number;
-				(candidates[filter] as Uint8Array)[column] = residual;
-				(scores[filter] as number) += absoluteSignedByte(residual);
-			}
+			const none = value;
+			const sub = (value - left) & 0xff;
+			const up = (value - above) & 0xff;
+			const avg = (value - Math.floor((left + above) / 2)) & 0xff;
+			const paeth = (value - paethPredictor(left, above, upperLeft)) & 0xff;
+			(candidates[0] as Uint8Array)[column] = none;
+			(candidates[1] as Uint8Array)[column] = sub;
+			(candidates[2] as Uint8Array)[column] = up;
+			(candidates[3] as Uint8Array)[column] = avg;
+			(candidates[4] as Uint8Array)[column] = paeth;
+			scoreNone += absoluteSignedByte(none);
+			scoreSub += absoluteSignedByte(sub);
+			scoreUp += absoluteSignedByte(up);
+			scoreAvg += absoluteSignedByte(avg);
+			scorePaeth += absoluteSignedByte(paeth);
 		}
 
 		let bestFilter = 0;
-		for (let filter = 1; filter < scores.length; filter += 1) {
-			if ((scores[filter] as number) < (scores[bestFilter] as number)) {
-				bestFilter = filter;
-			}
+		let bestScore = scoreNone;
+		if (scoreSub < bestScore) {
+			bestFilter = 1;
+			bestScore = scoreSub;
 		}
+		if (scoreUp < bestScore) {
+			bestFilter = 2;
+			bestScore = scoreUp;
+		}
+		if (scoreAvg < bestScore) {
+			bestFilter = 3;
+			bestScore = scoreAvg;
+		}
+		if (scorePaeth < bestScore) bestFilter = 4;
 		const outputStart = row * stride;
 		output[outputStart] = bestFilter;
 		output.set(candidates[bestFilter] as Uint8Array, outputStart + 1);
@@ -236,14 +252,31 @@ export function compressScanlines(
 		effort,
 	);
 	let best: CompressedScanlines | undefined;
+	let noneFiltered: Uint8Array | undefined;
+	let adaptiveFiltered: Uint8Array | undefined;
 	for (const trial of trials) {
-		const filtered = applyRowFilters(
-			raw,
-			rowBytes,
-			height,
-			bytesPerPixel,
-			trial.filter,
-		);
+		let filtered: Uint8Array;
+		if (trial.filter === "none") {
+			if (noneFiltered === undefined)
+				noneFiltered = applyRowFilters(
+					raw,
+					rowBytes,
+					height,
+					bytesPerPixel,
+					"none",
+				);
+			filtered = noneFiltered;
+		} else {
+			if (adaptiveFiltered === undefined)
+				adaptiveFiltered = applyRowFilters(
+					raw,
+					rowBytes,
+					height,
+					bytesPerPixel,
+					"adaptive",
+				);
+			filtered = adaptiveFiltered;
+		}
 		const idat = deflateZlib(filtered, trial.strategy);
 		if (best === undefined || idat.length < best.idat.length) {
 			best = { idat, trial };
