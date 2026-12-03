@@ -128,7 +128,11 @@ export const modelOptimizeSurfaceCases = [
 					(result.content[0] as { text: string }).text,
 				) as Record<string, unknown>;
 				if (body.command !== "optimize") throw new Error("command");
-				if (typeof body.pngBase64 !== "string") throw new Error("pngBase64");
+				if ("pngBase64" in body) throw new Error("pngBase64 must be gone");
+				const block = result.content[1];
+				if (block?.type !== "image") throw new Error("image block");
+				if (block.mimeType !== "image/png") throw new Error("mime");
+				if (body.imageScale !== 16) throw new Error("imageScale");
 			} finally {
 				await rm(root, { recursive: true, force: true });
 			}

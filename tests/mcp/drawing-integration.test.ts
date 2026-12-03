@@ -42,6 +42,12 @@ interface ToolCall {
 	isError: boolean;
 	text: string;
 	json: Record<string, unknown> | undefined;
+	blocks: Array<{
+		type: string;
+		text?: string;
+		data?: string;
+		mimeType?: string;
+	}>;
 }
 
 async function callTool(
@@ -50,7 +56,7 @@ async function callTool(
 	args: Record<string, unknown>,
 ): Promise<ToolCall> {
 	const result = await connected.callTool({ name, arguments: args });
-	const blocks = result.content as Array<{ type: string; text?: string }>;
+	const blocks = result.content as ToolCall["blocks"];
 	const text = blocks[0]?.text ?? "";
 	let json: Record<string, unknown> | undefined;
 	try {
@@ -58,7 +64,7 @@ async function callTool(
 	} catch {
 		json = undefined;
 	}
-	return { isError: result.isError === true, text, json };
+	return { isError: result.isError === true, text, json, blocks };
 }
 
 describe("mcp drawing primitives over stdio", () => {
@@ -99,7 +105,10 @@ describe("mcp drawing primitives over stdio", () => {
 			| undefined;
 		expect(operations?.length).toBe(3);
 		expect(operations?.every((entry) => entry.status === "applied")).toBe(true);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(result.blocks[0]?.type).toBe("text");
+		expect("pngBase64" in (result.json ?? {})).toBe(false);
+		expect(result.blocks[1]?.type).toBe("image");
+		expect(result.blocks[1]?.mimeType).toBe("image/png");
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 

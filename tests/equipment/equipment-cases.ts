@@ -136,6 +136,7 @@ interface EquipmentTextureBody {
 	regions: EntityRegionBody[];
 	output?: string;
 	pngBase64?: string;
+	imageScale?: number;
 	sourceText?: string;
 }
 
@@ -849,7 +850,8 @@ export const EQUIPMENT_CASES: readonly EquipmentCase[] = [
 					["image", "image"],
 				);
 				for (const [index, texture] of body.textures.entries()) {
-					assert.equal(typeof texture.pngBase64, "string");
+					assert.equal(texture.imageScale, undefined);
+					assert.equal("pngBase64" in texture, false);
 					assert.equal(typeof texture.sourceText, "string");
 					const sourcePath = join(root, `template-${index}.mcpx`);
 					await writeFile(sourcePath, texture.sourceText as string);
@@ -866,9 +868,11 @@ export const EQUIPMENT_CASES: readonly EquipmentCase[] = [
 						0,
 						`build ${texture.layerType}: ${capture.stderrText()}`,
 					);
+					const imageBlock = result.content[index + 1];
+					assert.ok(imageBlock?.type === "image");
 					assert.deepEqual(
 						new Uint8Array(await readFile(pngPath)),
-						new Uint8Array(Buffer.from(texture.pngBase64 as string, "base64")),
+						new Uint8Array(Buffer.from(imageBlock.data, "base64")),
 						texture.layerType,
 					);
 				}

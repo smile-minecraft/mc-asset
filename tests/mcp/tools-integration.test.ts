@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { resize } from "../../src/core/transform.ts";
+import { decodePng, encodePng } from "../../src/io/png.ts";
 import { TOOL_INPUT_SCHEMAS } from "../../src/mcp/schema.ts";
 
 /**
@@ -49,10 +51,18 @@ async function connect(): Promise<Client> {
 	return next;
 }
 
+interface ContentBlock {
+	type: string;
+	text?: string;
+	data?: string;
+	mimeType?: string;
+}
+
 interface ToolCall {
 	isError: boolean;
 	text: string;
 	json: Record<string, unknown> | undefined;
+	blocks: ContentBlock[];
 }
 
 async function callTool(
@@ -61,7 +71,7 @@ async function callTool(
 	args: Record<string, unknown>,
 ): Promise<ToolCall> {
 	const result = await connected.callTool({ name, arguments: args });
-	const blocks = result.content as Array<{ type: string; text?: string }>;
+	const blocks = result.content as ContentBlock[];
 	const text = blocks[0]?.text ?? "";
 	let json: Record<string, unknown> | undefined;
 	try {
@@ -69,7 +79,28 @@ async function callTool(
 	} catch {
 		json = undefined;
 	}
-	return { isError: result.isError === true, text, json };
+	return { isError: result.isError === true, text, json, blocks };
+}
+
+function inlinePng(result: ToolCall): {
+	bytes: Buffer;
+	blocks: Array<{ data: string; mimeType: string }>;
+} {
+	const blocks = result.blocks
+		.filter((block) => block.type === "image")
+		.map((block) => ({
+			data: block.data ?? "",
+			mimeType: block.mimeType ?? "",
+		}));
+	expect(result.blocks[0]?.type).toBe("text");
+	expect("pngBase64" in (result.json ?? {})).toBe(false);
+	if (blocks.length > 0) {
+		expect(blocks[0]?.mimeType).toBe("image/png");
+		expect(
+			pngMagic(new Uint8Array(Buffer.from(blocks[0]?.data ?? "", "base64"))),
+		).toBe(true);
+	}
+	return { bytes: Buffer.from(blocks[0]?.data ?? "", "base64"), blocks };
 }
 
 function pngMagic(bytes: Uint8Array): boolean {
@@ -120,13 +151,11 @@ describe("mcp seven tools over stdio", () => {
 		expect(result.isError).toBe(false);
 		expect(result.json?.width).toBe(16);
 		expect(result.json?.height).toBe(16);
-		const pngBase64 = result.json?.pngBase64 as string | undefined;
+		const png = inlinePng(result);
+		expect(png.blocks.length).toBe(1);
+		expect(pngMagic(new Uint8Array(png.bytes))).toBe(true);
 		const mcpxText = result.json?.mcpxText as string | undefined;
-		expect(typeof pngBase64).toBe("string");
 		expect(typeof mcpxText).toBe("string");
-		expect(
-			pngMagic(new Uint8Array(Buffer.from(pngBase64 as string, "base64"))),
-		).toBe(true);
 		expect((mcpxText as string).startsWith("mcpx 1")).toBe(true);
 	}, 30_000);
 
@@ -149,7 +178,7 @@ describe("mcp seven tools over stdio", () => {
 		expect(result.isError).toBe(false);
 		expect(result.json?.width).toBe(4);
 		expect(result.json?.height).toBe(4);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 
@@ -191,7 +220,7 @@ describe("mcp seven tools over stdio", () => {
 			| undefined;
 		expect(operations?.length).toBe(2);
 		expect(operations?.every((entry) => entry.status === "applied")).toBe(true);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 
@@ -223,7 +252,7 @@ describe("mcp seven tools over stdio", () => {
 		});
 		expect(result.isError).toBe(false);
 		expect(result.json?.applied).toBe(3);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 
@@ -267,7 +296,7 @@ describe("mcp seven tools over stdio", () => {
 		});
 		expect(result.isError).toBe(false);
 		expect(typeof result.json?.pixelsChanged).toBe("number");
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 	}, 30_000);
 
@@ -374,6 +403,7 @@ describe("mcp seven tools over stdio", () => {
 		expect(written.json?.source).toBe(outMcpx);
 		expect("pngBase64" in (written.json ?? {})).toBe(false);
 		expect("mcpxText" in (written.json ?? {})).toBe(false);
+		expect(inlinePng(written).blocks.length).toBe(0);
 		const pngBytes = new Uint8Array(await readFile(outPng));
 		expect(pngMagic(pngBytes)).toBe(true);
 		const mcpxText = await readFile(outMcpx, "utf-8");
@@ -388,6 +418,7 @@ describe("mcp seven tools over stdio", () => {
 		expect(first.isError).toBe(false);
 		expect(second.isError).toBe(false);
 		expect(second.text).toBe(first.text);
+		expect(inlinePng(second).bytes.equals(inlinePng(first).bytes)).toBe(true);
 	}, 30_000);
 
 	test("pixelize_asset passes the per-stage report through", async () => {
@@ -479,6 +510,68 @@ describe("mcp seven tools over stdio", () => {
 			| { animation?: { frametime?: number } }
 			| undefined;
 		expect(mcmeta?.animation?.frametime).toBe(2);
+	}, 30_000);
+});
+
+describe("mcp inline image blocks over stdio", () => {
+	test("a tiny inline PNG is nearest-upscaled with imageScale and source dimensions", async () => {
+		const connected = await connect();
+		const result = await callTool(connected, "pixelize_asset", {
+			inputPath: PNG_8X8,
+			size: "8",
+		});
+		expect(result.isError).toBe(false);
+		expect(result.json?.width).toBe(8);
+		expect(result.json?.height).toBe(8);
+		expect(result.json?.imageScale).toBe(8);
+		const png = inlinePng(result);
+		expect(png.blocks.length).toBe(1);
+		const decoded = decodePng(new Uint8Array(png.bytes));
+		expect(decoded.canvas.width).toBe(64);
+		expect(decoded.canvas.height).toBe(64);
+	}, 30_000);
+
+	test("an explicit display scale suppresses auto-upscale", async () => {
+		const connected = await connect();
+		const result = await callTool(connected, "preview_asset", {
+			mode: "scale",
+			inputPath: SWORD_MCPX,
+			scale: 2,
+		});
+		expect(result.isError).toBe(false);
+		expect(result.json?.scale).toBe(2);
+		expect("imageScale" in (result.json ?? {})).toBe(false);
+		const png = inlinePng(result);
+		expect(png.blocks.length).toBe(1);
+		const decoded = decodePng(new Uint8Array(png.bytes));
+		expect(decoded.canvas.width).toBe(8);
+		expect(decoded.canvas.height).toBe(8);
+	}, 30_000);
+
+	test("an output path writes the original bytes and returns no image block", async () => {
+		const connected = await connect();
+		const inline = await callTool(connected, "pixelize_asset", {
+			inputPath: PNG_8X8,
+			size: "8",
+		});
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-mcp-img-"));
+		const target = join(dir, "out.png");
+		const written = await callTool(connected, "pixelize_asset", {
+			inputPath: PNG_8X8,
+			size: "8",
+			outputPngPath: target,
+		});
+		expect(written.isError).toBe(false);
+		expect(inlinePng(written).blocks.length).toBe(0);
+		expect("imageScale" in (written.json ?? {})).toBe(false);
+		const fileBytes = new Uint8Array(await readFile(target));
+		const decoded = decodePng(fileBytes);
+		expect(decoded.canvas.width).toBe(8);
+		expect(decoded.canvas.height).toBe(8);
+		resize(decoded.canvas, 64, 64, "nearest");
+		expect(
+			Buffer.from(encodePng(decoded.canvas)).equals(inlinePng(inline).bytes),
+		).toBe(true);
 	}, 30_000);
 });
 
@@ -586,7 +679,7 @@ describe("mcp inspect and feedback over stdio", () => {
 		expect(result.blocks[1]?.type).toBe("image");
 	}, 30_000);
 
-	test("apply without feedback keeps the legacy embedded bytes over stdio", async () => {
+	test("apply without feedback returns a standard image block over stdio", async () => {
 		const connected = await connect();
 		const result = await callTool(connected, "apply_asset_operations", {
 			sourcePath: SWORD_MCPX,
@@ -601,7 +694,7 @@ describe("mcp inspect and feedback over stdio", () => {
 			],
 		});
 		expect(result.isError).toBe(false);
-		expect(typeof result.json?.pngBase64).toBe("string");
+		expect(inlinePng(result).blocks.length).toBe(1);
 		expect(typeof result.json?.mcpxText).toBe("string");
 		expect("feedback" in (result.json ?? {})).toBe(false);
 	}, 30_000);

@@ -25,6 +25,7 @@ import {
 import { McAssetError } from "../../src/core/errors.ts";
 import { getMaterialPalette } from "../../src/core/material.ts";
 import { recolorRolelessCanvas } from "../../src/core/recolor.ts";
+import { resize } from "../../src/core/transform.ts";
 import type { PixelCanvas, RGBA } from "../../src/core/types.ts";
 import { decodePng, encodePng } from "../../src/io/png.ts";
 import {
@@ -585,25 +586,38 @@ export const RECOLOR_PNG_CASES: PngRecolorCase[] = [
 				assert.ok(firstText?.type === "text");
 				const firstBody = JSON.parse(
 					firstText.type === "text" ? firstText.text : "null",
-				) as { pixelsChanged?: unknown; pngBase64?: string; mcpxText?: string };
+				) as {
+					pixelsChanged?: unknown;
+					pngBase64?: string;
+					mcpxText?: string;
+					imageScale?: number;
+				};
 				assert.equal(firstBody.pixelsChanged, 3);
-				assert.ok(typeof firstBody.pngBase64 === "string");
+				assert.equal("pngBase64" in firstBody, false);
 				assert.ok(typeof firstBody.mcpxText === "string");
+				const imageBlock = first.content[1];
+				assert.ok(imageBlock?.type === "image");
+				assert.equal(imageBlock.mimeType, "image/png");
+				const inline = decodePng(
+					new Uint8Array(Buffer.from(imageBlock.data, "base64")),
+				).canvas;
+				const scale = firstBody.imageScale ?? 1;
+				if (scale > 1) {
+					resize(
+						inline,
+						inline.width / scale,
+						inline.height / scale,
+						"nearest",
+					);
+				}
+				assert.deepEqual(stripPixels(inline), [
+					bandEntry("iron", "shadow"),
+					bandEntry("iron", "base"),
+					bandEntry("iron", "highlight"),
+				]);
 				assert.deepEqual(
-					stripPixels(
-						decodePng(
-							new Uint8Array(Buffer.from(firstBody.pngBase64, "base64")),
-						).canvas,
-					),
-					[
-						bandEntry("iron", "shadow"),
-						bandEntry("iron", "base"),
-						bandEntry("iron", "highlight"),
-					],
-				);
-				assert.equal(
-					sha256Hex(Buffer.from(firstBody.pngBase64, "base64")),
-					sha256Hex(new Uint8Array(await readFile(solo))),
+					stripPixels(decodePng(new Uint8Array(await readFile(solo))).canvas),
+					stripPixels(inline),
 				);
 				assert.equal(firstBody.mcpxText, await readFile(soloSource, "utf8"));
 				const second = await handleRecolorAsset({

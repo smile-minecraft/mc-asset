@@ -86,7 +86,7 @@ const outputPngField = z
 	.min(1)
 	.optional()
 	.describe(
-		"Explicit PNG output path. When omitted, the PNG bytes are embedded in the result instead of written to disk.",
+		'Explicit PNG output path. When omitted, the PNG is returned as a standard image content block (`type: "image"`, `mimeType: "image/png"`) in the result instead of written to disk; pass a path when exact bytes are needed.',
 	);
 
 const outputMcpxField = z
@@ -863,7 +863,7 @@ export const equipmentAssetInput = {
 		.min(1)
 		.optional()
 		.describe(
-			"Resource pack root receiving assets/. When omitted the definition text and each template (pngBase64, sourceText) are embedded and nothing is written.",
+			"Resource pack root receiving assets/. When omitted the definition text and each template (a standard PNG image content block plus sourceText) are returned and nothing is written.",
 		),
 	minecraftVersion: minecraftVersionField,
 	resourcePackVersion: resourcePackVersionField,
@@ -1742,7 +1742,7 @@ export const TOOL_INPUT_SCHEMAS = {
 			.min(1)
 			.optional()
 			.describe(
-				"Explicit atlas .png output path for a spec with one height/ascent group. When omitted the PNG bytes embed as pngBase64.",
+				"Explicit atlas .png output path for a spec with one height/ascent group. When omitted the PNG is returned as a standard image content block; pass a path when exact bytes are needed.",
 			),
 		atlasDirPath: z
 			.string()

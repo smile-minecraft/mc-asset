@@ -3,6 +3,8 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { resize } from "../../src/core/transform.ts";
+import { decodePng, encodePng } from "../../src/io/png.ts";
 import {
 	handleCreateVariants,
 	handlePixelizeAsset,
@@ -78,9 +80,27 @@ function expectCode(result: McpTextResult, code: string): Json {
 	return body;
 }
 
-function embeddedPng(body: Json): Buffer {
-	assert.equal(typeof body.pngBase64, "string");
-	return Buffer.from(body.pngBase64 as string, "base64");
+function embeddedPng(result: McpTextResult): Buffer {
+	const block = result.content[1];
+	assert.equal(block?.type, "image");
+	assert.equal(block.mimeType, "image/png");
+	return Buffer.from(block.data, "base64");
+}
+
+/** An inline preview is the written artifact nearest-upscaled by imageScale. */
+function assertPreviewMatchesFile(
+	inline: McpTextResult,
+	file: Uint8Array,
+): void {
+	const scale = (bodyOf(inline).imageScale as number | undefined) ?? 1;
+	const canvas = decodePng(file).canvas;
+	if (scale > 1) {
+		resize(canvas, canvas.width * scale, canvas.height * scale, "nearest");
+	}
+	assert.deepEqual(
+		new Uint8Array(encodePng(canvas)),
+		new Uint8Array(embeddedPng(inline)),
+	);
 }
 
 export const outputPolicyCases = [
@@ -188,26 +208,26 @@ export const outputPolicyCases = [
 		async run() {
 			const root = await mkdtemp(join(tmpdir(), "mcp-policy-force-"));
 			try {
-				const expected = embeddedPng(
-					expectOk(
-						await handlePixelizeAsset({ inputPath: PNG_8X8, size: "16" }),
-					),
-				);
+				const inlineResult = await handlePixelizeAsset({
+					inputPath: PNG_8X8,
+					size: "16",
+				});
+				expectOk(inlineResult);
 				const target = join(root, "out.png");
 				await writeFile(target, "old bytes", "utf8");
-				const body = expectOk(
-					await handlePixelizeAsset({
-						inputPath: PNG_8X8,
-						size: "16",
-						outputPngPath: target,
-						force: true,
-					}),
-				);
+				const written = await handlePixelizeAsset({
+					inputPath: PNG_8X8,
+					size: "16",
+					outputPngPath: target,
+					force: true,
+				});
+				const body = expectOk(written);
+				assert.equal(written.content.length, 1);
 				assert.equal(body.output, target);
 				assert.equal("pngBase64" in body, false);
-				assert.deepEqual(
+				assertPreviewMatchesFile(
+					inlineResult,
 					new Uint8Array(await readFile(target)),
-					new Uint8Array(expected),
 				);
 			} finally {
 				await rm(root, { recursive: true, force: true });
@@ -219,11 +239,11 @@ export const outputPolicyCases = [
 		async run() {
 			const root = await mkdtemp(join(tmpdir(), "mcp-policy-mkdir-"));
 			try {
-				const expected = embeddedPng(
-					expectOk(
-						await handlePixelizeAsset({ inputPath: PNG_8X8, size: "16" }),
-					),
-				);
+				const inlineResult = await handlePixelizeAsset({
+					inputPath: PNG_8X8,
+					size: "16",
+				});
+				expectOk(inlineResult);
 				const target = join(root, "a", "b", "out.png");
 				const body = expectOk(
 					await handlePixelizeAsset({
@@ -234,9 +254,9 @@ export const outputPolicyCases = [
 					}),
 				);
 				assert.equal(body.output, target);
-				assert.deepEqual(
+				assertPreviewMatchesFile(
+					inlineResult,
 					new Uint8Array(await readFile(target)),
-					new Uint8Array(expected),
 				);
 				assert.deepEqual((await readdir(root)).sort(), ["a"]);
 			} finally {
@@ -251,9 +271,11 @@ export const outputPolicyCases = [
 			try {
 				const input = join(root, "chip.mcpx");
 				await writeFile(input, ONE_PIXEL, "utf8");
-				const expected = embeddedPng(
-					expectOk(await handleQuantizeAsset({ inputPath: input, colors: 1 })),
-				);
+				const inlineResult = await handleQuantizeAsset({
+					inputPath: input,
+					colors: 1,
+				});
+				expectOk(inlineResult);
 				const occupied = join(root, "taken.png");
 				await writeFile(occupied, "old bytes", "utf8");
 				const refused = expectCode(
@@ -273,9 +295,9 @@ export const outputPolicyCases = [
 						force: true,
 					}),
 				);
-				assert.deepEqual(
+				assertPreviewMatchesFile(
+					inlineResult,
 					new Uint8Array(await readFile(occupied)),
-					new Uint8Array(expected),
 				);
 				const target = join(root, "deep", "nested", "q.png");
 				expectCode(
@@ -294,9 +316,9 @@ export const outputPolicyCases = [
 						mkdir: true,
 					}),
 				);
-				assert.deepEqual(
+				assertPreviewMatchesFile(
+					inlineResult,
 					new Uint8Array(await readFile(target)),
-					new Uint8Array(expected),
 				);
 			} finally {
 				await rm(root, { recursive: true, force: true });
@@ -366,9 +388,10 @@ export const outputPolicyCases = [
 					input,
 					Buffer.from(PNG_VECTORS.V_PATTERN_2X2, "base64"),
 				);
-				const expected = embeddedPng(
-					expectOk(await handleOptimizeAsset({ inputPaths: [input] })),
-				);
+				const inlineResult = await handleOptimizeAsset({
+					inputPaths: [input],
+				});
+				expectOk(inlineResult);
 				const occupied = join(root, "optimized.png");
 				await writeFile(occupied, "old bytes", "utf8");
 				expectCode(
@@ -385,9 +408,9 @@ export const outputPolicyCases = [
 						force: true,
 					}),
 				);
-				assert.deepEqual(
+				assertPreviewMatchesFile(
+					inlineResult,
 					new Uint8Array(await readFile(occupied)),
-					new Uint8Array(expected),
 				);
 				const nested = join(root, "new", "b.png");
 				expectCode(
@@ -404,9 +427,9 @@ export const outputPolicyCases = [
 						mkdir: true,
 					}),
 				);
-				assert.deepEqual(
+				assertPreviewMatchesFile(
+					inlineResult,
 					new Uint8Array(await readFile(nested)),
-					new Uint8Array(expected),
 				);
 
 				const spec = { textures: { all: "test:block/a" } };
