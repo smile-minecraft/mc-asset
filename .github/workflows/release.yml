@@ -56,3 +56,48 @@ jobs:
           "dist/release/mc-asset-${GITHUB_REF_NAME#v}.tar.gz.sha256"
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Pin the Homebrew formula in smile-minecraft/homebrew-tap to the asset just
+  # released. Needs the HOMEBREW_TAP_TOKEN secret: a fine-grained token with
+  # Contents read/write on the tap repository only.
+  homebrew:
+    needs: artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: smile-minecraft/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: Pin Formula/mc-asset.rb to the release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          tarball="mc-asset-${version}.tar.gz"
+          workdir="$(mktemp -d)"
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${tarball}" --pattern "${tarball}.sha256" --dir "${workdir}"
+          # The published companion must match the published tarball.
+          (cd "${workdir}" && sha256sum --check --strict "${tarball}.sha256")
+          sha="$(cut -d ' ' -f 1 "${workdir}/${tarball}.sha256")"
+
+          formula=Formula/mc-asset.rb
+          sed -E -i \
+            -e "s/v[0-9]+\.[0-9]+\.[0-9]+([^0-9]|$)/v${version}\1/g" \
+            -e "s/mc-asset-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz/${tarball}/g" \
+            -e "s/^  sha256 \"[0-9a-f]{64}\"/  sha256 \"${sha}\"/" \
+            "${formula}"
+          grep -qF "releases/download/${GITHUB_REF_NAME}/${tarball}\"" "${formula}"
+          grep -qF "sha256 \"${sha}\"" "${formula}"
+          ruby -c "${formula}"
+
+          if git diff --quiet; then
+            echo "${formula} already pins ${GITHUB_REF_NAME}"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${formula}"
+          git commit -m "chore: pin mc-asset to the ${GITHUB_REF_NAME} release asset"
+          git push origin HEAD
