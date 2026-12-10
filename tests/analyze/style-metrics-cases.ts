@@ -10,6 +10,7 @@ import {
 	animationStripCanvas,
 	blankCanvas,
 	checkerCanvas,
+	diagonalCanvas,
 	gemCanvas,
 	ingotCanvas,
 	paintedCanvas,
@@ -54,6 +55,7 @@ const METRIC_KEYS = [
 	"bufferRatioPermille",
 	"colors",
 	"coveragePermille",
+	"crossAxisLightPermille",
 	"ditherPermille",
 	"dynamicRangePermille",
 	"firstFrameOnly",
@@ -290,6 +292,23 @@ export const STYLE_METRIC_CASES: MetricCase[] = [
 				"transparentPixels",
 				"transparentRatio",
 			]);
+		},
+	},
+	{
+		name: "diagonal 45 and 135 axes carry a cross-axis light value and keep tlBr",
+		async run() {
+			for (const axis of ["45", "135"] as const) {
+				const canvas = diagonalCanvas(axis, true);
+				const metrics = measure(canvas);
+				assert.equal(metrics.axis, axis);
+				assert.ok(metrics.crossAxisLightPermille !== null);
+				assert.ok((metrics.crossAxisLightPermille as number) > 0);
+				assert.deepEqual(metrics, referenceOf(canvas));
+				const darkSide = measure(diagonalCanvas(axis, false));
+				assert.ok((darkSide.crossAxisLightPermille as number) < 0);
+			}
+			const upright = measure(swordCanvas());
+			assert.equal(upright.crossAxisLightPermille, null);
 		},
 	},
 	{

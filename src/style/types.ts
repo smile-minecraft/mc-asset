@@ -80,6 +80,12 @@ export const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 /** Longest `extends` chain, entry source included. */
 export const STYLE_CHAIN_LIMIT = 8;
 
+/** One animation frame size, in pixels. */
+export interface StyleFrameSize {
+	width: number;
+	height: number;
+}
+
 /** One family ramp: all six roles present after resolution. */
 export type FamilyRamp = {
 	readonly [role in FamilyRole]: string;

@@ -1,5 +1,10 @@
 import { dirname, resolve as resolvePath } from "node:path";
 import { McAssetError } from "../core/errors.ts";
+import {
+	deriveAnimationGeometry,
+	extractAnimationSection,
+	parseMcmetaText,
+} from "../core/mcmeta.ts";
 import { auditTextureFamily } from "../style/audit.ts";
 import { buildPaletteMcpx } from "../style/export-palette.ts";
 import { lintStyle } from "../style/lint.ts";
@@ -15,7 +20,7 @@ import {
 	type StyleCreateInput,
 	type StyleSummary,
 } from "../style/types.ts";
-import { emitCommandFailure } from "./artifacts.ts";
+import { emitCommandFailure, readInputText } from "./artifacts.ts";
 import { loadRasterCanvas } from "./canvas-input.ts";
 import {
 	emitEnvelope,
@@ -50,6 +55,58 @@ export interface StyleOptions {
 	mkdir?: boolean | undefined;
 	inputs?: readonly string[] | undefined;
 	baseline?: string | undefined;
+	mcmeta?: string | undefined;
+	frameSize?: string | undefined;
+	firstFrame?: boolean | undefined;
+}
+
+export function parseStyleFrameSize(raw: string): {
+	width: number;
+	height: number;
+} {
+	const match = /^(\d+)(?:x(\d+))?$/.exec(raw.trim());
+	if (match === null) {
+		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
+			frameSize: raw,
+		});
+	}
+	const width = Number.parseInt(match[1] as string, 10);
+	const height = match[2] === undefined ? width : Number.parseInt(match[2], 10);
+	if (width < 1 || height < 1) {
+		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
+			frameSize: raw,
+		});
+	}
+	return { width, height };
+}
+
+async function resolveStyleLintFrameSize(
+	options: StyleOptions,
+	canvas: { width: number; height: number },
+): Promise<{ width: number; height: number } | undefined> {
+	if (options.frameSize !== undefined && options.frameSize !== "") {
+		return parseStyleFrameSize(options.frameSize);
+	}
+	if (options.mcmeta !== undefined && options.mcmeta !== "") {
+		const text = await readInputText(options.mcmeta, "mcmeta");
+		const animation = extractAnimationSection(
+			parseMcmetaText(text, options.mcmeta),
+		);
+		if (!animation.present) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"mcmeta has no animation section.",
+				{ path: options.mcmeta },
+			);
+		}
+		const geometry = deriveAnimationGeometry(
+			canvas.width,
+			canvas.height,
+			animation,
+		);
+		return { width: geometry.frameWidth, height: geometry.frameHeight };
+	}
+	return undefined;
 }
 
 export interface StylePaletteWriteRequest {
@@ -310,11 +367,14 @@ export async function runStyle(
 			}
 			const loaded = await loadRasterCanvas(source);
 			const style = await resolveStyle(options.style ?? "vanilla");
+			const frameSize = await resolveStyleLintFrameSize(options, loaded.canvas);
 			const report = lintStyle({
 				canvas: loaded.canvas,
 				path: source,
 				style,
 				category: options.category ?? null,
+				frameSize,
+				firstFrame: options.firstFrame === true,
 			});
 			const result = { command: "style", ...report };
 			if (globalJson) {

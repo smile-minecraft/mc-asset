@@ -1527,6 +1527,24 @@ export const TOOL_INPUT_SCHEMAS = {
 			.describe(
 				"lint only: item category id, so its threshold overrides apply; omitted means category-scoped rules do not run.",
 			),
+		mcmeta: z
+			.string()
+			.min(1)
+			.optional()
+			.describe(
+				"lint only: animation .mcmeta path for frame geometry; read only.",
+			),
+		frameSize: z
+			.string()
+			.min(1)
+			.optional()
+			.describe("lint only: animation frame size N or WxH."),
+		firstFrame: z
+			.boolean()
+			.optional()
+			.describe(
+				"lint only: measure only the first frame of an animation strip.",
+			),
 		paths: z
 			.array(z.string().min(1))
 			.optional()

@@ -221,6 +221,28 @@ export function ingotCanvas(levels = 5): PixelCanvas {
 	});
 }
 
+export function diagonalCanvas(
+	axis: "45" | "135",
+	lit: boolean,
+	size = 16,
+): PixelCanvas {
+	const c = size - 1;
+	const inside = (x: number, y: number): boolean =>
+		axis === "45" ? x + y >= c - 1 && x + y <= c + 1 : Math.abs(x - y) <= 1;
+	const dark = rgba("#2A2A2A");
+	const bright = rgba("#E8E8E8");
+	return paintedCanvas(size, size, (x, y) => {
+		if (!inside(x, y)) {
+			return TRANSPARENT;
+		}
+		const onLit = axis === "45" ? x + y < c : x - y > 0;
+		const useBright = lit ? onLit : !onLit;
+		if (onLit && !useBright) {
+			return dark;
+		}
+		return useBright ? bright : dark;
+	});
+}
 /** A tall animation strip of `frames` stacked copies of one frame. */
 export function animationStripCanvas(
 	frame: PixelCanvas,

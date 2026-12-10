@@ -91,6 +91,7 @@ export interface ReferenceMetrics {
 	levels: number;
 	dynamicRangePermille: number;
 	tlBrPermille: number | null;
+	crossAxisLightPermille: number | null;
 	coveragePermille: number;
 	minMargin: number;
 	outlinePixels: number;
@@ -301,6 +302,42 @@ export function referenceStyleMetrics(
 			tlCount === 0 || brCount === 0
 				? null
 				: trunc(tlSum / tlCount) - trunc(brSum / brCount),
+		crossAxisLightPermille: (() => {
+			const axis = count === 0 ? null : axisOf(moments);
+			if (axis !== "45" && axis !== "135") {
+				return null;
+			}
+			let litSum2 = 0;
+			let litCount2 = 0;
+			let shadowSum2 = 0;
+			let shadowCount2 = 0;
+			for (const pixel of opaque) {
+				if (axis === "45") {
+					const lhs = count * (pixel.x + pixel.y);
+					const rhs = sumX + sumY;
+					if (lhs < rhs) {
+						litSum2 += pixel.l;
+						litCount2 += 1;
+					} else if (lhs > rhs) {
+						shadowSum2 += pixel.l;
+						shadowCount2 += 1;
+					}
+				} else {
+					const lhs = count * (pixel.x - pixel.y);
+					const rhs = sumX - sumY;
+					if (lhs > rhs) {
+						litSum2 += pixel.l;
+						litCount2 += 1;
+					} else if (lhs < rhs) {
+						shadowSum2 += pixel.l;
+						shadowCount2 += 1;
+					}
+				}
+			}
+			return litCount2 === 0 || shadowCount2 === 0
+				? null
+				: trunc(litSum2 / litCount2) - trunc(shadowSum2 / shadowCount2);
+		})(),
 		coveragePermille: total === 0 ? 0 : trunc((count * 1000) / total),
 		minMargin,
 		outlinePixels: outlinePixels.length,

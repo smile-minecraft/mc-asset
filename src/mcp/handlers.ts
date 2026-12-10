@@ -3200,6 +3200,57 @@ export async function handleCompareAssets(args: CompareAssetsInput) {
  * `create` write, and only to their explicit output path; the style sources
  * they read are never rewritten.
  */
+function parseStyleFrameSizeField(raw: string): {
+	width: number;
+	height: number;
+} {
+	const match = /^(\d+)(?:x(\d+))?$/.exec(raw.trim());
+	if (match === null) {
+		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
+			frameSize: raw,
+		});
+	}
+	const width = Number.parseInt(match[1] as string, 10);
+	const height = match[2] === undefined ? width : Number.parseInt(match[2], 10);
+	if (width < 1 || height < 1) {
+		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
+			frameSize: raw,
+		});
+	}
+	return { width, height };
+}
+
+async function resolveStyleLintFrameSizeForMcp(
+	args: StyleAssetInput,
+	canvas: { width: number; height: number },
+): Promise<{ width: number; height: number } | undefined> {
+	if (args.frameSize !== undefined && args.frameSize !== "") {
+		return parseStyleFrameSizeField(args.frameSize);
+	}
+	if (args.mcmeta !== undefined && args.mcmeta !== "") {
+		const text = await readInputText(args.mcmeta, "mcmeta");
+		const animation = extractAnimationSection(
+			parseMcmetaText(text, args.mcmeta),
+		);
+		if (!animation.present) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"mcmeta has no animation section.",
+				{
+					path: args.mcmeta,
+				},
+			);
+		}
+		const geometry = deriveAnimationGeometry(
+			canvas.width,
+			canvas.height,
+			animation,
+		);
+		return { width: geometry.frameWidth, height: geometry.frameHeight };
+	}
+	return undefined;
+}
+
 export async function handleStyleAsset(
 	args: StyleAssetInput,
 ): Promise<McpTextResult> {
@@ -3276,11 +3327,17 @@ export async function handleStyleAsset(
 			}
 			const loaded = await loadRasterCanvas(args.inputPath);
 			const style = await resolveStyle(args.style ?? "vanilla");
+			const frameSize = await resolveStyleLintFrameSizeForMcp(
+				args,
+				loaded.canvas,
+			);
 			const report = lintStyle({
 				canvas: loaded.canvas,
 				path: args.inputPath,
 				style,
 				category: args.category ?? null,
+				frameSize,
+				firstFrame: args.firstFrame === true,
 			});
 			return textResult({ ...report });
 		}

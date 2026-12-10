@@ -19,6 +19,7 @@ import {
 	animationStripCanvas,
 	blankCanvas,
 	checkerCanvas,
+	diagonalCanvas,
 	gemCanvas,
 	ingotCanvas,
 	paintedCanvas,
@@ -635,6 +636,164 @@ export const LINT_CASES: LintCase[] = [
 				reasons.includes("animation-first-frame-only"),
 				`skipped reasons: ${JSON.stringify(reasons)}`,
 			);
+		},
+	},
+	{
+		name: "animation strips measure frame by frame and report the worst frame",
+		async run() {
+			const style = await vanillaStyle();
+			const good = swordCanvas();
+			const bad = swordCanvas({ highlightCorner: "bottom-right" });
+			const strip = paintedCanvas(16, 32, (x, y) => {
+				const src = pixelsOf(y < 16 ? good : bad);
+				return src[(y % 16) * 16 + x] as ReturnType<typeof rgba>;
+			});
+			const result = lintStyle({
+				canvas: strip,
+				path: "strip.png",
+				style,
+				frameSize: { width: 16, height: 16 },
+			});
+			assert.equal(result.frames?.length, 2);
+			assert.equal(result.frames?.[0]?.index, 0);
+			assert.equal(result.frames?.[1]?.index, 1);
+			assert.ok(
+				(result.frames?.[1]?.findings.length ?? 0) >
+					(result.frames?.[0]?.findings.length ?? 0),
+				"the second frame is worse and surfaces at the top level",
+			);
+			assert.deepEqual(result.findings, result.frames?.[1]?.findings);
+			const firstOnly = lintStyle({
+				canvas: strip,
+				path: "strip.png",
+				style,
+				firstFrame: true,
+			});
+			assert.equal(firstOnly.frames?.length, 1);
+			assert.ok(
+				!("frames" in report(good, style)),
+				"static images keep no frames",
+			);
+		},
+	},
+	{
+		name: "diagonal axes judge light direction on the cross axis",
+		async run() {
+			const style = await vanillaStyle();
+			const lit = lintStyle({
+				canvas: diagonalCanvas("45", true),
+				path: "diag.png",
+				style,
+			});
+			assert.equal(lit.metrics.axis, "45");
+			assert.ok((lit.metrics.crossAxisLightPermille ?? 0) > 0);
+			assert.equal(finding(lit, "STYLE_LIGHT_DIRECTION"), undefined);
+			const shaded = lintStyle({
+				canvas: diagonalCanvas("45", false),
+				path: "diag.png",
+				style,
+			});
+			assert.ok((shaded.metrics.crossAxisLightPermille ?? 0) < 0);
+			assertFinding(shaded, "STYLE_LIGHT_DIRECTION", {
+				level: "warning",
+				measured: shaded.metrics.crossAxisLightPermille as number,
+				threshold: VANILLA.minTlBrPermille,
+			});
+		},
+	},
+	{
+		name: "the highlight pixel budget scales with canvas area",
+		async run() {
+			const style = await vanillaStyle();
+			const bright32 = paintedCanvas(32, 32, (x, y) => {
+				if (x < 2 || x > 29 || y < 2 || y > 29) {
+					return TRANSPARENT;
+				}
+				if (y < 6 && x >= 2 && x < 6) {
+					return rgba("#F4F4F4");
+				}
+				if (y < 18) {
+					return rgba("#909090");
+				}
+				return rgba("#404040");
+			});
+			const scaled = report(bright32, style);
+			assert.ok(
+				(scaled.metrics.highlightPixels ?? 0) > VANILLA.highlightMaxPixels,
+			);
+			assert.ok(
+				(scaled.metrics.highlightPixels ?? 0) <= VANILLA.highlightMaxPixels * 4,
+			);
+			assert.equal(finding(scaled, "STYLE_HIGHLIGHT_COUNT"), undefined);
+			const at16 = report(
+				bandedCanvas(["#F4F4F4", "#909090", "#404040"]),
+				style,
+			);
+			assertFinding(at16, "STYLE_HIGHLIGHT_COUNT", {
+				level: "warning",
+				measured: at16.metrics.highlightPixels ?? 0,
+				threshold: VANILLA.highlightMaxPixels,
+			});
+		},
+	},
+	{
+		name: "the CLI lint command measures animation frames from mcmeta and frame size",
+		async run() {
+			const strip = animationStripCanvas(swordCanvas(), 2);
+			await withTempPng(strip, async (dir, path) => {
+				const mcmetaPath = join(dir, "case.png.mcmeta");
+				await writeFile(
+					mcmetaPath,
+					JSON.stringify({
+						animation: { frametime: 2, width: 16, height: 16 },
+					}),
+					"utf8",
+				);
+				const capture = captureStreams();
+				const code = await runStyle(
+					"lint",
+					path,
+					{ style: "vanilla", mcmeta: mcmetaPath },
+					true,
+					capture.streams,
+				);
+				assert.ok(code === 0 || code === 3);
+				const body = JSON.parse(capture.stdout()) as {
+					result?: StyleLintReport;
+				};
+				assert.equal(body.result?.frames?.length, 2);
+				const bySize = captureStreams();
+				await runStyle(
+					"lint",
+					path,
+					{ style: "vanilla", frameSize: "16" },
+					true,
+					bySize.streams,
+				);
+				const sized = JSON.parse(bySize.stdout()) as {
+					result?: StyleLintReport;
+				};
+				assert.equal(sized.result?.frames?.length, 2);
+			});
+		},
+	},
+	{
+		name: "the MCP lint mode accepts animation parameters",
+		async run() {
+			const strip = animationStripCanvas(swordCanvas(), 2);
+			await withTempPng(strip, async (_dir, path) => {
+				const result = await handleStyleAsset({
+					mode: "lint",
+					inputPath: path,
+					style: "vanilla",
+					frameSize: "16x16",
+					firstFrame: true,
+				});
+				const body = JSON.parse(
+					(result.content[0] as { text?: string }).text ?? "{}",
+				) as StyleLintReport;
+				assert.equal(body.frames?.length, 1);
+			});
 		},
 	},
 	{

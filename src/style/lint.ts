@@ -1,10 +1,13 @@
 import type { StyleMetrics } from "../analyze/style-metrics.ts";
 import { measureStyleMetrics } from "../analyze/style-metrics.ts";
+import { addLayer, replaceLayerPixels } from "../core/canvas.ts";
+import { McAssetError } from "../core/errors.ts";
 import type { PixelCanvas } from "../core/types.ts";
 import type {
 	ResolvedStyle,
 	StyleCategoryId,
 	StyleDitherRules,
+	StyleFrameSize,
 	StyleHighlightRules,
 	StyleLightRules,
 	StyleLimitRules,
@@ -61,6 +64,16 @@ export interface StyleSkipped {
 
 export type StyleLintVerdict = "pass" | "warnings" | "fail";
 
+/** One frame of an animation strip, measured on its own. */
+export interface StyleFrameSummary {
+	index: number;
+	width: number;
+	height: number;
+	metrics: StyleMetrics;
+	findings: StyleFinding[];
+	verdict: StyleLintVerdict;
+}
+
 /** The frozen report shape of spec section 9.2. */
 export interface StyleLintReport {
 	mode: "lint";
@@ -71,6 +84,8 @@ export interface StyleLintReport {
 	findings: StyleFinding[];
 	skipped: StyleSkipped[];
 	verdict: StyleLintVerdict;
+	/** Per-frame summaries; present only for animation strips. */
+	frames?: StyleFrameSummary[] | undefined;
 }
 
 export interface StyleLintInput {
@@ -81,6 +96,10 @@ export interface StyleLintInput {
 	/** Category id, or null when the caller did not classify the asset. */
 	readonly category?: string | null | undefined;
 	readonly firstFrameOnly?: boolean | undefined;
+	/** Frame size for an animation strip; omitted keeps one image. */
+	readonly frameSize?: StyleFrameSize | undefined;
+	/** Measure only the first frame of the strip. */
+	readonly firstFrame?: boolean | undefined;
 }
 
 /** The five rule sections a check compares against, after category merge. */
@@ -127,6 +146,9 @@ export function isStyleCategoryId(value: string): value is StyleCategoryId {
  * nothing to compare produces no finding and a `skipped` entry instead.
  */
 export function lintStyle(input: StyleLintInput): StyleLintReport {
+	if (input.frameSize !== undefined || input.firstFrame === true) {
+		return lintStyleFrames(input);
+	}
 	const firstFrameOnly = input.firstFrameOnly === true;
 	const metrics = measureStyleMetrics(input.canvas, { firstFrameOnly });
 	const category = input.category ?? null;
@@ -157,19 +179,26 @@ export function lintStyle(input: StyleLintInput): StyleLintReport {
 		};
 	}
 
-	if (metrics.tlBrPermille === null) {
+	const useCrossAxis = metrics.axis === "45" || metrics.axis === "135";
+	const lightValue = useCrossAxis
+		? metrics.crossAxisLightPermille
+		: metrics.tlBrPermille;
+	if (lightValue === null) {
 		skipped.push({
 			reason: "no-light-quadrants",
-			detail:
-				"tlBrPermille needs opaque pixels in both the top-left and bottom-right quadrant.",
+			detail: useCrossAxis
+				? "crossAxisLightPermille needs opaque pixels on both sides of the main axis."
+				: "tlBrPermille needs opaque pixels in both the top-left and bottom-right quadrant.",
 		});
-	} else if (metrics.tlBrPermille < limits.light.minTlBrPermille) {
+	} else if (lightValue < limits.light.minTlBrPermille) {
 		findings.push(
 			warning(
 				"STYLE_LIGHT_DIRECTION",
-				metrics.tlBrPermille,
+				lightValue,
 				limits.light.minTlBrPermille,
-				`tlBrPermille ${metrics.tlBrPermille} is below ${limits.light.minTlBrPermille}`,
+				useCrossAxis
+					? `crossAxisLightPermille ${lightValue} is below ${limits.light.minTlBrPermille}`
+					: `tlBrPermille ${lightValue} is below ${limits.light.minTlBrPermille}`,
 				"move the highlight to the top-left edge and repaint the shaded side",
 			),
 		);
@@ -254,7 +283,7 @@ export function lintStyle(input: StyleLintInput): StyleLintReport {
 		);
 	}
 
-	const highlight = highlightFinding(metrics, limits.highlight);
+	const highlight = highlightFinding(metrics, limits.highlight, input.canvas);
 	if (highlight !== undefined) {
 		findings.push(highlight);
 	}
@@ -361,6 +390,152 @@ export function lintStyle(input: StyleLintInput): StyleLintReport {
 	};
 }
 
+function lintStyleFrames(input: StyleLintInput): StyleLintReport {
+	const size = resolveFrameSize(input);
+	const canvases = sliceFrameCanvases(input.canvas, size.width, size.height);
+	const limit = input.firstFrame === true ? 1 : canvases.length;
+	const frames: StyleFrameSummary[] = [];
+	for (let index = 0; index < limit; index += 1) {
+		const canvas = canvases[index] as PixelCanvas;
+		const report = lintStyle({
+			canvas,
+			path: input.path,
+			style: input.style,
+			category: input.category ?? null,
+		});
+		frames.push({
+			index,
+			width: canvas.width,
+			height: canvas.height,
+			metrics: report.metrics,
+			findings: report.findings,
+			verdict: report.verdict,
+		});
+	}
+	let worst = frames[0] as StyleFrameSummary;
+	for (const frame of frames.slice(1)) {
+		const worse =
+			frame.findings.length > worst.findings.length ||
+			(frame.findings.length === worst.findings.length &&
+				frame.findings.some((entry) => entry.level === "error") &&
+				!worst.findings.some((entry) => entry.level === "error"));
+		if (worse) {
+			worst = frame;
+		}
+	}
+	const skipped: StyleSkipped[] = [];
+	if (input.firstFrame === true) {
+		skipped.push({
+			reason: "animation-first-frame-only",
+			detail:
+				"an animation strip is measured on its first frame; highlight and level rules judge that frame only.",
+		});
+	}
+	return {
+		mode: "lint",
+		path: input.path,
+		style: input.style.id,
+		category: input.category ?? null,
+		metrics: worst.metrics,
+		findings: worst.findings,
+		skipped,
+		verdict: worst.verdict,
+		frames,
+	};
+}
+
+function resolveFrameSize(input: StyleLintInput): StyleFrameSize {
+	if (input.frameSize !== undefined) {
+		return input.frameSize;
+	}
+	const side = Math.min(input.canvas.width, input.canvas.height);
+	return { width: side, height: side };
+}
+
+function sliceFrameCanvases(
+	canvas: PixelCanvas,
+	frameWidth: number,
+	frameHeight: number,
+): PixelCanvas[] {
+	if (
+		!Number.isInteger(frameWidth) ||
+		!Number.isInteger(frameHeight) ||
+		frameWidth < 1 ||
+		frameHeight < 1 ||
+		frameWidth > canvas.width ||
+		canvas.height % frameHeight !== 0 ||
+		canvas.width % frameWidth !== 0
+	) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			`Sheet ${canvas.width}x${canvas.height} cannot hold ${frameWidth}x${frameHeight} animation frames.`,
+			{
+				sheetWidth: canvas.width,
+				sheetHeight: canvas.height,
+				frameWidth,
+				frameHeight,
+			},
+		);
+	}
+	const columns = canvas.width / frameWidth;
+	const rows = canvas.height / frameHeight;
+	const frames: PixelCanvas[] = [];
+	for (let row = 0; row < rows; row += 1) {
+		for (let col = 0; col < columns; col += 1) {
+			frames.push(
+				sliceFrameCanvas(
+					canvas,
+					col * frameWidth,
+					row * frameHeight,
+					frameWidth,
+					frameHeight,
+				),
+			);
+		}
+	}
+	return frames;
+}
+
+function sliceFrameCanvas(
+	source: PixelCanvas,
+	offsetX: number,
+	offsetY: number,
+	width: number,
+	height: number,
+): PixelCanvas {
+	const frame: PixelCanvas = {
+		version: source.version,
+		width,
+		height,
+		layers: [],
+		regions: [],
+		metadata: {},
+	};
+	for (const layer of source.layers) {
+		const pixels = new Uint8Array(width * height * 4);
+		for (let y = 0; y < height; y += 1) {
+			for (let x = 0; x < width; x += 1) {
+				const s = ((offsetY + y) * source.width + (offsetX + x)) * 4;
+				const d = (y * width + x) * 4;
+				pixels[d] = layer.pixels[s] as number;
+				pixels[d + 1] = layer.pixels[s + 1] as number;
+				pixels[d + 2] = layer.pixels[s + 2] as number;
+				pixels[d + 3] = layer.pixels[s + 3] as number;
+			}
+		}
+		const copy = addLayer(
+			frame,
+			layer.name === undefined
+				? { id: layer.id }
+				: { id: layer.id, name: layer.name },
+		);
+		copy.visible = layer.visible;
+		copy.opacity = layer.opacity;
+		copy.blendMode = layer.blendMode;
+		replaceLayerPixels(frame, copy.id, pixels);
+	}
+	return frame;
+}
 /**
  * The highlight rule covers four bounds; the first one the asset breaks is
  * the one reported, so measured and threshold always describe the same pair.
@@ -368,7 +543,9 @@ export function lintStyle(input: StyleLintInput): StyleLintReport {
 function highlightFinding(
 	metrics: StyleMetrics,
 	highlight: StyleHighlightRules,
+	canvas?: PixelCanvas,
 ): StyleFinding | undefined {
+	const maxPixels = scaledHighlightMaxPixels(highlight.maxPixels, canvas);
 	const pixels = metrics.highlightPixels;
 	const ratio = metrics.highlightRatioPermille;
 	if (pixels !== null && pixels < highlight.minPixels) {
@@ -380,12 +557,12 @@ function highlightFinding(
 			"add brightest-level pixels where the surface faces the light",
 		);
 	}
-	if (pixels !== null && pixels > highlight.maxPixels) {
+	if (pixels !== null && pixels > maxPixels) {
 		return warning(
 			"STYLE_HIGHLIGHT_COUNT",
 			pixels,
-			highlight.maxPixels,
-			`highlightPixels ${pixels} is above ${highlight.maxPixels}`,
+			maxPixels,
+			`highlightPixels ${pixels} is above ${maxPixels}`,
 			"reduce the brightest-level pixels to the highlight budget",
 		);
 	}
@@ -410,6 +587,19 @@ function highlightFinding(
 	return undefined;
 }
 
+function scaledHighlightMaxPixels(
+	maxPixels: number,
+	canvas?: PixelCanvas,
+): number {
+	if (canvas === undefined) {
+		return maxPixels;
+	}
+	const area = canvas.width * canvas.height;
+	if (area <= 256) {
+		return maxPixels;
+	}
+	return Math.floor((maxPixels * area) / 256);
+}
 function warning(
 	code: StyleFindingCode,
 	measured: number,

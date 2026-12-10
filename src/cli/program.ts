@@ -1016,6 +1016,9 @@ Examples:
 			"--category <name>",
 			"Item category id, so its threshold overrides apply.",
 		)
+		.option("--mcmeta <path>", "Animation .mcmeta file for frame geometry.")
+		.option("--frame-size <size>", "Animation frame size N or WxH.")
+		.option("--first-frame", "Measure only the first frame of the strip.")
 		.action(async (source: string, options: StyleOptions, command: Command) => {
 			const globals = command.optsWithGlobals<{ json?: boolean }>();
 			const code = await runStyle(

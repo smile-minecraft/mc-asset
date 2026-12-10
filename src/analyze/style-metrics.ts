@@ -29,6 +29,7 @@ export interface StyleMetrics {
 	levels: number;
 	dynamicRangePermille: number;
 	tlBrPermille: number | null;
+	crossAxisLightPermille: number | null;
 	coveragePermille: number;
 	minMargin: number;
 	outlinePixels: number;
@@ -63,6 +64,7 @@ export function emptyStyleMetrics(
 		levels: 0,
 		dynamicRangePermille: 0,
 		tlBrPermille: null,
+		crossAxisLightPermille: null,
 		coveragePermille: 0,
 		minMargin: 0,
 		outlinePixels: 0,
@@ -302,6 +304,44 @@ export function measureStyleMetrics(
 
 	const bodyHueBin = modeBin(bodyBins);
 	const outlineHueBin = modeBin(outlineBins);
+	const axis = classifyAxis(moments);
+	let crossAxisLightPermille: number | null = null;
+	if (axis === "45" || axis === "135") {
+		let litSum = 0;
+		let litCount = 0;
+		let shadowSum = 0;
+		let shadowCount = 0;
+		for (const [position, index] of opaque.entries()) {
+			const x = index % width;
+			const y = truncatedDiv(index, width);
+			const value = luminance[position] as number;
+			if (axis === "45") {
+				const lhs = count * (x + y);
+				const rhs = sumX + sumY;
+				if (lhs < rhs) {
+					litSum += value;
+					litCount += 1;
+				} else if (lhs > rhs) {
+					shadowSum += value;
+					shadowCount += 1;
+				}
+			} else {
+				const lhs = count * (x - y);
+				const rhs = sumX - sumY;
+				if (lhs > rhs) {
+					litSum += value;
+					litCount += 1;
+				} else if (lhs < rhs) {
+					shadowSum += value;
+					shadowCount += 1;
+				}
+			}
+		}
+		if (litCount > 0 && shadowCount > 0) {
+			crossAxisLightPermille =
+				truncatedDiv(litSum, litCount) - truncatedDiv(shadowSum, shadowCount);
+		}
+	}
 	return {
 		opaquePixels: count,
 		colors: colors.size,
@@ -312,6 +352,7 @@ export function measureStyleMetrics(
 				? null
 				: truncatedDiv(topLeftSum, topLeftCount) -
 					truncatedDiv(bottomRightSum, bottomRightCount),
+		crossAxisLightPermille,
 		coveragePermille: permille(count, pixels),
 		minMargin: Math.min(minLeft, minRight, minTop, minBottom),
 		outlinePixels: outlineCount,
@@ -330,7 +371,7 @@ export function measureStyleMetrics(
 		highlightRatioPermille: permille(highlightPixels, count),
 		bufferRatioPermille: permille(bufferedHighlights, highlightPixels),
 		ditherPermille: permille(ditherWindows, count),
-		axis: classifyAxis(moments),
+		axis,
 		axisMoments: moments,
 		firstFrameOnly,
 	};
