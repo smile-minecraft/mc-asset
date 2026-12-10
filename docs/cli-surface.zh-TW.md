@@ -22,7 +22,7 @@
   - [10. 實體貼圖、裝備、字型與粒子](#10-實體貼圖裝備字型與粒子)
   - [11. Shell 自動補全](#11-shell-自動補全)
   - [12. 本機預覽工作台（`studio`）](#12-本機預覽工作台studio)
-- [13. Agent skills（`skills install`）](#13-agent-skills-skills-install)
+  - [13. Agent skills（`skills install`）](#13-agent-skillsskills-install)
   - [配方步驟與驗證範圍](#配方步驟與驗證範圍)
 - [批次操作規格（`--operations`）](#批次操作規格--operations)
 - [狀態碼註冊表](#狀態碼註冊表)
@@ -189,7 +189,7 @@ transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
 ```text
 quantize <input> (--colors <N> | --palette <name|path>) [--keep-color <r,g,b,a> ...] [--selection <scope>] <file flags>
 cleanup  <input> [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] <file flags>
-cleanup  <input> --report [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] [--json]
+cleanup  <input> --report [--selection <scope>] [--json]
 recolor  <source> (--material <name> | --family <name>) [--style <id|path>] [--region <id>] [--selection <scope>] <file flags>
 variant  <source> (--materials <a,b,...> | --families <a,b,...>) [--style <id|path>] [--output-dir <dir>] [--selection <scope>] [--region <id>] [--name-template <tmpl>] [--mkdir] [--force] [--profile <p>]
 style list
@@ -515,7 +515,7 @@ mc-asset completion <bash|zsh|fish> [--json]
 
 使用 `--json` 時，stdout 攜帶標準成功信封 `{"success":true,"result":{"shell":"bash","script":"..."}}`，而不是可直接 source 的腳本。不支援的 shell 回報 `INVALID_ARGUMENT`（狀態碼 2）：純文字輸出記錄 `error [INVALID_ARGUMENT] ...`，`--json` 則輸出含 `error.code` 與 `error.details.shell` 的標準錯誤信封。失敗時不輸出任何腳本位元組。
 
-### 13. Agent skills skills install
+### 13. Agent skills（`skills install`）
 
 ```text
 skills install --target <claude|agents|agent|opencode|gemini|all> [--scope <project|user>] [--dir <path>] [--force] [--json]

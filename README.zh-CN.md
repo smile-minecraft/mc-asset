@@ -169,14 +169,18 @@ bun run build
 npx skills add smile-minecraft/mc-asset
 ```
 
-已安装的 binary 也能直接安装（skills 随 npm 包与 Homebrew 公式发行）：
+如果已通过 npm 或 Homebrew 安装 `mc-asset`，也可以直接离线安装随包附带的 skills：
 
 ```sh
 mc-asset skills install --target claude   # claude|agents|agent|opencode|gemini|all
 mc-asset skills install --target all --scope user
 ```
 
-本次新工作流亮点：`mc-asset animate build --grids frame-1.grid --output sheet.png --output-mcmeta sheet.png.mcmeta` 一步打包图集与时间轴（可加 `--output-apng`），`animate preview <sheet.png> --mcmeta <sheet.png.mcmeta> --format apng` 以图集加文档直出可播放 APNG，`style lint --mcmeta` 与 `style audit --mode distinct` 逐格检查与检测重复轮廓，`pixelize --key-background auto --key-tolerance 24` 以容差去背，`compare --mode reference` 跨尺寸评分轮廓 IoU，`inspect --mode symmetry` 测量遮罩对称，`validate --min-colors/--max-colors` 强制色数预算，`cleanup --report` 纯检测不写文件。
+动画与质量验收工作流亮点：
+
+- **动画一条龙构建与 APNG 直出**：`animate build` 可从 `.grid` 列表或帧目录一次产出垂直动画条、`.mcmeta` 与可选 APNG；`animate preview <sheet.png> --mcmeta <file.mcmeta> --format apng` 可直接由动画条与时间轴输出 APNG；`mcmeta animation` 省略 `--frame-size` 时自动推断正方形帧。
+- **逐帧风格检查与批量验收**：`style lint --mcmeta` 逐帧检查动画条，并按画布面积缩放高光上限与计算斜轴受光；`style audit --mode distinct` 检测重复轮廓；`inspect --mode symmetry` 测量轮廓遮罩对称率；`animate validate --deltas` / `--mcmetas` 检查相邻帧差异、首尾接缝与多时间轴最小公倍数（LCM）周期。
+- **参考图容差去背与纯检测**：`pixelize --key-background auto --key-tolerance 24 --colors N` 按切比雪夫容差去背并覆写色数上限；`compare --mode reference` 自动对齐不同尺寸并计算轮廓 IoU；`validate --min-colors/--max-colors` 检查不透明色数预算；`cleanup --report` 纯检测不写文件。
 
 - [`mc-asset`](https://github.com/smile-minecraft/mc-asset/tree/main/skills/mc-asset)：用这套工具画图的流程（编写 → 绘制 → 预览 → 测量 → 校验）、CLI 与 MCP 的命令对照，以及调色板角色如何决定换色结果。
 - [`minecraft-pixel-art`](https://github.com/smile-minecraft/mc-asset/tree/main/skills/minecraft-pixel-art)：物品、方块、GUI 与动画的原版风格规则，包括调色板与色相偏移色阶、按材质着色的轮廓、左上光源、平铺，以及一份常见错误的检查清单。
