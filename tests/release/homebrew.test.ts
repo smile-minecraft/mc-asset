@@ -80,6 +80,7 @@ describe("homebrew formula (static)", () => {
 		expect(text).toContain("libexec.install");
 		expect(text).toContain('"bin"');
 		expect(text).toContain('"dist"');
+		expect(text).toContain('"skills"');
 		expect(text).toContain("LICENSE");
 		expect(text).toContain("THIRD_PARTY_NOTICES");
 		expect(text).toMatch(/bin\.write_exec_script|bin\.install_symlink/);

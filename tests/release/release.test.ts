@@ -20,6 +20,7 @@ const GRID_FIXTURE = join(ROOT, "tests", "cli", "fixtures", "tiny.grid");
 interface PackageJson {
 	version: string;
 	bin?: Record<string, string>;
+	files?: string[];
 }
 
 function readPackage(): PackageJson {
@@ -73,6 +74,15 @@ beforeAll(() => {
 }, 60_000);
 
 describe("release entry", () => {
+	test("package.json ships the bundled skills directory", () => {
+		const pkg = readPackage();
+		expect(pkg.files ?? []).toContain("skills/");
+		expect(existsSync(join(ROOT, "skills", "mc-asset", "SKILL.md"))).toBe(true);
+		expect(
+			existsSync(join(ROOT, "skills", "minecraft-pixel-art", "SKILL.md")),
+		).toBe(true);
+	});
+
 	test("package.json exposes the mc-asset bin launcher", () => {
 		const pkg = readPackage();
 		expect(pkg.bin?.["mc-asset"]).toBeDefined();

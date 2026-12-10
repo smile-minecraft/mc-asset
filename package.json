@@ -48,7 +48,8 @@
 	},
 	"files": [
 		"bin/",
-		"dist/"
+		"dist/",
+		"skills/"
 	],
 	"scripts": {
 		"test": "bun test",
