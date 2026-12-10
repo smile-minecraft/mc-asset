@@ -34,31 +34,31 @@ Minecraft 目標版本涵蓋 `1.19.3` 到 `26.3`。工具中，有十二個（`i
 | 工具 | 讀取 | 寫入 | 結果 |
 |---|---|---|---|
 | `analyze_asset` | 點陣圖（PNG、JPEG、WebP） | 無 | 唯讀報告：尺寸、調色盤、預測的 alpha 分類（從不代表實際結果）、像素畫特徵、建議 |
-| `pixelize_asset` | 參考點陣圖（PNG、JPEG、WebP；不接受 `.mcpx`） | 選用的明確 PNG／`.mcpx` 路徑 | 確定性管線輸出：PNG 位元組和／或可編輯來源 |
+| `pixelize_asset` | 參考點陣圖（PNG、JPEG、WebP；不接受 `.mcpx`）、選用的 `keyBackground`／`keyTolerance`／`colors` | 選用的明確 PNG／`.mcpx` 路徑 | 確定性管線輸出：PNG 位元組和／或可編輯來源 |
 | `render_pixel_asset` | ASCII Grid：內嵌 `gridText` 或 `gridPath` 檔案，兩者恰好擇一，另可加批次 | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或可編輯來源 |
 | `apply_asset_operations` | 可編輯的 `.mcpx` 來源加操作陣列 | 選用的明確 PNG／`.mcpx` 路徑 | 已套用的數量與各操作的狀態；預設為原子（第一個失敗就全部回復） |
 | `recolor_asset` | 可編輯的 `.mcpx` 來源或扁平 PNG、內建材質 id 或家族 id、選用的區域 id、選取範圍、風格 | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或重新上色後的來源，附變更計數 |
 | `create_variants` | 可編輯的 `.mcpx` 來源或扁平 PNG、內建材質 id 陣列和／或家族 id 陣列、選取範圍、區域、檔名樣板 | 必須明確指定的輸出目錄 | 各項目 `<stem>_<name>.png` 加 `.mcpx`，皆由原始來源產生 |
-| `validate_asset` | 素材檔（PNG）、選用的明確 `.mcmeta` 路徑（原樣使用） | 無 | 附發現項目的唯讀判定 |
+| `validate_asset` | 素材檔（PNG）、選用的明確 `.mcmeta` 路徑（原樣使用）、選用的 `minColors`／`maxColors` 預算 | 無 | 附發現項目的唯讀判定（有 `--mcmeta` 動畫時另含 `cycleTicks`／`cycleMs`／`loopClosed`） |
 | `import_asset` | 點陣圖（PNG、JPEG、WebP）加選用的批次 | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或可編輯來源 |
 | `build_asset` | 可編輯的 `.mcpx` 來源加選用的批次 | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或建置後的來源 |
 | `transform_asset` | 點陣圖或 `.mcpx`、一個幾何旗標（搭配選取範圍會回報 `ARGUMENT_CONFLICT`） | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或可編輯來源 |
 | `scale_gui_asset` | 點陣圖或 `.mcpx`、選用的明確 `.mcmeta` 路徑 | 選用的明確 PNG 路徑 | 縮放後的 PNG（明確路徑或內嵌位元組），附解析出的縮放摘要 |
 | `quantize_asset` | 點陣圖或 `.mcpx`、色彩數 `colors` 或 `palette`（內建材質名或 `.mcpx` 路徑）恰選其一、選用的 `keepColors`（RGBA 物件）、選用的選取範圍 | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或可編輯來源 |
-| `cleanup_asset` | 點陣圖或 `.mcpx`、選用的修復類別、選用的選取範圍 | 選用的明確 PNG／`.mcpx` 路徑 | PNG 位元組和／或可編輯來源 |
+| `cleanup_asset` | 點陣圖或 `.mcpx`、選用的修復類別、選用的選取範圍、選用的 `reportOnly` | 選用的明確 PNG／`.mcpx` 路徑（`reportOnly` 時不寫） | PNG 位元組和／或可編輯來源，或偵測／修復計數（`reportOnly`） |
 | `palette_asset` | 圖片、一種 `mode`（`extract`／`inspect`） | 無 | 唯讀報告：不重複色彩，或分佈、角色與對比 |
 | `material_asset` | 無（`list`）或內建材質名稱（`show` 用 `mode` 加 `name`） | 無 | 唯讀報告：材質清單或色彩漸層 |
 | `tile_asset` | 點陣圖或 `.mcpx`、選用的預覽網格與比對軸向 | 選用的明確 PNG 路徑 | 接縫與邊緣報告，或預覽 PNG |
 | `generate_asset` | 無（圖樣加尺寸加調色盤加種子） | 選用的明確 PNG／`.mcpx` 路徑 | 確定性的程序化 PNG 位元組和／或可編輯來源 |
 | `preview_asset` | 點陣圖或 `.mcpx`、一種 `mode`（`ascii`／`palette-map`／`scale`／`nine-slice`／`contact-sheet`） | 選用的明確 PNG 路徑（`scale`、`nine-slice`、`contact-sheet`） | 唯讀報告、預覽 PNG 或總覽圖頁面 |
-| `animate_asset` | 影格目錄、sprite sheet 或一張靜態圖（`sweep`）、一種 `mode`（`pack`／`sweep`／`unpack`／`reorder`／`resize`／`validate`／`preview`） | 明確的 PNG 路徑（`pack`、`sweep`、`preview`）或輸出目錄（`unpack`、`reorder`、`resize`） | Sheet PNG、影格或唯讀報告 |
+| `animate_asset` | 影格目錄、sprite sheet 或一張靜態圖（`sweep`）、一種 `mode`（`pack`／`sweep`／`unpack`／`reorder`／`resize`／`validate`／`preview`／`build`）、`build` 用的 `grids` 或 `framesDir`、`mcmetaPath`、`deltas`、`mcmetas`、`outputApngPath`、`buildScale` | 明確的 PNG／APNG 路徑（`pack`、`sweep`、`build`、`preview`）或輸出目錄（`unpack`、`reorder`、`resize`） | Sheet PNG、影格、APNG 預覽或唯讀報告 |
 | `validate_pack_asset` | 資源包根目錄，外加選用的原版資源樹與依賴根目錄 | 無 | 附發現項目與 coverage 物件的唯讀判定 |
-| `inspect_asset` | 可編輯的 `.mcpx` 來源或點陣圖（點陣圖視為單一 base 圖層）、一種 `mode`（`structure`／`view`），view 另有 `crop` 與 `scale` | 無 | 唯讀報告（structure），或合成 PNG 的 image block 加 metadata（view） |
+| `inspect_asset` | 可編輯的 `.mcpx` 來源或點陣圖（點陣圖視為單一 base 圖層）、一種 `mode`（`structure`／`view`／`symmetry`），view 另有 `crop` 與 `scale`，symmetry 另有 `axis` 與 `firstFrame` | 無 | 唯讀報告（structure）、合成 PNG 的 image block 加 metadata（view），或對稱千分率（symmetry） |
 | `optimize_asset` | PNG 檔案（1 至 256 個明確路徑）或目錄（`inputDir`，最多 4096 個 PNG，可選 `recursive`） | 選用的明確 PNG 輸出路徑（限單一明確輸入），或既有的輸出目錄 | 逐檔報告（來源與結果大小、模式、候選編碼、區塊、警告）加總計；只有一個輸入且沒有輸出時內嵌 PNG 位元組 |
 | `model_asset` | Java 方塊／物品模型 JSON、一種 `mode`（`inspect`／`validate`／`create`／`apply`／`export`／`preview`／`import-bbmodel`／`export-bbmodel`），可選的資源包、原版與依賴根目錄 | 選用的明確 `.json` 路徑（模型、物品定義、blockstate），或明確的 `.png` 路徑（`preview`） | 唯讀報告（`inspect`、`validate`），模型文件與產生的 binding（`create`、`apply`、`export`），診斷預覽 PNG（`preview`），或 Blockbench 轉換產物 |
 | `mcmeta_asset` | PNG 精靈圖集（`animation`）或設計精靈圖（`gui`）、各模式參數、版本欄位 | 選用的明確 `.mcmeta` 輸出路徑（`force`、`mkdir`） | 產生的 `.mcmeta` 文字與中繼資料摘要（僅在有 `outputPath` 時寫檔） |
-| `compare_assets` | 兩張同尺寸 PNG、`image`（`none`／`diff`）、`scale`（1–16） | 選用的明確 PNG 輸出路徑（`force`、`mkdir`；僅限 `image: "diff"`） | 比對報告（尺寸、原始與可見差異數、邊界框）及選用的標準 PNG 影像區塊（僅在有 `outputPath` 時寫檔） |
-| `style_asset` | 內建風格預設與 `.style.json` 來源、點陣圖（`lint` 為單張，`audit` 為多張）、一個 `mode`（`list`／`show`／`export-palette`／`create`／`lint`／`audit`） | 選用的明確 `.mcpx` 路徑（`export-palette`）或 `.style.json` 路徑（`create`） | 預設清單、解析後的風格、調色盤 `.mcpx` 文字或檔案、已寫出的風格檔、風格報告，或家族稽核報告 |
+| `compare_assets` | 兩張 PNG（同尺寸，或 `mode: "reference"` 時任意尺寸）、`image`（`none`／`diff`／`overlay`／`side-by-side`）、`scale`（1–16）、reference 專用 `backgroundKey`／`backgroundKeyTolerance` | 選用的明確 PNG 輸出路徑（`force`、`mkdir`；僅限視覺模式 `image`） | 比對報告（尺寸、原始與可見差異數、邊界框；reference 模式另有 `silhouetteIouPermille`）及選用的標準 PNG 影像區塊（僅在有 `outputPath` 時寫檔） |
+| `style_asset` | 內建風格預設與 `.style.json` 來源、點陣圖（`lint` 為單張，`audit` 為多張）、一個 `mode`（`list`／`show`／`export-palette`／`create`／`lint`／`audit`）、lint 專用 `mcmetaPath`／`frameSize`／`firstFrame`、audit 專用 `auditMode`／`maxOverlap` | 選用的明確 `.mcpx` 路徑（`export-palette`）或 `.style.json` 路徑（`create`） | 預設清單、解析後的風格、調色盤 `.mcpx` 文字或檔案、已寫出的風格檔、風格報告、家族稽核報告，或相異輪廓稽核報告 |
 | `pack_asset` | 資源包專案：一種 `mode`（`init`／`build`／`catalog`／`extract`／`check`／`package`），專案目錄、專案檔路徑、原版資源樹或用戶端 jar | 建立新的專案目錄（`init`）、產生的材質、物品定義與 lock 檔（`build`）、唯讀清單（`catalog`／`check`）、複製出的檔案（`extract`），或可重現的 zip 檔（`package`） | 已建立骨架的回報（`init`）、建置計畫、產物分類與寫入報告（`build`）、材質清單與家族（`catalog`）、取出統計（`extract`）、修正清單（`check`）或打包報告（`package`） |
 | `entity_asset` | 實體配置與選用的貼圖 | 明確指定的範本或預覽路徑 | 配置檢查、貼圖驗證或診斷圖 |
 | `equipment_asset` | 命名空間、id、圖層與目標版本 | 選用的資源包目錄 | 裝備定義與選用範本 |
@@ -97,6 +97,12 @@ Minecraft 目標版本涵蓋 `1.19.3` 到 `26.3`。工具中，有十二個（`i
 - 配方建置也能產生方塊模型與 blockstate、實體範本、裝備、字型和粒子。`check` 檢查 lock 紀錄的產物是否存在；有紀錄的產生貼圖不套用手繪風格與未引用貼圖的檢查。
 - `entity_asset` 有 `inspect`、`template`、`validate`、`preview`；預覽在遊戲用戶端的外觀未驗證。`equipment_asset` 必須指定目標版本，只有 humanoid、humanoid_leggings、wings 有經確認的範本配置；`template: false` 只產生定義。`font_asset` 的 `spec` 與 `specPath` 必須擇一。`particle_asset` 輸出定義與影格，資源包只能覆寫既有粒子種類。這些工具在各自提供的欄位中支援 `force` 與 `mkdir`。
 - `transform_asset`／`animate_asset` 的 `resizeMode` 接受 `nearest`／`box`／`pixel-aware`。
+- `validate_asset` 可接受 `minColors`／`maxColors`（正整數）：低於下限報 `COLOR_BUDGET_UNDER`、高於上限報 `COLOR_BUDGET_OVER`，皆讓判決失敗；省略任一邊沿用凍結判決。有 `mcmetaPath` 動畫時回報 `cycleTicks`、`cycleMs`、`loopClosed`，未閉合序列報 `ANIMATION_LOOP_NOT_CLOSED` 警告。
+- `inspect_asset` 的 `symmetry` 模式回報不透明遮罩對 `axis`（`anti-diagonal`／`diagonal`／`vertical`／`horizontal`／`radial`，預設 `vertical`）的對稱千分率；`firstFrame: true` 只量動畫直條的第一格正方形格；`axis` 與 `firstFrame` 在 symmetry 以外會被拒絕。
+- `animate_asset` 的 `build` 恰好接受 `grids`（`.grid` 檔案依序）或 `framesDir` 其一，外加明確 `outputPngPath`、`outputMcmetaPath` 與選填 `outputApngPath`；時間軸欄位為 `frametime`、`buildTimeline`、`preset`、`holdTicks`、`buildInterpolate` 與 `buildScale`（1–16）。`preview` 用圖集 `inputPath`、明確 `mcmetaPath` 與 `format: "apng"` 時直接從圖集渲染 APNG（格大小從 mcmeta 或正方形除法推斷）。`validate` 可加 `deltas: true` 回報 `frameDeltas`／`seamDelta` 與低變化警告，或傳 `mcmetas`（多條 `.mcmeta` 路徑）回報共享 `lcmTicks`／`lcmMs` 週期與逐條 `cycles`。
+- `cleanup_asset` 的 `reportOnly: true` 為純偵測：只回偵測／修復計數，不寫圖片或檔案，並與 `fix`、`outputPngPath`、`outputMcpxPath`、`force`、`mkdir` 衝突。
+- `pixelize_asset` 的 `keyBackground`（`auto` 或 `#RRGGBB`）、`keyTolerance`（0–64，預設 16）與 `colors`（1–4096）可覆寫去背與色數預算；省略時沿用預設集行為。
+- `compare_assets` 的 `mode: "reference"` 把不同尺寸對齊到候選圖網格並評分 `silhouetteIouPermille`；`backgroundKey`／`backgroundKeyTolerance` 先去參考底色，`image: "overlay"`／`"side-by-side"` 選擇 reference 視覺版面。
 - 省略輸出路徑時，成品會內嵌在工具結果中（PNG 位元組、`.mcpx` 文字），不寫入磁碟。
 
 ## 輸出語意
@@ -141,7 +147,7 @@ CLI 必須明確選擇 `--output <path.mcmeta>` 或 `--stdout` 其中之一，�
 
 ### mcmeta_asset
 
-指定 `mode`（`animation` 或 `gui`）與 `inputPath`（PNG）。 `animation`: `frameSize`, `frametime`, `frames`, `preset`, `holdTicks`, `interpolate`; `gui`: `type`, `border`, `stretchInner`。`preset`（`hold-and-sweep`、`ping-pong` 或 `pulse`）以具名時間軸展開 `frames`，讓首格或兩端停留 `holdTicks`（預設 100）拍，取代手寫清單；`preset` 與 `frames` 同時指定回報 `ARGUMENT_CONFLICT`。 指定版本可用 `minecraftVersion` 或 `resourcePackVersion`。另一種模式的欄位（即使為 false）會回報 `INVALID_ARGUMENT`。`outputPath` 明確指定 `.mcmeta`，另可用 `force`、`mkdir`；省略路徑則回傳 `mcmetaText`，不寫檔。`force`、`mkdir` 必須搭配路徑。結果含 `mode`、`width`、`height`、`versionChecked`、`version`、`target`、`warnings`，以及 `output` 或 `mcmetaText`。
+指定 `mode`（`animation` 或 `gui`）與 `inputPath`（PNG）。 `animation`: `frameSize`（可省略，高度能被寬度整除時推斷正方形格）, `frametime`, `frames`, `preset`, `holdTicks`, `interpolate`; `gui`: `type`, `border`, `stretchInner`。`preset`（`hold-and-sweep`、`ping-pong` 或 `pulse`）以具名時間軸展開 `frames`，讓首格或兩端停留 `holdTicks`（預設 100）拍，取代手寫清單；`preset` 與 `frames` 同時指定回報 `ARGUMENT_CONFLICT`。 指定版本可用 `minecraftVersion` 或 `resourcePackVersion`。另一種模式的欄位（即使為 false）會回報 `INVALID_ARGUMENT`。`outputPath` 明確指定 `.mcmeta`，另可用 `force`、`mkdir`；省略路徑則回傳 `mcmetaText`，不寫檔。`force`、`mkdir` 必須搭配路徑。結果含 `mode`、`width`、`height`、`versionChecked`、`version`、`target`、`warnings`，以及 `output` 或 `mcmetaText`。
 
 ```json
 {"mode":"gui","inputPath":"panel.png","type":"nine_slice","border":4,"stretchInner":true,"resourcePackVersion":"42"}

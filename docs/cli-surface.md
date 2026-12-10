@@ -22,6 +22,7 @@
   - [10. Entity textures, equipment, fonts and particles](#10-entity-textures-equipment-fonts-and-particles)
   - [11. Shell completion](#11-shell-completion)
   - [12. Local preview workbench (`studio`)](#12-local-preview-workbench-studio)
+  - [13. Agent skills (`skills install`)](#13-agent-skills-skills-install)
   - [Recipe steps and validation coverage](#recipe-steps-and-validation-coverage)
 - [Batch Operations Specification (`--operations`)](#batch-operations-specification---operations)
 - [Exit Code Registry](#exit-code-registry)
@@ -172,7 +173,7 @@ transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
 | Command | Input | Output | Description |
 |---|---|---|---|
 | `quantize <input>` | PNG, JPEG, WebP, `.mcpx` | PNG and/or `.mcpx` | Reduces distinct colors to a target count, or maps them onto an explicit palette; reserved colors stay unchanged. |
-| `cleanup <input>` | PNG, JPEG, WebP, `.mcpx` | PNG and/or `.mcpx` | Detects or eliminates isolated, noise, or outlier pixels. |
+| `cleanup <input>` | PNG, JPEG, WebP, `.mcpx` | PNG and/or `.mcpx`, or nothing with `--report` | Detects or eliminates isolated, noise, or outlier pixels; `--report` is detection only and writes no files. |
 | `palette extract <image>` | PNG, JPEG, WebP, `.mcpx` | Report only | Extracts unique RGBA colors from the image. |
 | `palette inspect <image>` | PNG, JPEG, WebP, `.mcpx` | Report only | Analyzes palette distribution, roles, and contrast. |
 | `material list` | None | Report only | Lists available built-in material definitions. |
@@ -188,14 +189,15 @@ transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
 ```text
 quantize <input> (--colors <N> | --palette <name|path>) [--keep-color <r,g,b,a> ...] [--selection <scope>] <file flags>
 cleanup  <input> [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] <file flags>
+cleanup  <input> --report [--selection <scope>] [--json]
 recolor  <source> (--material <name> | --family <name>) [--style <id|path>] [--region <id>] [--selection <scope>] <file flags>
 variant  <source> (--materials <a,b,...> | --families <a,b,...>) [--style <id|path>] [--output-dir <dir>] [--selection <scope>] [--region <id>] [--name-template <tmpl>] [--mkdir] [--force] [--profile <p>]
 style list
 style show <style>
 style export-palette <style> --family <id|all> --output <file.mcpx> [--force] [--mkdir]
 style create --output <file.style.json> --id <id> [--name <name>] [--extends <id|path>] [--force] [--mkdir]
-style lint <path> [--style <id|path>] [--category <name>] [--json]
-style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
+style lint <path> [--style <id|path>] [--category <name>] [--mcmeta <path>] [--frame-size <size>] [--first-frame] [--json]
+style audit <paths...> [--style <id|path>] [--baseline <path>] [--mode <family|distinct>] [--max-overlap <permille>] [--first-frame] [--json]
 ```
 
 - `quantize` needs exactly one of `--colors` or `--palette`: both is `ARGUMENT_CONFLICT`, neither is `INVALID_ARGUMENT`. `--palette` takes a builtin material name or an `.mcpx` path (at most 4096 colors, declared `[palette]` order, unused entries included). Each pixel maps to the nearest entry by integer squared RGBA distance; an exact tie takes the earlier entry, and hidden RGB under alpha 0 takes part.
@@ -208,9 +210,9 @@ style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
 - `style list` and `style show` report only and write nothing. `style show` prints the resolved document: `formatVersion`, `id`, `name`, `description`, `palettes`, `outline`, `light`, `limits`, `highlight`, `dither`, `animation`, `categoryOverrides`, and the `extendsChain` it walked from the requested source down to the base.
 - `style export-palette --family <id|all> --output <file.mcpx>` writes a palette document: one row per family and one column per role, `[palette]` in family-then-role order with `.` first as `#00000000`, and `kind = palette`. The result is accepted directly by `quantize --palette` and `generate --palette`. A family the style does not resolve is `STYLE_FAMILY_NOT_FOUND`; without `--output` the command is `OUTPUT_REQUIRED`.
 - `style create` writes `{formatVersion, id, name, extends}` (`extends` defaults to `vanilla`) after the document validates, then writes through the shared output guard: the target must end in `.style.json`, an existing file needs `--force`, a missing parent needs `--mkdir`, and a target may not be the style it extends. The tool never rewrites a style file it did not create; no other command writes one.
-- `style lint <path>` measures one image and compares it against a style (default `vanilla`). It reports `metrics` (opaque pixels, distinct colors, level count, dynamic range, TL-BR light direction, coverage, smallest margin, inside-outline pixels, outline gap and hue offset, hue bins, highlight pixels and ratio, buffer ratio, dither permille, main axis with its second moments, and `firstFrameOnly`), then `findings`. Every finding carries `code`, `level`, `measured`, `threshold`, `message`, and `suggestion`. All findings are warnings except `STYLE_COLOR_BUDGET`, the only code that can turn the run into a failure; the verdict is `pass`, `warnings`, or `fail`, and a `fail` verdict exits 3 like a failing validation. A metric with nothing to compare produces no finding and a `skipped` entry (`no-opaque-pixels`, `animation-first-frame-only`). `--category` applies that category's threshold overrides; without it the category-scoped rules (such as the main-axis angle check) stay quiet. An animation strip is measured as its first frame and says so through `firstFrameOnly`.
-- `style audit <paths...>` compares a texture group of 2 to 256 inputs against one baseline (explicit `--baseline`, or the first input). It reports per-texture sizes, every pair's mask overlap and palette overlap in permille, and the group minima. A size mismatch is `STYLE_FAMILY_SIZE_DRIFT`, the lowest mask overlap below 800 permille is `STYLE_FAMILY_SILHOUETTE_DRIFT`, and the lowest palette overlap below 500 permille is `STYLE_FAMILY_PALETTE_DRIFT`. Outputs follow input order.
-- `preview contact-sheet` lays inputs out in row-major order: each cell holds one image scaled by the nearest integer plus a label band below it. The band is 8 pixels tall (scaled with the image) and uses the original 5x7 pixel font, one 6-pixel advance per character; the text is the file stem, truncated with an ellipsis when too wide, and characters the font lacks render as `?` with a `labelFallbacks` count. The background is `dark` (`#373737` sheet, `#C6C6C6` text) or `light` (swapped). `pairMode: sequential` places two inputs side by side in one cell. Every page stays within 1024x1024; overflow paginates in input order, and multi-page output requires `{page}` in the output path (`INVALID_ARGUMENT` otherwise). One input still lays a single cell; zero inputs are `INVALID_ARGUMENT`. `contact-sheet` is the mode keyword in the input position and takes no input path; it cannot be combined with `--scale`, `--ascii`, `--palette-map`, or `--nine-slice` (`ARGUMENT_CONFLICT`).
+- `style lint <path>` measures one image and compares it against a style (default `vanilla`). It reports `metrics` (opaque pixels, distinct colors, level count, dynamic range, TL-BR light direction, cross-axis light direction (`crossAxisLightPermille`), coverage, smallest margin, inside-outline pixels, outline gap and hue offset, hue bins, highlight pixels and ratio, buffer ratio, dither permille, main axis with its second moments, and `firstFrameOnly`), then `findings`. Every finding carries `code`, `level`, `measured`, `threshold`, `message`, and `suggestion`. All findings are warnings except `STYLE_COLOR_BUDGET`, the only code that can turn the run into a failure; the verdict is `pass`, `warnings`, or `fail`, and a `fail` verdict exits 3 like a failing validation. A metric with nothing to compare produces no finding and a `skipped` entry (`no-opaque-pixels`, `animation-first-frame-only`). `--category` applies that category's threshold overrides; without it the category-scoped rules (such as the main-axis angle check) stay quiet. Without `--mcmeta` or `--frame-size` an animation strip is measured as its first frame and says so through `firstFrameOnly`. With `--mcmeta <path>` (explicit, never derived) or `--frame-size <N|WxH>`, every frame is measured in turn and the report carries the frame size and per-frame results; `--first-frame` measures only the leading frame of the strip. `STYLE_HIGHLIGHT_COUNT.maxPixels` scales with the canvas area, so a larger canvas allows proportionally more highlight pixels instead of flagging a correctly drawn big sprite.
+- `style audit <paths...>` compares a texture group of 2 to 256 inputs against one baseline (explicit `--baseline`, or the first input). It reports per-texture sizes, every pair's mask overlap and palette overlap in permille, and the group minima. A size mismatch is `STYLE_FAMILY_SIZE_DRIFT`, the lowest mask overlap below 800 permille is `STYLE_FAMILY_SILHOUETTE_DRIFT`, and the lowest palette overlap below 500 permille is `STYLE_FAMILY_PALETTE_DRIFT`. Outputs follow input order. With `--mode distinct` the audit instead hunts duplicate silhouettes: every pair's silhouette IoU permille is reported and any pair at or above `--max-overlap` (1–1000, default 950) is `STYLE_DUPLICATE_SILHOUETTE`. `--first-frame` compares only the leading square frame of animation strips.
+- `preview contact-sheet` lays inputs out in row-major order: each cell holds one image scaled by the nearest integer plus a label band below it. The band is 8 pixels tall (scaled with the image) and uses the original 5x7 pixel font, one 6-pixel advance per character; the text is the file stem, truncated with an ellipsis when too wide, and characters the font lacks render as `?` with a `labelFallbacks` count. The background is `dark` (`#373737` sheet, `#C6C6C6` text) or `light` (swapped). `pairMode: sequential` places two inputs side by side in one cell. Every page stays within 1024x1024; overflow paginates in input order, and multi-page output requires `{page}` in the output path (`INVALID_ARGUMENT` otherwise). One input still lays a single cell; zero inputs are `INVALID_ARGUMENT`. `contact-sheet` is the mode keyword in the input position and takes no input path; it may be combined with `--scale <N>` (nearest-neighbour integer 1–16, applied to every cell and the label band), which is the one mode `--scale` pairs with, while `--ascii`, `--palette-map`, and `--nine-slice` still conflict (`ARGUMENT_CONFLICT`).
 - A style file is read in strict mode: an unknown field, a value outside its enumeration, or a color that is not `#RRGGBB` is `STYLE_INVALID` naming the field path (for example `palettes.stone.base: expected #RRGGBB, got "#12345"`). A file that cannot be read or parsed, a `formatVersion` above the supported one (`STYLE_UNSUPPORTED_VERSION`), an `extends` cycle (`STYLE_INHERITANCE_CYCLE`), an id that reuses a builtin name, and an unknown builtin id (`STYLE_NOT_FOUND`) each carry the document path, the field path, and the chain.
 
 ---
@@ -219,14 +221,17 @@ style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
 
 | Command | Input | Output | Description |
 |---|---|---|---|
-| `pixelize <image>` | PNG, JPEG, WebP | PNG and/or `.mcpx` | Deterministic 11-stage raster-to-pixel-art pipeline. |
+| `pixelize <image>` | PNG, JPEG, WebP | PNG and/or `.mcpx` | Deterministic 11-stage raster-to-pixel-art pipeline, with optional tolerance background keying and an explicit color budget. |
 
 ```text
-pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <file flags>
+pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>]
+                  [--key-background <auto|#RRGGBB>] [--key-tolerance <0..64>] [--colors <N>] <file flags>
 ```
 
 - Target `--size` is required (standard Minecraft squares: 16, 32, 64, 128, or custom `WxH`).
 - Preset sets the color budget, cleanup heuristics, and which pipeline stages run for an asset role. The `item` preset enables the crop, background, subject, edge, and cluster stages; all other presets keep their existing output byte-identical. The input is a single raster (never `.mcpx`); the five stages run over that one layer.
+- `--key-background <auto|#RRGGBB>` keys out a background by tolerance instead of the preset backdrop rule: `auto` samples the opaque outer ring, `#RRGGBB` names the key colour, and `--key-tolerance <0..64>` (default 16, Chebyshev distance) widens or narrows the match. Key-removal candidates become transparent even when a near-tolerance gradient survives in the reference.
+- `--colors <N>` overrides the preset color budget with an explicit quantize budget (1–4096); omitted it keeps the preset budget. The budget never crosses the preset's cleanup heuristics; it only changes how many colours the final quantize may keep.
 
 ---
 
@@ -252,7 +257,7 @@ preview  <input> --context <block|inventory> [--neighbor <path>]...
 preview  <input> --compare-with <reference.png> [--view-scale <N>]
                   [--output <png> | --stdout] <file flags>
 preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
-                  [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
+                  [--pair-mode <mode>] [--scale <N>] [--output <png> | --stdout] <file flags>
 gui-scale <input> --size <N|WxH> [--mcmeta <path>]
                   [--minecraft-version <v>|--resource-pack-version <f>]
                   [--output <png>] [--stdout] <file flags>
@@ -284,8 +289,9 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
 | `animate unpack <sheet>` | PNG sprite sheet | Frames directory (`.mcpx`, or one PNG per frame with `--format png`) | Slices an animation sheet into individual frames. |
 | `animate reorder` | Frames directory | Frames directory | Re-sequences animation frames according to index list. |
 | `animate resize` | Frames directory | Frames directory | Rescales all frames in an animation set. |
-| `animate validate` | Frames directory (+ `.mcmeta`) | Report only | Validates frame dimensions, playback-sequence indices, and per-step times against `.mcmeta`; repeated or partial playback sequences are legal. |
-| `animate preview` | Frames directory | Report or ASCII preview, plus the sheet PNG with `--output` | Previews animation sequence. |
+| `animate validate` | Frames directory, or a sheet PNG with `--mcmeta`, or `--mcmetas` timelines | Report only | Validates frame dimensions, playback-sequence indices, and per-step times against `.mcmeta`; `--deltas` reports adjacent frame changes and the loop seam, `--mcmetas` reports the shared LCM cycle; repeated or partial playback sequences are legal. |
+| `animate build` | Explicit `.grid` files (`--grids`) or a frames directory (`--frames-dir`) | Vertical sheet PNG, its `.mcmeta`, and an optional APNG (`--output-apng`) | Builds a complete animation asset in one step: packs the frames, generates the timeline document, and optionally writes a playable APNG preview. |
+| `animate preview` | Frames directory, or a sheet PNG with `--mcmeta` (`--format apng` writes a playable APNG) | Report or ASCII preview, plus the sheet PNG with `--output`, or APNG bytes | Previews an animation sequence; a sheet plus its `.mcmeta` renders straight to APNG. |
 | `mcmeta animation` | PNG sprite sheet (one column or horizontal row, `.mcpx` not accepted) | `.mcmeta` text (`.json` not accepted) | Generates the `animation` section from PNG dimensions, or expands a timeline preset into `frames`. The PNG is only read. |
 | `mcmeta gui` | PNG design sprite | `.mcmeta` text (`.json` not accepted) | Generates `gui.scaling` with its design dimensions. The PNG is only read. |
 
@@ -301,9 +307,16 @@ animate reorder  --frames-dir <dir> --order <i,j,...> --output-dir <dir> <file f
 animate resize   --frames-dir <dir> --frame-size <N|WxH> [--resize-mode <nearest|box|pixel-aware>]
                  --output-dir <dir> <file flags>
 animate validate --frames-dir <dir> [--mcmeta <path>] [--profile <name>] [--json]
+animate validate <sheet.png> --mcmeta <path> [--deltas] [--profile <name>] [--json]
+animate validate --mcmetas <a.mcmeta>;<b.mcmeta> [--profile <name>] [--json]
 animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--columns <N>]
                  [--output <png>] [--ascii] [--format <sheet|apng>] [--scale <N>]
                  [--mcmeta <path>] [--profile <name>] [--json]
+animate preview  <sheet.png> --mcmeta <path> --format apng [--frame-size <N|WxH>] [--scale <N>]
+                 [--output <png>] [--profile <name>] [--json]
+animate build    (--grids <path...> | --frames-dir <dir>) --output <sheet.png> --output-mcmeta <path.mcmeta>
+                 [--output-apng <path.apng>] [--frametime <N>] [--interpolate] [--preset <name>]
+                 [--hold-ticks <N>] [--frames <list>] [--scale <N|1..16>] [--force] [--mkdir] [--profile <name>] [--json]
 ```
 
 - `animate sweep` writes one vertical sheet whose frame 0 is the untouched source and whose later frames carry the band further along its axis. `--angle` takes 45, 90, 135, or 180 and refuses every other angle; the band coordinate is `x - y` at 135, `x + y` at 45, `x` at 90, and `y` at 180, and it advances two coordinate units per frame on the two diagonals and one on the straight angles. `--width` is the band width in pixels (1 to 8), `--color` one opaque `#RRGGBB`, and `--frames` the number of frames including frame 0 (1 to 64). Only fully opaque source pixels are repainted, so the silhouette, the alpha plane, and every hidden colour under alpha 0 stay byte-identical across the whole sheet. `--style` names a builtin preset id or a `.style.json` file (default `vanilla`) and supplies the animation defaults; a flag overrides exactly one of them. `--output-mcmeta` writes the companion document, whose `frames` follow the resolved style's timeline preset. One of `--output` or `--stdout` is required.
@@ -325,17 +338,21 @@ animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--col
 
 ```text
 analyze       <image> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
-inspect       <input> --mode <structure|view> [--crop <scope>] [--scale <N>] [--json]
+inspect       <input> --mode <structure|view|symmetry> [--axis <anti-diagonal|diagonal|vertical|horizontal|radial>] [--first-frame] [--crop <scope>] [--scale <N>] [--json]
 validate      <asset> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>]
-                       [--mcmeta <path>] [--json]
+                       [--mcmeta <path>] [--min-colors <N>] [--max-colors <N>] [--json]
 validate-pack <path>  [--minecraft-version <v>] [--resource-pack-version <n>]
                         [--vanilla <path>] [--dependency <path>]... [--json]
 compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
+compare       <before> <after> --mode reference [--background-key <auto|#RRGGBB>] [--background-key-tolerance <0..64>]
+                       [--image <overlay|side-by-side>] [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
 ```
 
 - Validation exit behavior: Exit 0 on pass; Exit 3 (`VALIDATION_FAILED`) when validation checks fail; Exit 2 on invocation syntax error; Exit 4 on filesystem error.
 - Version targeting: `--minecraft-version` accepts release versions `1.19.3` through `26.3` (for example `1.19.3`, `1.21.4`, `26.3`; each release maps to its resource-pack format); `--resource-pack-version` accepts `N` or `N.M` (e.g. `84`, `97.1`) and normalizes to `major.minor`. The two flags are mutually exclusive, and omitting both keeps engine defaults.
 - Version echo: human reports print `target: minecraft <v> / resource-pack <f>`, `target: resource-pack <f>`, or `target: default (engine defaults)`; `--json` carries `version: { minecraftVersion?, resourcePackVersion? }` with normalized dotted strings.
+- Color budget: `--min-colors <N>` / `--max-colors <N>` (positive integers; both set with min above max is an argument error) add opaque-colour budget checks to `validate` — below the minimum is `COLOR_BUDGET_UNDER`, above the maximum is `COLOR_BUDGET_OVER`, each failing the verdict. Omitting a bound keeps the frozen verdict for that side.
+- Animation cycle: with `--mcmeta`, the `animation` section reports `cycleTicks`, `cycleMs` (50 ms per tick) and `loopClosed`; a playback sequence whose last frame differs from its first is `ANIMATION_LOOP_NOT_CLOSED` (a warning that never fails the verdict by itself).
 - No-flag resolution: `validate-pack` without a version flag reads the root `pack.mcmeta` for `pack.max_format`, then `pack.min_format`, then legacy `pack.pack_format` (integer, `[major, minor]` array, or dotted string, normalized to `major.minor`); the resolved target prints as `pack.mcmeta resource-pack <f>`. `supported_formats` is ignored for targeting, and with no usable value the scan warns once (`PACK_VERSION_UNDETERMINED`) and applies no default.
 - `pack.mcmeta` structure: `validate-pack` checks the parsed root `pack.mcmeta` against game behavior. `PACK_MCMETA_INVALID` (error, fails the scan) covers what the game refuses to load: a missing `pack` section or `pack.description`, half a `min_format` / `max_format` range, negative or inverted bounds, a `supported_formats` field that disagrees with the declared range (including its presence at `min_format` 65 or later), a retained legacy `pack_format` outside the declared majors, an overlay directory name outside `[-_a-zA-Z0-9.]`, and an overlay `formats` field that contradicts the old-format rule (required on every entry when any entry reaches below 65, forbidden when none does). `PACK_MCMETA_SUSPICIOUS` (warning, never fails the scan by itself) covers what loads but looks wrong: an overlay directory the pack root does not hold, an overlay entry with no version field at all, and a scan target outside the declared range. Values the game accepts are never accused: a `max_format` beyond every known version, and anything outside the accepted syntax, which the scan leaves alone because it only reports defects it can prove.
 - Overlay coverage: overlays whose declared ranges cover the scan target are merged over the base pack in declaration order, with later entries winning. An overlay outside the range contributes nothing. A declared directory the pack root does not hold warns without a skip.
@@ -348,7 +365,7 @@ compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--for
 - Vanilla texture overrides: when `--vanilla` is supplied and the vanilla tree holds a texture at an identical relative path, that texture override no longer triggers `PACK_ORPHAN_TEXTURE`; without `--vanilla`, and for custom textures absent from the vanilla tree, the warning stays.
 - Template models and texture variables: a texture variable that cannot be resolved across its full parent chain still reports a `PACK_BROKEN_REFERENCE` error when the model is used directly as a final model by `blockstates` or `items` definitions. Template models used solely as parent models produce no finding when a descendant child model supplies that variable in its `textures` mapping. Models not referenced by any definition or child model that contain unresolved variables, as well as single-file `model validate` and `model inspect` invocations where child models cannot be determined, report a `PACK_UNRESOLVED_VARIABLE` warning (exit 0, does not affect the scan verdict). When `--vanilla` is provided, models referenced by vanilla `blockstates` or `items` definitions also count as final models.
 - Atlas runtime-generated textures: when a model texture reference has no corresponding file but can be generated at runtime by `paletted_permutations` entries in pack or vanilla atlases, it no longer triggers `PACK_MISSING_TEXTURE`. When no atlas can generate the referenced texture, the existing code and defect level are maintained; when atlas information is unavailable, existing behavior is preserved.
-- `inspect` is read-only and takes no file flags (`INVALID_ARGUMENT`): `--mode structure` (default) reports layers (id, name, index, raw-alpha bounds, area, visibility, opacity, blend mode, raw RGBA color usage with hidden alpha-zero colors and stable top-16 truncation), regions (id, name, index, bounds, area only), and overlaps (layer box intersections plus real region-mask intersections); `--mode view` renders the composited pixels with `--crop <scope>` (a selection expression; an empty match is `EMPTY_SELECTION`) and `--scale <N>` (integer 1–16, nearest; default 1), returning the six-key metadata (`mode`, `sourceDimensions`, `crop`, `scale`, `outputDimensions`, `colorFormat`) plus `pngBase64` under `--json`. The long-edge auto-scale (a pre-scale long edge below 128 scales up toward 128, capped at 16) applies to the `apply_asset_operations` `feedback` images only, never to `inspect view`. Outputs beyond the 1024px edge are `RESOURCE_LIMIT_EXCEEDED` with a crop hint instead of a silent downscale. Do not confuse top-level `inspect` with `palette inspect` (palette characteristics).
+- `inspect` is read-only and takes no file flags (`INVALID_ARGUMENT`): `--mode structure` (default) reports layers (id, name, index, raw-alpha bounds, area, visibility, opacity, blend mode, raw RGBA color usage with hidden alpha-zero colors and stable top-16 truncation), regions (id, name, index, bounds, area only), and overlaps (layer box intersections plus real region-mask intersections); `--mode view` renders the composited pixels with `--crop <scope>` (a selection expression; an empty match is `EMPTY_SELECTION`) and `--scale <N>` (integer 1–16, nearest; default 1), returning the six-key metadata (`mode`, `sourceDimensions`, `crop`, `scale`, `outputDimensions`, `colorFormat`) plus `pngBase64` under `--json`. The long-edge auto-scale (a pre-scale long edge below 128 scales up toward 128, capped at 16) applies to the `apply_asset_operations` `feedback` images only, never to `inspect view`. Outputs beyond the 1024px edge are `RESOURCE_LIMIT_EXCEEDED` with a crop hint instead of a silent downscale. `--mode symmetry` reports the opaque-mask symmetry permille for `--axis <anti-diagonal|diagonal|vertical|horizontal|radial>` (default `vertical`); `--first-frame` measures only the leading square frame of an animation strip, and `--axis`/`--first-frame` are refused outside symmetry mode. Do not confuse top-level `inspect` with `palette inspect` (palette characteristics).
 
 ---
 
@@ -491,6 +508,14 @@ model import-bbmodel <file> [--minecraft-version <v> | --resource-pack-version <
 model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>...] [--force] [--mkdir]
 ```
 
+### 13. Agent skills (`skills install`)
+
+```text
+skills install --target <claude|agents|agent|opencode|gemini|all> [--scope <project|user>] [--dir <path>] [--force] [--json]
+```
+
+Copies the bundled `mc-asset` and `minecraft-pixel-art` skills into the target agent's skills directory. Targets map to `.claude/skills`, `.agents/skills`, `.agent/skills`, `.opencode/skills`, and `.gemini/skills`; `all` installs into all five. `--scope project` (default) is relative to `--dir` or the working directory; `--scope user` is relative to the home directory. An existing skill directory is refused with `OUTPUT_EXISTS` unless `--force` replaces it. Running `skills` with no subcommand prints its help. The bundled skills ship inside the npm package and the Homebrew formula, so `skills install` works from an installed binary. The result lists every installed skill and target directory.
+
 - Entity layouts default to `player_wide`; `steve`, `player_slim`, `alex`, and a layout JSON path are accepted. `inspect` lists face rectangles; `template` writes a colored PNG and/or editable source with a region per face, and `--no-fill` leaves faces transparent. `validate` checks dimensions and warns about nontransparent pixels outside faces. `preview` wraps the texture around the parts in four labeled isometric views; its default panel size is 128. Client appearance is unverified.
 - `equipment` writes a definition and, for `humanoid`, `humanoid_leggings`, or `wings`, a texture template per layer. Other layer types require `--no-template`. Layer types depend on the target format; `--dyeable` and `--player-texture` apply to the named layer type. Existing outputs require `--force`; missing directories require `--mkdir`.
 - A font spec lists icons and their image paths, metrics and code points. Icons are grouped by height and ascent; use `--atlas` for one group or `--output-dir` for multiple groups. The definition and character table require explicit paths. A particle input is one PNG or `.mcpx` frame, or a directory of frames sorted by UTF-8 filename bytes. Sprite names use the sorted index. Adding frames may renumber sprites, and old files are not deleted. The particle id is not checked against a vanilla tree.
@@ -503,7 +528,7 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 mc-asset completion <bash|zsh|fish> [--json]
 ```
 
-Prints a deterministic, dependency-free completion script for the named shell to stdout. Source it from a shell profile (`source <(mc-asset completion bash)`), place the zsh output on the `fpath` as `_mc-asset`, or save the fish output as `~/.config/fish/completions/mc-asset.fish`. The scripts cover all 32 other top-level commands plus `completion` itself, and suggest `--json`, `--profile`, `--material`, `--preset`, `--minecraft-version`, `--force`, `--mkdir`, `--output`, and `--output-dir`. They hold no machine-specific state, so the same shell always produces byte-identical output.
+Prints a deterministic, dependency-free completion script for the named shell to stdout. Source it from a shell profile (`source <(mc-asset completion bash)`), place the zsh output on the `fpath` as `_mc-asset`, or save the fish output as `~/.config/fish/completions/mc-asset.fish`. The scripts cover all 33 other top-level commands plus `completion` itself, and suggest `--json`, `--profile`, `--material`, `--preset`, `--minecraft-version`, `--force`, `--mkdir`, `--output`, and `--output-dir`. They hold no machine-specific state, so the same shell always produces byte-identical output.
 
 With `--json`, stdout carries the standard success envelope `{"success":true,"result":{"shell":"bash","script":"..."}}` instead of a directly sourceable script. An unsupported shell is `INVALID_ARGUMENT` (exit 2): plain output logs `error [INVALID_ARGUMENT] ...`, while `--json` emits the standard error envelope with `error.code` and `error.details.shell`. No script bytes are emitted on failure.
 
@@ -671,6 +696,12 @@ Batch execution is atomic: the first invalid operation rolls back all changes. (
 | `MODEL_UNSUPPORTED_VERSION` | 5 | The target version cannot express a requested feature, or `model export` with `binding.item` has no explicit version of pack format 46.0 or later. | Pass `--minecraft-version` or `--resource-pack-version` that supports the feature. |
 | `UNSUPPORTED_MINECRAFT_TEXTURE_FORMAT` | 5 | A `minecraft:*` profile with an output path that does not end in `.png`. | Write Minecraft textures as `.png`. |
 
+### Animation build, preview, and validation notes
+
+- `animate build` takes exactly one frame source — `--grids <path...>` (explicit `.grid` files in order; repeatable or one space-separated list) or `--frames-dir <dir>` (`.grid`/`.png`/`.mcpx` frames in natural order) — plus explicit `--output <sheet.png>` and `--output-mcmeta <path.mcmeta>`; giving both sources is an argument conflict. It packs a vertical sheet, generates the timeline document (`--frametime`, `--frames`, `--preset`/`--hold-ticks`, `--interpolate`), and optionally writes a playable APNG with `--output-apng` at `--scale` 1–16. `--force` replaces existing targets and `--mkdir` creates missing parents; `--stdout` and `--output-dir` are rejected because build writes files only.
+- `animate preview <sheet.png> --mcmeta <path> --format apng` renders a sheet plus its explicit `.mcmeta` straight to a playable APNG (timing, frame order, and interpolation from the document); `--frame-size <N|WxH>` may be omitted and is then inferred from the `.mcmeta` or by square division, and `--scale` sets the APNG frame scale (1–16, default 1). The frames-directory form keeps its report/`--ascii` behaviour and the optional sheet `--output`.
+- `animate validate` accepts a frames directory, a sheet PNG with an explicit `--mcmeta` (never derived from a sibling), or `--mcmetas <a>;<b>;...` timelines. `--deltas` adds `frameDeltas` (changed pixels between adjacent frames), `seamDelta` (last frame back to frame 0), and low-delta warnings for a frozen-looking loop. `--mcmetas` reports the shared cycle `lcmTicks`/`lcmMs` and, per timeline, `cycleTicks`/`cycleMs`/`loopClosed`/`cycles`, computed with exact integer LCM so several timelines can be checked for a common period.
+
 ## Generate metadata with mcmeta
 
 Generate an animation or GUI scaling document from a PNG:
@@ -680,7 +711,7 @@ mc-asset mcmeta animation sheet.png --frame-size 16 --frametime 2 --frames '[0,{
 mc-asset mcmeta gui panel.png --type nine_slice --border 4 --stretch-inner --resource-pack-version 42 --stdout
 ```
 
-Animation requires `--frame-size <N|WxH>` and a single row or column of equal-sized frames that divide the PNG exactly; grids are rejected. `frametime` defaults to 1. `frames` accepts indices or `{index,time}` objects, including repeated or partial sequences; omitted means all frames in order. Times are positive integers and indices must be in range. `--interpolate` enables interpolation. `--preset <hold-and-sweep|ping-pong|pulse>` expands the playback order instead of an explicit `frames` list, resting the ends for `--hold-ticks` ticks or holding frame 0, and cannot be combined with `--frames`. GUI requires `--type <stretch|tile|nine_slice>`; tile and nine_slice use the PNG dimensions as design dimensions. Nine_slice requires `--border <N|json>` (four nonnegative sides: left, top, right, bottom) with a positive center. Only nine_slice accepts `--stretch-inner`.
+Animation requires a single row or column of equal-sized frames that divide the PNG exactly; grids are rejected. `--frame-size <N|WxH>` may be omitted when the PNG height divides evenly by its width: the square frame size is then inferred automatically; any other shape still requires an explicit `--frame-size`. `frametime` defaults to 1. `frames` accepts indices or `{index,time}` objects, including repeated or partial sequences; omitted means all frames in order. Times are positive integers and indices must be in range. `--interpolate` enables interpolation. `--preset <hold-and-sweep|ping-pong|pulse>` expands the playback order instead of an explicit `frames` list, resting the ends for `--hold-ticks` ticks or holding frame 0, and cannot be combined with `--frames`. GUI requires `--type <stretch|tile|nine_slice>`; tile and nine_slice use the PNG dimensions as design dimensions. Nine_slice requires `--border <N|json>` (four nonnegative sides: left, top, right, bottom) with a positive center. Only nine_slice accepts `--stretch-inner`.
 
 CLI requires exactly one explicit `--output <path.mcmeta>` or `--stdout`; it never guesses a sibling name. Existing outputs require `--force`, which replaces the entire file and preserves no other sections. `--mkdir` permits missing parent directories. Inputs and unrelated sibling metadata remain unchanged; aliases and symbolic links are refused. Output is compact JSON with fixed key order and one trailing newline, containing only the requested section.
 
@@ -701,3 +732,5 @@ The report contains `width`, `height`, `totalPixels`, `rawChangedPixels`, `visib
 The diagnostic PNG marks visible changes magenta (`255,0,255,255`), raw-only changes cyan (`0,255,255,255`), and unchanged pixels transparent (`0,0,0,0`). It is a diagnostic marker image, not the modified asset. `--scale` is an integer from 1 to 16, default 1, and uses nearest sampling without changing report statistics. Image output, including scaling, must have a longest edge of at most 1024 pixels or raises `RESOURCE_LIMIT_EXCEEDED`; it is never automatically downscaled. Report-only comparisons retain the existing PNG decoder limits.
 
 Both sources remain unchanged. An explicit output must end in `.png`; source aliases and symbolic-link outputs or parents are refused. Existing targets require `--force`; missing parent directories require `--mkdir`. These flags require a file output path. Every output is checked before any file or stdout artifact bytes are emitted.
+
+With `--mode reference` the two PNGs may differ in size: the reference is nearest-sampled onto the candidate grid and the opaque silhouettes are compared there. The report carries `mode: "reference"`, both original sizes, the aligned `width`/`height`, `totalPixels`, `intersectionPixels`, `unionPixels`, `referenceOnlyPixels`, `candidateOnlyPixels`, and `silhouetteIouPermille` (`floor(intersection * 1000 / union)`, 0 when the union is empty). `--background-key <auto|#RRGGBB>` keys the reference backdrop before the silhouette is taken (`auto` samples the opaque outer ring; `--background-key-tolerance <0..64>`, default 16, is the Chebyshev tolerance); omitted, alpha is used as-is. `--image <overlay|side-by-side>` writes a visual diagnostic (`overlay` marks reference-only pixels one colour and candidate-only pixels another over the candidate; `side-by-side` places reference and candidate next to each other) honouring the same `--output`/`--stdout`/`--scale`/`--force`/`--mkdir` rules and the 1024-pixel edge limit; without `--image` the command is report only.

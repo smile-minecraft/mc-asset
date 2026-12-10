@@ -153,7 +153,10 @@ result — the same caveat the CLI reports.
 Runs a reference raster through the deterministic pixelize pipeline. The input
 must be PNG, JPEG, or WebP, never `.mcpx`. The call needs `size` (`16`, `32`,
 `64`, `128`, or `WxH`); omitting it is `INVALID_ARGUMENT`. `preset` is
-optional.
+optional. Optional `keyBackground` (`auto` samples the opaque outer ring,
+or `#RRGGBB`) with `keyTolerance` (0–64, Chebyshev, default 16) keys the
+background by tolerance, and `colors` (1–4096) overrides the preset colour
+budget; omitted, the preset behaviour is kept.
 
 Call:
 
@@ -340,7 +343,12 @@ Result (verbatim):
 
 Returns a read-only verdict with findings; never writes. `path` is a PNG, and
 an optional `mcmetaPath` is used verbatim (a sibling file is never derived). A
-`fail` verdict is a normal result, not an error.
+`fail` verdict is a normal result, not an error. Optional `minColors` /
+`maxColors` (positive integers) add opaque-colour budget checks
+(`COLOR_BUDGET_UNDER` / `COLOR_BUDGET_OVER`); omitting a bound keeps the
+frozen verdict for that side. With animation mcmeta present the section
+reports `cycleTicks`, `cycleMs`, and `loopClosed`, and a non-closing
+sequence is the `ANIMATION_LOOP_NOT_CLOSED` warning.
 
 Call:
 
@@ -443,7 +451,10 @@ Result (text block; PNG bytes travel in a following image content block):
 Detects (and optionally fixes) pixel defects in a raster image or
 `.mcpx`. With no `fix` class this is a detect-only run:
 `modifiedPixels` is 0 and nothing changes. A `fix` class without
-render-pass authorization is `INVALID_ARGUMENT`.
+render-pass authorization is `INVALID_ARGUMENT`. `reportOnly: true` is
+pure detection: it returns the detected/fixed counts with no image or
+file writes and conflicts with `fix`, `outputPngPath`, `outputMcpxPath`,
+`force`, and `mkdir`.
 
 Call:
 
@@ -555,7 +566,9 @@ under each image; `inputPath` must be omitted when `inputPaths` is given
 original 5x7 pixel font, over a `dark` or `light` background
 (`pairMode: sequential` places two inputs side by side in one cell). Every
 page stays within 1024x1024 with overflow paginating in input order, and
-multi-page output requires `{page}` in the output path.
+multi-page output requires `{page}` in the output path. `imageScale`
+(1–16, nearest) may be combined with `contact-sheet` and scales every cell
+and its label band; the other modes refuse `imageScale`.
 
 ### scale_gui_asset
 
@@ -579,6 +592,18 @@ Animation sheets in one `mode`: `pack` builds a sheet from a frames
 directory, `unpack` / `reorder` / `resize` write frames under an
 explicit output directory, and `validate` / `preview` are read-only.
 Without an output path the packed sheet is returned as an image content block.
+
+`build` is the one-stop form: exactly one of `grids` (`.grid` files in
+order) or `framesDir`, plus explicit `outputPngPath` and
+`outputMcmetaPath`, an optional `outputApngPath`, and the timeline fields
+`frametime`, `buildTimeline`, `preset`, `holdTicks`, `buildInterpolate`,
+and `buildScale` (1–16). `preview` with a sheet `inputPath`, an explicit
+`mcmetaPath`, and `format: "apng"` renders a playable APNG straight from
+the sheet plus document (frame size inferred from the mcmeta or by square
+division when omitted). `validate` accepts `deltas: true` (per-frame
+`frameDeltas`, `seamDelta`, low-delta warnings) and `mcmetas` (multiple
+`.mcmeta` paths for the shared `lcmTicks`/`lcmMs` cycle with per-timeline
+`cycles` counts).
 
 Call:
 
@@ -637,8 +662,12 @@ The scan also checks references in equipment, particle, font, sound, post-effect
 
 Read-only inspection over an `.mcpx` source or a raster image — a raster
 reads as a single base layer — and it never writes. It takes `inputPath` plus
-`mode` (`structure` / `view`); `crop` and `scale` are view-only, so
-`structure` with either is `INVALID_ARGUMENT`.
+`mode` (`structure` / `view` / `symmetry`); `crop` and `scale` are view-only, so
+`structure` with either is `INVALID_ARGUMENT`. `symmetry` reports the
+opaque-mask symmetry permille for `axis` (`anti-diagonal` / `diagonal` /
+`vertical` / `horizontal` / `radial`, default `vertical`); `firstFrame: true`
+measures only the leading square frame of an animation strip. `axis` and
+`firstFrame` outside symmetry mode are refused.
 
 Call:
 
@@ -858,13 +887,18 @@ and only to their explicit output path; `force` replaces that file and
 ```
 
 The result carries `path`, `style`, `category`, the `metrics` block (the same
-fields `analyze_asset` reports as `styleMetrics`), `findings`, `skipped`,
+fields `analyze_asset` reports as `styleMetrics`, including
+`crossAxisLightPermille`; the `STYLE_HIGHLIGHT_COUNT` budget scales with
+canvas area via `maxPixels`), `findings`, `skipped`,
 and `verdict` (`pass`, `warnings`, `fail`). Each finding carries `code`,
 `level`, `measured`, `threshold`, `message`, and `suggestion`; every code is
 a warning except `STYLE_COLOR_BUDGET`. A metric with nothing to compare adds
 a `skipped` reason instead of a finding, `category` applies that category's
-threshold overrides, and an animation strip is measured as its first frame
-(`firstFrameOnly: true`). `analyze_asset` reports the same measurement
+threshold overrides. `mcmetaPath` (explicit, never derived) or `frameSize`
+(`N` or `WxH`) measures every frame of an animation strip in turn;
+`firstFrame: true` measures only the leading frame; without either, the
+strip is measured as its first frame (`firstFrameOnly: true`).
+`analyze_asset` reports the same measurement
 block under `styleMetrics`; its other fields are unchanged.
 
 `audit` compares a texture group of 2 to 256 inputs against one baseline
@@ -878,7 +912,11 @@ The report carries per-texture sizes, every pair's mask overlap and palette
 overlap in permille, and the group minima. A size mismatch is
 `STYLE_FAMILY_SIZE_DRIFT`, the lowest mask overlap below 800 permille is
 `STYLE_FAMILY_SILHOUETTE_DRIFT`, and the lowest palette overlap below 500
-permille is `STYLE_FAMILY_PALETTE_DRIFT`.
+permille is `STYLE_FAMILY_PALETTE_DRIFT`. With `auditMode: "distinct"` the
+audit instead reports every pair's silhouette IoU permille and flags pairs
+at or above `maxOverlap` (1–1000, default 950) as
+`STYLE_DUPLICATE_SILHOUETTE`; `firstFrame: true` compares only the leading
+square frame of animation strips.
 
 ### pack_asset
 
@@ -1089,7 +1127,7 @@ mc-asset mcmeta animation sheet.png --frame-size 16 --frametime 2 --frames '[0,{
 mc-asset mcmeta gui panel.png --type nine_slice --border 4 --stretch-inner --resource-pack-version 42 --stdout
 ```
 
-Animation requires `--frame-size <N|WxH>` and a single row or column of equal-sized frames that divide the PNG exactly; grids are rejected. `frametime` defaults to 1. `frames` accepts indices or `{index,time}` objects, including repeated or partial sequences; omitted means all frames in order. Times are positive integers and indices must be in range. `--interpolate` enables interpolation. GUI requires `--type <stretch|tile|nine_slice>`; tile and nine_slice use the PNG dimensions as design dimensions. Nine_slice requires `--border <N|json>` (four nonnegative sides: left, top, right, bottom) with a positive center. Only nine_slice accepts `--stretch-inner`.
+Animation requires a single row or column of equal-sized frames that divide the PNG exactly; grids are rejected. `--frame-size <N|WxH>` may be omitted when the height divides evenly by the width (square frames are then inferred); any other shape still needs an explicit `--frame-size`. `frametime` defaults to 1. `frames` accepts indices or `{index,time}` objects, including repeated or partial sequences; omitted means all frames in order. Times are positive integers and indices must be in range. `--interpolate` enables interpolation. GUI requires `--type <stretch|tile|nine_slice>`; tile and nine_slice use the PNG dimensions as design dimensions. Nine_slice requires `--border <N|json>` (four nonnegative sides: left, top, right, bottom) with a positive center. Only nine_slice accepts `--stretch-inner`.
 
 CLI requires exactly one explicit `--output <path.mcmeta>` or `--stdout`; it never guesses a sibling name. Existing outputs require `--force`, which replaces the entire file and preserves no other sections. `--mkdir` permits missing parent directories. Inputs and unrelated sibling metadata remain unchanged; aliases and symbolic links are refused. Output is compact JSON with fixed key order and one trailing newline, containing only the requested section.
 
@@ -1111,7 +1149,7 @@ mc-asset compare before.png after.png --output diff.png --scale 4
 mc-asset compare before.png after.png --stdout --json > diff.png
 ```
 
-Only same-size PNGs are accepted; different dimensions raise `INVALID_ARGUMENT`. Without `--output` or `--stdout`, the command returns a report and writes nothing. With `--stdout`, PNG bytes go to stdout and the report goes to stderr. `--output` and `--stdout` are mutually exclusive.
+Only same-size PNGs are accepted; different dimensions raise `INVALID_ARGUMENT`, unless `--mode reference` is given (see below). Without `--output` or `--stdout`, the command returns a report and writes nothing. With `--stdout`, PNG bytes go to stdout and the report goes to stderr. `--output` and `--stdout` are mutually exclusive.
 
 The report contains `width`, `height`, `totalPixels`, `rawChangedPixels`, `visibleChangedPixels`, `rawBounds`, and `visibleBounds`. Raw differences compare decoded RGBA channels, including hidden RGB under alpha zero. Visible differences use the existing flatten composition rules but ignore RGB when both pixels have alpha zero. Bounds are zero-based `{x,y,width,height}` rectangles in original-image coordinates, including the last changed pixel; no differences means `null`.
 
@@ -1121,7 +1159,7 @@ Both sources remain unchanged. An explicit output must end in `.png`; source ali
 
 ### compare_assets
 
-Pass `beforePath` and `afterPath` for two same-size PNGs. `image` is `none` (default, report only) or `diff`. `scale` is an integer from 1 to 16, default 1. `outputPath` is accepted only with `image: "diff"`; it writes an explicit `.png`, with optional `force` and `mkdir`. Without `outputPath`, diff mode returns a standard `image/png` image content block alongside the JSON report; Base64 is not duplicated in text. `force` and `mkdir` require `outputPath`.
+Pass `beforePath` and `afterPath` for two same-size PNGs. `image` is `none` (default, report only), `diff`, `overlay`, or `side-by-side`. `scale` is an integer from 1 to 16, default 1. `outputPath` is accepted only with a visual `image` (`diff` / `overlay` / `side-by-side`); it writes an explicit `.png`, with optional `force` and `mkdir`. Without `outputPath`, a visual mode returns a standard `image/png` image content block alongside the JSON report; Base64 is not duplicated in text. `force` and `mkdir` require `outputPath`. With `mode: "reference"` the two PNGs may differ in size: the reference is nearest-sampled onto the candidate grid and the report adds `silhouetteIouPermille` (with `intersectionPixels`, `unionPixels`, `referenceOnlyPixels`, `candidateOnlyPixels`); `backgroundKey` (`auto` or `#RRGGBB`) and `backgroundKeyTolerance` (0–64, default 16) key the reference backdrop first, and `image: "overlay"` / `"side-by-side"` select the reference visual layouts.
 
 The report and diagnostic colors, original-coordinate bounds, 1024-pixel scaled-image limit, source protection, and errors follow the PNG comparison rules above. No source is rewritten.
 

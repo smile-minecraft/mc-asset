@@ -96,14 +96,24 @@ When mc-asset is available, author the texture as a `.grid` or `.mcpx`, render
 it, and look at an upscaled preview after every pass — the mc-asset skill has
 the commands.
 
+Verify the craft, don't just eyeball it: `validate --min-colors/--max-colors`
+keeps the colour budget honest, `inspect --mode symmetry --axis <vertical|
+horizontal|diagonal|anti-diagonal|radial>` measures mask symmetry for
+mirrored props, `style lint --mcmeta` checks every animation frame (light,
+highlights, colour budget), `style audit --mode distinct` catches duplicated
+silhouettes across a family, and `compare --mode reference` scores how close
+a redraw's silhouette sits to the reference. Key photographic references with
+`pixelize --key-background auto --key-tolerance <0..64>` before hand-fixing.
+
 ## Done checklist
 
 - [ ] Reads at 1×; the silhouette alone identifies the object.
 - [ ] Light from the top left everywhere; no pillow or pancake shading.
 - [ ] Outline uses the material's own dark shades, lighter top-left, darkest
       bottom-right; no pure-black outline around organic materials.
-- [ ] Color count within budget (items ~8–12, blocks ~4–9); no near-duplicate
-      colors; ramps hue-shift where the material calls for it.
+- [ ] Color count within budget (items ~8–12, blocks ~4–9), checked with
+      `validate --min-colors/--max-colors`; no near-duplicate colors; ramps
+      hue-shift where the material calls for it.
 - [ ] No lone pixels except deliberate glints; no single-pixel noise fields.
 - [ ] No banding (staircase, hugging, fat lines) and no jaggies in lines/curves.
 - [ ] Items: alpha only 0 or 255. Blocks: tiles cleanly in a 3×3 wall.

@@ -172,7 +172,18 @@ npx skills add smile-minecraft/mc-asset
 - [`mc-asset`](https://github.com/smile-minecraft/mc-asset/tree/main/skills/mc-asset) — the draw → render → preview → measure → validate loop with this tool, the CLI/MCP command map, and how palette roles drive recoloring.
 - [`minecraft-pixel-art`](https://github.com/smile-minecraft/mc-asset/tree/main/skills/minecraft-pixel-art) — the vanilla style rules for items, blocks, GUI sprites, and animations: palettes and hue-shifted ramps, material outlines, top-left light, tiling, and an anti-pattern review checklist.
 
-Add `--skill mc-asset` or `--skill minecraft-pixel-art` to install only one.
+Add `--skill mc-asset` or `--skill minecraft-pixel-art` to install only one. When `mc-asset` is installed via npm or Homebrew, the bundled skills can also be installed locally without network access:
+
+```sh
+mc-asset skills install --target claude   # claude|agents|agent|opencode|gemini|all
+mc-asset skills install --target all --scope user
+```
+
+Key animation and quality-review workflows:
+
+- **One-stop animation build & APNG preview** — `animate build` packs `.grid` files or a frames directory into a vertical sheet, `.mcmeta`, and optional APNG in one command; `animate preview <sheet.png> --mcmeta <file.mcmeta> --format apng` renders a sheet straight to APNG; `mcmeta animation` infers square frames when `--frame-size` is omitted.
+- **Per-frame style lint & batch checks** — `style lint --mcmeta` checks every frame with area-scaled highlight budgets and cross-axis lighting; `style audit --mode distinct` flags duplicate silhouettes; `inspect --mode symmetry` measures opaque-mask symmetry; `animate validate --deltas` / `--mcmetas` checks frame deltas, loop seams, and multi-timeline LCM cycles.
+- **Reference keying & read-only checks** — `pixelize --key-background auto --key-tolerance 24 --colors N` keys photographic backgrounds by tolerance; `compare --mode reference` aligns different sizes and scores silhouette IoU; `validate --min-colors/--max-colors` enforces opaque color budgets; `cleanup --report` inspects defects without writing files.
 
 ---
 

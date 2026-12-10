@@ -99,31 +99,31 @@ is no `set_pixel` tool on purpose.
 | Tool | Reads | Writes | Result |
 |---|---|---|---|
 | `analyze_asset` | Raster image (PNG, JPEG, WebP) | Nothing | Read-only report: dimensions, palette, predicted alpha classification (never effective), pixel-art characteristics, recommendations |
-| `pixelize_asset` | Reference raster (PNG, JPEG, WebP; never `.mcpx`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic pipeline output: inline PNG image block and/or editable source |
+| `pixelize_asset` | Reference raster (PNG, JPEG, WebP; never `.mcpx`), optional `keyBackground` / `keyTolerance` / `colors` | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic pipeline output: inline PNG image block and/or editable source |
 | `render_pixel_asset` | ASCII Grid: exactly one of inline `gridText` or a `gridPath` file, plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
 | `apply_asset_operations` | Editable `.mcpx` source plus an operations array | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Applied count with per-operation statuses; atomic by default (first failure rolls back) |
 | `recolor_asset` | Editable `.mcpx` source or flat PNG, builtin material id or family id, optional region id, selection, style | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or recolored source with change counts |
 | `create_variants` | Editable `.mcpx` source or flat PNG, builtin material ids and/or family ids, selection, region, nameTemplate | Required explicit output directory (`force`, `mkdir`) | Per-entry `<stem>_<name>.png` plus `.mcpx`, each from the pristine source |
-| `validate_asset` | Asset file (PNG), optional explicit `.mcmeta` path used verbatim | Nothing | Read-only verdict with findings |
+| `validate_asset` | Asset file (PNG), optional explicit `.mcmeta` path used verbatim, optional `minColors` / `maxColors` budgets | Nothing | Read-only verdict with findings (plus `cycleTicks` / `cycleMs` / `loopClosed` when `--mcmeta` animation is present) |
 | `import_asset` | Raster image (PNG, JPEG, WebP) plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
 | `build_asset` | Editable `.mcpx` source plus an optional batch | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or built source |
 | `transform_asset` | Raster image or `.mcpx`, one geometry flag (a selection raises `ARGUMENT_CONFLICT`) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
 | `scale_gui_asset` | Raster image or `.mcpx`, optional explicit `.mcmeta` path | Optional explicit PNG path (`force`, `mkdir`) | Scaled PNG (explicit path or inline image block) with the parsed scaling summary |
 | `quantize_asset` | Raster image or `.mcpx`, exactly one of a color count (`colors`) or `palette` (builtin material name or `.mcpx` path), optional `keepColors` (RGBA objects), optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
-| `cleanup_asset` | Raster image or `.mcpx`, optional fix classes, optional selection | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Inline PNG image block and/or editable source |
+| `cleanup_asset` | Raster image or `.mcpx`, optional fix classes, optional selection, optional `reportOnly` | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`); nothing when `reportOnly` | Inline PNG image block and/or editable source, or detected/fixed counts (`reportOnly`) |
 | `palette_asset` | Image, one `mode` (`extract` / `inspect`) | Nothing | Read-only report: unique colors, or distribution, roles, and contrast |
 | `material_asset` | None (`list`) or a builtin material name (`show` via `mode` + `name`) | Nothing | Read-only report: material list or color ramps |
 | `tile_asset` | Raster image or `.mcpx`, optional preview grid and match axes | Optional explicit PNG path (`force`, `mkdir`) | Seam and edge report, or preview PNG |
 | `generate_asset` | None (pattern + size + palette + seed) | Optional explicit PNG / `.mcpx` paths (`force`, `mkdir`) | Deterministic procedural inline PNG image block and/or editable source |
 | `preview_asset` | Raster image or `.mcpx`, one `mode` (`ascii` / `palette-map` / `scale` / `nine-slice` / `contact-sheet`) | Optional explicit PNG path (`scale`, `nine-slice`, `contact-sheet`), with `force` / `mkdir` | Read-only report, preview PNG, or contact-sheet pages |
-| `animate_asset` | Frames directory, sprite sheet, or one still image (`sweep`), one `mode` (`pack` / `sweep` / `unpack` / `reorder` / `resize` / `validate` / `preview`) | Explicit PNG path (`pack`, `sweep`, `preview`) or output directory (`unpack`, `reorder`, `resize`), with `force` / `mkdir` | Sheet PNG, frames, or read-only report |
+| `animate_asset` | Frames directory, sprite sheet, or one still image (`sweep`), one `mode` (`pack` / `sweep` / `unpack` / `reorder` / `resize` / `validate` / `preview` / `build`), optional `grids` or `framesDir` (`build`), `mcmetaPath`, `deltas`, `mcmetas`, `outputApngPath`, `buildScale` | Explicit PNG / APNG paths (`pack`, `sweep`, `build`, `preview`) or output directory (`unpack`, `reorder`, `resize`), with `force` / `mkdir` | Sheet PNG, frames, APNG preview, or read-only report |
 | `validate_pack_asset` | Resource pack root, plus optional vanilla tree and dependency roots | Nothing | Read-only verdict with findings and a coverage object |
-| `inspect_asset` | Editable `.mcpx` source or raster image (raster reads as a single base layer), one `mode` (`structure` / `view`), view-only `crop` and `scale` | Nothing | Read-only report (structure), or composited PNG image block plus metadata (view) |
+| `inspect_asset` | Editable `.mcpx` source or raster image (raster reads as a single base layer), one `mode` (`structure` / `view` / `symmetry`), view-only `crop` and `scale`, symmetry-only `axis` and `firstFrame` | Nothing | Read-only report (structure), composited PNG image block plus metadata (view), or symmetry permille (symmetry) |
 | `optimize_asset` | PNG files (1 to 256 explicit paths) or a directory (`inputDir`, up to 4096 PNGs, optional `recursive`) | Optional explicit PNG output path (single explicit input), or an output directory (`force`, `mkdir`) | Per-file report (source and result size, mode, candidates, chunks, warnings) plus totals; inline PNG image block for one input without an output |
 | `model_asset` | Java block/item model JSON, one `mode` (`inspect` / `validate` / `create` / `apply` / `export` / `preview` / `import-bbmodel` / `export-bbmodel`), optional pack, vanilla, and dependency roots | Optional explicit `.json` paths (model, item definition, blockstate), or an explicit `.png` path (`preview`), with `force` / `mkdir` | Read-only report (`inspect`, `validate`), the model document and generated bindings (`create`, `apply`, `export`), diagnostic PNG (`preview`), or Blockbench conversion artifacts |
 | `mcmeta_asset` | PNG sprite sheet (`animation`) or design sprite (`gui`), mode-specific parameters, version fields | Optional explicit `.mcmeta` output path (`force`, `mkdir`) | Generated `.mcmeta` text and metadata summary (writes file only with `outputPath`) |
-| `compare_assets` | Two same-size PNGs, `image` (`none` / `diff`), `scale` (1–16) | Optional explicit PNG output path (`force`, `mkdir`; only with `image: "diff"`) | Comparison report (dimensions, raw and visible difference counts, bounds) plus optional standard PNG image block (writes file only with `outputPath`) |
-| `style_asset` | Style presets and `.style.json` sources, raster images (`lint` one, `audit` many), one `mode` (`list` / `show` / `export-palette` / `create` / `lint` / `audit`) | Optional explicit `.mcpx` path (`export-palette`) or `.style.json` path (`create`), with `force` / `mkdir` | Preset list, resolved style, palette `.mcpx` text or file, the written style document, a style report, or a family audit |
+| `compare_assets` | Two PNGs (same size, or any sizes with `mode: "reference"`), `image` (`none` / `diff` / `overlay` / `side-by-side`), `scale` (1–16), reference-only `backgroundKey` / `backgroundKeyTolerance` | Optional explicit PNG output path (`force`, `mkdir`; only with a visual `image`) | Comparison report (dimensions, raw and visible difference counts, bounds; reference mode adds `silhouetteIouPermille`) plus optional standard PNG image block (writes file only with `outputPath`) |
+| `style_asset` | Style presets and `.style.json` sources, raster images (`lint` one, `audit` many), one `mode` (`list` / `show` / `export-palette` / `create` / `lint` / `audit`), lint-only `mcmetaPath` / `frameSize` / `firstFrame`, audit-only `auditMode` / `maxOverlap` | Optional explicit `.mcpx` path (`export-palette`) or `.style.json` path (`create`), with `force` / `mkdir` | Preset list, resolved style, palette `.mcpx` text or file, the written style document, a style report, a family audit, or a distinct-silhouette audit |
 | `pack_asset` | Resource pack projects: one `mode` (`init` / `build` / `catalog` / `extract` / `check` / `package`), project directory, project path, vanilla tree, or client jar | The new project directory (`init`), generated textures, item definitions, and lockfile (`build`), read-only listings (`catalog` / `check`), copied files (`extract`, `force` / `mkdir`), or a reproducible zip (`package`, `force` / `mkdir`) | Report of the created project skeleton (`init`), build plan, output classifications, and write report (`build`), texture listing with families (`catalog`), extraction counts (`extract`), fix list (`check`), or delivery report (`package`) |
 | `entity_asset` | Builtin or custom entity layout and optional texture | Explicit template or preview paths (`force`, `mkdir`) | Layout inspection, texture validation, or diagnostic images |
 | `equipment_asset` | Namespace, id, layers and target version | Optional resource pack directory (`force`, `mkdir`) | Equipment definition and optional templates |
@@ -153,7 +153,7 @@ is no `set_pixel` tool on purpose.
   `pack_asset` (`init` / `build` / `catalog` / `extract` / `check` / `package`),
   `preview_asset` (`ascii` / `palette-map` / `scale` / `nine-slice` / `contact-sheet`),
   `animate_asset` (`pack` / `sweep` / `unpack` / `reorder` / `resize` /
-  `validate` / `preview`).
+  `validate` / `preview` / `build`).
 - `style_asset` carries the four builtin presets (`vanilla`, `soft`,
   `fairy-flat`, `dark-frame`), each with twelve families and six roles
   (`outline`, `shadow`, `dark`, `base`, `light`, `highlight`).
@@ -181,8 +181,13 @@ is no `set_pixel` tool on purpose.
   `measured`, `threshold`, `message`, and `suggestion`; every code is a
   warning except `STYLE_COLOR_BUDGET`. A metric with nothing to compare
   reports no finding and a `skipped` reason instead. `category` applies that
-  category's threshold overrides, and an animation strip is measured as its
-  first frame (`firstFrameOnly: true`). The image is read only.
+  category's threshold overrides. Metrics include `crossAxisLightPermille`,
+  and the `STYLE_HIGHLIGHT_COUNT` budget scales with canvas area
+  (`maxPixels`). `mcmetaPath` (explicit, never derived) or `frameSize`
+  (`N` or `WxH`) measures every frame of an animation strip in turn;
+  `firstFrame: true` measures only the leading frame; without either, the
+  strip is measured as its first frame (`firstFrameOnly: true`). The image
+  is read only.
 - `style_asset` in `audit` mode takes `inputPaths` (2 to 256 texture paths)
   plus the optional `style` and `baselinePath` (defaults to the first input),
   and compares the group against one baseline: per-texture sizes, every pair's
@@ -190,6 +195,10 @@ is no `set_pixel` tool on purpose.
   mismatch is `STYLE_FAMILY_SIZE_DRIFT`, the lowest mask overlap below 800
   permille is `STYLE_FAMILY_SILHOUETTE_DRIFT`, and the lowest palette overlap
   below 500 permille is `STYLE_FAMILY_PALETTE_DRIFT`. Outputs follow input order.
+  With `auditMode: "distinct"` the audit instead reports every pair's
+  silhouette IoU permille and flags pairs at or above `maxOverlap`
+  (1–1000, default 950) as `STYLE_DUPLICATE_SILHOUETTE`; `firstFrame: true`
+  compares only the leading square frame of animation strips.
 - `pack_asset` creates one resource pack project. `init` takes
   `projectDir`, `namespace`, and `minecraftVersion` (all required) plus
   optional `name` (defaults to the directory name), `description`
@@ -414,6 +423,13 @@ budget, or an unreadable input. The hint never carries a caller-supplied or
 internal path; `message` and `details` remain the only fields where paths
 appear. It never suggests a CLI flag.
 
+- `validate_asset` accepts optional `minColors` / `maxColors` (positive integers): below the minimum is `COLOR_BUDGET_UNDER`, above the maximum is `COLOR_BUDGET_OVER`, each failing the verdict; omitting a bound keeps the frozen verdict for that side. With `mcmetaPath` animation present, the section reports `cycleTicks`, `cycleMs` and `loopClosed`, and a non-closing playback sequence is the `ANIMATION_LOOP_NOT_CLOSED` warning.
+- `inspect_asset` `mode: "symmetry"` reports the opaque-mask symmetry permille for `axis` (`anti-diagonal` / `diagonal` / `vertical` / `horizontal` / `radial`, default `vertical`); `firstFrame: true` measures only the leading square frame of an animation strip. `axis` and `firstFrame` outside symmetry mode are refused.
+- `animate_asset` `mode: "build"` takes exactly one of `grids` (`.grid` files in order) or `framesDir`, plus explicit `outputPngPath`, `outputMcmetaPath`, and optional `outputApngPath`; timeline fields are `frametime`, `buildTimeline`, `preset`, `holdTicks`, `buildInterpolate`, and `buildScale` (1–16). `mode: "preview"` with a sheet `inputPath`, explicit `mcmetaPath`, and `format: "apng"` renders APNG from the sheet (frame size inferred from the mcmeta or by square division when omitted). `mode: "validate"` accepts `deltas: true` for `frameDeltas`/`seamDelta` and low-delta warnings, and `mcmetas` (multiple `.mcmeta` paths) for the shared `lcmTicks`/`lcmMs` cycle with per-timeline `cycles` counts.
+- `cleanup_asset` `reportOnly: true` is detection only: it returns detected/fixed counts with no image or file writes, and conflicts with `fix`, `outputPngPath`, `outputMcpxPath`, `force`, and `mkdir`.
+- `pixelize_asset` optional `keyBackground` (`auto` or `#RRGGBB`), `keyTolerance` (0–64, default 16) and `colors` (1–4096) override background keying and the colour budget; omitted, the preset behaviour is kept.
+- `compare_assets` `mode: "reference"` aligns different sizes onto the candidate grid and scores `silhouetteIouPermille`; `backgroundKey`/`backgroundKeyTolerance` key the reference backdrop, and `image: "overlay"` / `"side-by-side"` select the reference visual layouts.
+
 ## Command Reference
 
 | Category | Command | Description |
@@ -528,20 +544,22 @@ transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
 ```text
 quantize <input> (--colors <N> | --palette <name|path>) [--keep-color <r,g,b,a> ...] [--selection <scope>] <file flags>
 cleanup  <input> [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] <file flags>
+cleanup  <input> --report [--selection <scope>] [--json]
 recolor  <source> (--material <name> | --family <name>) [--style <id|path>] [--region <id>] [--selection <scope>] <file flags>
 variant  <source> (--materials <a,b,...> | --families <a,b,...>) [--style <id|path>] [--output-dir <dir>] [--selection <scope>] [--region <id>] [--name-template <tmpl>] [--mkdir] [--force] [--profile <p>]
 style list
 style show <style>
 style export-palette <style> --family <id|all> --output <file.mcpx> [--force] [--mkdir]
 style create --output <file.style.json> --id <id> [--name <name>] [--extends <id|path>] [--force] [--mkdir]
-style lint <path> [--style <id|path>] [--category <name>] [--json]
-style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
+style lint <path> [--style <id|path>] [--category <name>] [--mcmeta <path>] [--frame-size <size>] [--first-frame] [--json]
+style audit <paths...> [--style <id|path>] [--baseline <path>] [--mode <family|distinct>] [--max-overlap <permille>] [--first-frame] [--json]
 ```
 
 ### Pixel Art Pipeline
 
 ```text
-pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <file flags>
+pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>]
+                  [--key-background <auto|#RRGGBB>] [--key-tolerance <0..64>] [--colors <N>] <file flags>
 ```
 
 ### Procedural Generation, Tiles & Previews
@@ -559,7 +577,7 @@ preview  <input> --context <block|inventory> [--neighbor <path>]...
 preview  <input> --compare-with <reference.png> [--view-scale <N>]
                   [--output <png> | --stdout] <file flags>
 preview  contact-sheet --inputs <paths...> [--columns <n>] [--background <name>]
-                  [--pair-mode <mode>] [--output <png> | --stdout] <file flags>
+                  [--pair-mode <mode>] [--scale <N>] [--output <png> | --stdout] <file flags>
 gui-scale <input> --size <N|WxH> [--mcmeta <path>]
                   [--minecraft-version <v>|--resource-pack-version <f>]
                   [--output <png>] [--stdout] <file flags>
@@ -579,21 +597,30 @@ animate reorder  --frames-dir <dir> --order <i,j,...> --output-dir <dir> <file f
 animate resize   --frames-dir <dir> --frame-size <N|WxH> [--resize-mode <nearest|box|pixel-aware>]
                  --output-dir <dir> <file flags>
 animate validate --frames-dir <dir> [--mcmeta <path>] [--profile <name>] [--json]
+animate validate <sheet.png> --mcmeta <path> [--deltas] [--profile <name>] [--json]
+animate validate --mcmetas <a.mcmeta>;<b.mcmeta> [--profile <name>] [--json]
 animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--columns <N>]
                  [--output <png>] [--ascii] [--format <sheet|apng>] [--scale <N>]
                  [--mcmeta <path>] [--profile <name>] [--json]
+animate preview  <sheet.png> --mcmeta <path> --format apng [--frame-size <N|WxH>] [--scale <N>]
+                 [--output <png>] [--profile <name>] [--json]
+animate build    (--grids <path...> | --frames-dir <dir>) --output <sheet.png> --output-mcmeta <path.mcmeta>
+                 [--output-apng <path.apng>] [--frametime <N>] [--interpolate] [--preset <name>]
+                 [--hold-ticks <N>] [--frames <list>] [--scale <N|1..16>] [--force] [--mkdir] [--profile <name>] [--json]
 ```
 
 ### Inspection, Validation & Pack Verification
 
 ```text
 analyze       <image> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
-inspect       <input> --mode <structure|view> [--crop <scope>] [--scale <N>] [--json]
+inspect       <input> --mode <structure|view|symmetry> [--axis <anti-diagonal|diagonal|vertical|horizontal|radial>] [--first-frame] [--crop <scope>] [--scale <N>] [--json]
 validate      <asset> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>]
-                       [--mcmeta <path>] [--json]
+                       [--mcmeta <path>] [--min-colors <N>] [--max-colors <N>] [--json]
 validate-pack <path>  [--minecraft-version <v>] [--resource-pack-version <n>]
                         [--vanilla <path>] [--dependency <path>]... [--json]
 compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
+compare       <before> <after> --mode reference [--background-key <auto|#RRGGBB>] [--background-key-tolerance <0..64>]
+                       [--image <overlay|side-by-side>] [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
 ```
 
 ### Model Context Protocol (MCP) Server
@@ -642,6 +669,12 @@ font <spec> --output <path> --table <path> (--atlas <path> | --output-dir <dir>)
 particle <frames> --id <id> --namespace <namespace> --output-dir <dir> [--texture-prefix <prefix>] [--force] [--mkdir]
 model import-bbmodel <file> [--minecraft-version <v> | --resource-pack-version <v>] [--output <file> | --stdout] [--textures <dir>] [--force] [--mkdir]
 model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>...] [--force] [--mkdir]
+```
+
+### Agent skills (`skills install`)
+
+```text
+skills install --target <claude|agents|agent|opencode|gemini|all> [--scope <project|user>] [--dir <path>] [--force] [--json]
 ```
 
 ### Shell completion
@@ -826,7 +859,7 @@ mc-asset mcmeta animation sheet.png --frame-size 16 --frametime 2 --frames '[0,{
 mc-asset mcmeta gui panel.png --type nine_slice --border 4 --stretch-inner --resource-pack-version 42 --stdout
 ```
 
-Animation requires `--frame-size <N|WxH>` and a single row or column of equal-sized frames that divide the PNG exactly; grids are rejected. `frametime` defaults to 1. `frames` accepts indices or `{index,time}` objects, including repeated or partial sequences; omitted means all frames in order. Times are positive integers and indices must be in range. `--interpolate` enables interpolation. GUI requires `--type <stretch|tile|nine_slice>`; tile and nine_slice use the PNG dimensions as design dimensions. Nine_slice requires `--border <N|json>` (four nonnegative sides: left, top, right, bottom) with a positive center. Only nine_slice accepts `--stretch-inner`.
+Animation requires a single row or column of equal-sized frames that divide the PNG exactly; grids are rejected. `--frame-size <N|WxH>` may be omitted when the height divides evenly by the width (square frames are then inferred); any other shape still needs an explicit `--frame-size`. `frametime` defaults to 1. `frames` accepts indices or `{index,time}` objects, including repeated or partial sequences; omitted means all frames in order. Times are positive integers and indices must be in range. `--interpolate` enables interpolation. GUI requires `--type <stretch|tile|nine_slice>`; tile and nine_slice use the PNG dimensions as design dimensions. Nine_slice requires `--border <N|json>` (four nonnegative sides: left, top, right, bottom) with a positive center. Only nine_slice accepts `--stretch-inner`.
 
 CLI requires exactly one explicit `--output <path.mcmeta>` or `--stdout`; it never guesses a sibling name. Existing outputs require `--force`, which replaces the entire file and preserves no other sections. `--mkdir` permits missing parent directories. Inputs and unrelated sibling metadata remain unchanged; aliases and symbolic links are refused. Output is compact JSON with fixed key order and one trailing newline, containing only the requested section.
 
@@ -848,7 +881,7 @@ mc-asset compare before.png after.png --output diff.png --scale 4
 mc-asset compare before.png after.png --stdout --json > diff.png
 ```
 
-Only same-size PNGs are accepted; different dimensions raise `INVALID_ARGUMENT`. Without `--output` or `--stdout`, the command returns a report and writes nothing. With `--stdout`, PNG bytes go to stdout and the report goes to stderr. `--output` and `--stdout` are mutually exclusive.
+Only same-size PNGs are accepted; different dimensions raise `INVALID_ARGUMENT`, unless `--mode reference` is given (see below). Without `--output` or `--stdout`, the command returns a report and writes nothing. With `--stdout`, PNG bytes go to stdout and the report goes to stderr. `--output` and `--stdout` are mutually exclusive.
 
 The report contains `width`, `height`, `totalPixels`, `rawChangedPixels`, `visibleChangedPixels`, `rawBounds`, and `visibleBounds`. Raw differences compare decoded RGBA channels, including hidden RGB under alpha zero. Visible differences use the existing flatten composition rules but ignore RGB when both pixels have alpha zero. Bounds are zero-based `{x,y,width,height}` rectangles in original-image coordinates, including the last changed pixel; no differences means `null`.
 
@@ -858,7 +891,7 @@ Both sources remain unchanged. An explicit output must end in `.png`; source ali
 
 ### compare_assets
 
-Pass `beforePath` and `afterPath` for two same-size PNGs. `image` is `none` (default, report only) or `diff`. `scale` is an integer from 1 to 16, default 1. `outputPath` is accepted only with `image: "diff"`; it writes an explicit `.png`, with optional `force` and `mkdir`. Without `outputPath`, diff mode returns a standard `image/png` image content block alongside the JSON report; Base64 is not duplicated in text. `force` and `mkdir` require `outputPath`.
+Pass `beforePath` and `afterPath` for two same-size PNGs. `image` is `none` (default, report only), `diff`, `overlay`, or `side-by-side`. `scale` is an integer from 1 to 16, default 1. `outputPath` is accepted only with a visual `image` (`diff` / `overlay` / `side-by-side`); it writes an explicit `.png`, with optional `force` and `mkdir`. Without `outputPath`, a visual mode returns a standard `image/png` image content block alongside the JSON report; Base64 is not duplicated in text. `force` and `mkdir` require `outputPath`. With `mode: "reference"` the two PNGs may differ in size: the reference is nearest-sampled onto the candidate grid and the report adds `silhouetteIouPermille` (with `intersectionPixels`, `unionPixels`, `referenceOnlyPixels`, `candidateOnlyPixels`); `backgroundKey` (`auto` or `#RRGGBB`) and `backgroundKeyTolerance` (0–64, default 16) key the reference backdrop first, and `image: "overlay"` / `"side-by-side"` select the reference visual layouts.
 
 The report and diagnostic colors, original-coordinate bounds, 1024-pixel scaled-image limit, source protection, and errors follow the PNG comparison rules above. No source is rewritten.
 
