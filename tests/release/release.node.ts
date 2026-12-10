@@ -10,6 +10,7 @@ const ROOT = join(HERE, "..", "..");
 interface PackageJson {
 	version: string;
 	bin?: Record<string, string>;
+	files?: string[];
 }
 
 function readPackage(): PackageJson {
@@ -32,6 +33,22 @@ function listFiles(dir: string): string[] {
 }
 
 describe("release entry (static, no build required)", () => {
+	it("package.json ships the bundled skills directory", () => {
+		const pkg = readPackage();
+		assert.ok(
+			(pkg.files ?? []).includes("skills/"),
+			"package.json files must include skills/",
+		);
+		assert.ok(
+			existsSync(join(ROOT, "skills", "mc-asset", "SKILL.md")),
+			"bundled mc-asset skill present",
+		);
+		assert.ok(
+			existsSync(join(ROOT, "skills", "minecraft-pixel-art", "SKILL.md")),
+			"bundled minecraft-pixel-art skill present",
+		);
+	});
+
 	it("package.json exposes a mc-asset bin launcher that is committed", () => {
 		const pkg = readPackage();
 		assert.ok(pkg.bin?.["mc-asset"], "package.json bin.mc-asset is missing");

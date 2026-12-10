@@ -130,6 +130,8 @@ describe("release artifacts (deterministic staging)", () => {
 				"bin/mc-asset.js",
 				"dist/index.js",
 				"dist/mc-asset.js",
+				"skills/mc-asset/SKILL.md",
+				"skills/minecraft-pixel-art/SKILL.md",
 			]) {
 				expect(paths).toContain(expected);
 				expect(existsSync(join(stageDir, expected))).toBe(true);

@@ -48,6 +48,7 @@ import { type PreviewOptions, runPreview } from "./cmd-preview.ts";
 import { type QuantizeOptions, runQuantize } from "./cmd-quantize.ts";
 import { type RecolorOptions, runRecolor } from "./cmd-recolor.ts";
 import { type RenderOptions, runRender } from "./cmd-render.ts";
+import { runSkillsInstall, type SkillsInstallOptions } from "./cmd-skills.ts";
 import { runStudio, type StudioOptions } from "./cmd-studio.ts";
 import { runStyle, type StyleOptions } from "./cmd-style.ts";
 import { runTile, type TileOptions } from "./cmd-tile.ts";
@@ -357,6 +358,7 @@ const HELP_GROUP_BY_COMMAND: Readonly<Partial<Record<string, string>>> = {
 	inspect: HELP_GROUPS.VALIDATION,
 	mcp: HELP_GROUPS.AGENT_INTERFACE,
 	completion: HELP_GROUPS.AGENT_INTERFACE,
+	skills: HELP_GROUPS.AGENT_INTERFACE,
 	optimize: HELP_GROUPS.OPTIMIZATION_MODELS,
 	compare: HELP_GROUPS.VALIDATION,
 	mcmeta: HELP_GROUPS.ANIMATION,
@@ -2543,6 +2545,57 @@ Examples:
 			);
 			process.exitCode = code;
 		});
+	const skills = program
+		.command("skills")
+		.description(
+			"Manage the agent skills bundled with mc-asset (use skills install).",
+		);
+	skills
+		.command("install")
+		.description(
+			"Install the bundled mc-asset and minecraft-pixel-art skills into an agent skills directory.",
+		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset skills install --target claude
+  mc-asset skills install --target all --scope user --force
+  mc-asset skills install --target opencode --dir ./my-project --json
+Targets: claude=.claude/skills, agents=.agents/skills, agent=.agent/skills,
+opencode=.opencode/skills, gemini=.gemini/skills, all=all five.
+Project scope is relative to --dir or the working directory; user scope is relative to the home directory.
+Existing skill directories are refused (OUTPUT_EXISTS) unless --force is given.
+			`,
+		)
+		.requiredOption(
+			"--target <target>",
+			"Target agent: claude, agents, agent, opencode, gemini, or all.",
+		)
+		.option(
+			"--scope <scope>",
+			"Scope: project (default, relative to --dir or the working directory) or user (home directory).",
+			"project",
+		)
+		.option(
+			"--dir <path>",
+			"Base directory for project scope (default: working directory).",
+		)
+		.option(
+			"--force",
+			"Replace existing skill directories instead of refusing with OUTPUT_EXISTS.",
+		)
+		.action(async (options: SkillsInstallOptions, command: Command) => {
+			const globals = command.optsWithGlobals<{ json?: boolean }>();
+			process.exitCode = await runSkillsInstall(
+				options,
+				globals.json === true,
+				streams,
+			);
+		});
+	skills.action(async (_options: unknown, command: Command) => {
+		command.outputHelp();
+	});
 	program
 		.command("completion <shell>")
 		.description("Print a shell completion script (bash, zsh, or fish).")

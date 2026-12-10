@@ -123,6 +123,7 @@ describe("homebrew formula (static contract, no build required)", () => {
 			"libexec.install",
 			'"bin"',
 			'"dist"',
+			'"skills"',
 			"LICENSE",
 			"THIRD_PARTY_NOTICES",
 		]) {

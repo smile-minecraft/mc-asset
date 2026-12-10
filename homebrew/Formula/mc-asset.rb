@@ -15,7 +15,7 @@ class McAsset < Formula
     # Keep the "bin" and "dist" directories intact: bin/mc-asset.js hands off
     # to ../dist/mc-asset.js, so installing the launcher file on its own
     # would break the relative import.
-    libexec.install "bin", "dist", "LICENSE", "THIRD_PARTY_NOTICES.md"
+    libexec.install "bin", "dist", "skills", "LICENSE", "THIRD_PARTY_NOTICES.md"
     # write_exec_script derives the wrapper name from the source basename, so
     # it would install bin/mc-asset.js instead of the documented bin/mc-asset
     # command. Symlink with a rename instead: the launcher keeps its Node

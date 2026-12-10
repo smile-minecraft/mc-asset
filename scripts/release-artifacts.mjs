@@ -3,7 +3,7 @@
 // Contract (see .project-doc/release-contract.md):
 //   - Reads the version from package.json (single source).
 //   - Stages a deterministic directory: dist/mc-asset.js, dist/index.js,
-//     bin/mc-asset.js, LICENSE, THIRD_PARTY_NOTICES.md, plus manifest.json.
+//     bin/mc-asset.js, skills/, LICENSE, THIRD_PARTY_NOTICES.md, plus manifest.json.
 //   - Writes a deterministic mc-asset-<version>.tar.gz (sorted ustar
 //     entries, mtime 0, uid/gid 0, gzip MTIME 0, pure Node, no system tar)
 //     and a companion .sha256 file.
@@ -14,9 +14,11 @@
 //     tag when --tag is also given).
 import {
 	copyFileSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -278,17 +280,35 @@ function main() {
 	for (const rel of payloadFiles) {
 		copyFileSync(join(ROOT, rel), join(stageDir, rel));
 	}
+	cpSync(join(ROOT, "skills"), join(stageDir, "skills"), {
+		recursive: true,
+		force: true,
+		filter: (src) => basename(src) !== ".DS_Store",
+	});
 	writeFileSync(
 		join(stageDir, "THIRD_PARTY_NOTICES.md"),
 		thirdPartyNotices(version, runtimeDeps),
 	);
 
+	const stagedSkillFiles = [];
+	function collectStagedSkills(dir, prefix) {
+		for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+			a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+		)) {
+			const rel = prefix + "/" + entry.name;
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) collectStagedSkills(full, rel);
+			else if (entry.isFile()) stagedSkillFiles.push(rel);
+		}
+	}
+	collectStagedSkills(join(stageDir, "skills"), "skills");
 	const manifestFiles = [
 		"dist/mc-asset.js",
 		"dist/index.js",
 		"bin/mc-asset.js",
 		"LICENSE",
 		"THIRD_PARTY_NOTICES.md",
+		...stagedSkillFiles,
 	].map((rel) => {
 		const data = readFileSync(join(stageDir, rel));
 		return { path: rel, sha256: sha256Bytes(data), size: data.length };

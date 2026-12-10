@@ -109,8 +109,8 @@ export const COMPLETION_CASES: CompletionCase[] = [
 			check.equal(TOP_LEVEL_COMMANDS.length, 32, "pre-existing surface size");
 			check.equal(
 				COMPLETION_COMMANDS.length,
-				33,
-				"existing commands plus completion",
+				34,
+				"existing commands plus completion and skills",
 			);
 			for (const shell of COMPLETION_SHELLS) {
 				const script = completionScript(shell);
@@ -121,6 +121,7 @@ export const COMPLETION_CASES: CompletionCase[] = [
 					);
 				}
 				check.ok(hasToken(script, "completion"), `${shell} offers completion`);
+				check.ok(hasToken(script, "skills"), `${shell} offers skills`);
 			}
 		},
 	},
