@@ -636,11 +636,34 @@ export const modelAssetInput = {
 export const compareAssetsInput = {
 	beforePath: z.string().min(1),
 	afterPath: z.string().min(1),
-	image: z.enum(["none", "diff"]).optional(),
+	image: z
+		.enum(["none", "diff", "overlay", "side-by-side"])
+		.optional()
+		.describe(
+			"Diagnostic image: none, diff, overlay (reference mode), or side-by-side (reference mode).",
+		),
 	scale: z.number().int().min(1).max(16).optional(),
 	outputPath: z.string().min(1).optional(),
 	force: z.boolean().optional(),
 	mkdir: z.boolean().optional(),
+	mode: z
+		.enum(["reference"])
+		.optional()
+		.describe(
+			"reference aligns different sizes and scores opaque-silhouette IoU in permille.",
+		),
+	backgroundKey: z
+		.string()
+		.min(1)
+		.optional()
+		.describe("Reference backdrop key for mode=reference: auto or #RRGGBB."),
+	backgroundKeyTolerance: z
+		.number()
+		.int()
+		.min(0)
+		.max(64)
+		.optional()
+		.describe("Chebyshev tolerance for backgroundKey (0..64, default 16)."),
 };
 export type CompareAssetsInput = z.infer<
 	z.ZodObject<typeof compareAssetsInput>
@@ -933,6 +956,29 @@ export const TOOL_INPUT_SCHEMAS = {
 			.min(1)
 			.optional()
 			.describe("Processing preset: item, block, generic, gui, particle."),
+		keyBackground: z
+			.string()
+			.min(1)
+			.optional()
+			.describe(
+				"Background key for tolerance removal: auto or #RRGGBB. Omitted keeps preset behavior.",
+			),
+		keyTolerance: z
+			.number()
+			.int()
+			.min(0)
+			.max(64)
+			.optional()
+			.describe("Chebyshev tolerance for keyBackground (0..64, default 16)."),
+		colors: z
+			.number()
+			.int()
+			.min(1)
+			.max(4096)
+			.optional()
+			.describe(
+				"Quantize color budget override (1-4096); default is the preset budget.",
+			),
 		profile: profileField,
 		outputPngPath: outputPngField,
 		outputMcpxPath: outputMcpxField,

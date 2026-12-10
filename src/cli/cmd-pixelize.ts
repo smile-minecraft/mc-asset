@@ -27,6 +27,9 @@ import { parseProfile } from "./profiles.ts";
 export interface PixelizeCommandOptions {
 	size?: string | undefined;
 	preset?: string | undefined;
+	keyBackground?: string | undefined;
+	keyTolerance?: string | undefined;
+	colors?: string | undefined;
 	output?: string | undefined;
 	stdout?: boolean | undefined;
 	source?: string | undefined;
@@ -94,6 +97,9 @@ export async function runPixelizeCommand(
 		const report = runPixelize(decoded.canvas, {
 			size: options.size,
 			preset: options.preset,
+			keyBackground: options.keyBackground,
+			keyTolerance: options.keyTolerance,
+			colors: options.colors,
 		});
 		if (report.nonStandardResolution) {
 			warnings.push({

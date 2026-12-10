@@ -490,4 +490,92 @@ describe("pixelize wiring in process", () => {
 			await rm(dir, { recursive: true, force: true });
 		}
 	}, 60_000);
+
+	test("key flags and colors override reach the pipeline, bad values fail closed", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-px-key-"));
+		try {
+			const out = join(dir, "keyed.png");
+			const keyed = await runCli([
+				"pixelize",
+				PNG,
+				"--size",
+				"16",
+				"--preset",
+				"generic",
+				"--key-background",
+				"auto",
+				"--key-tolerance",
+				"16",
+				"--colors",
+				"2",
+				"--output",
+				out,
+				"--json",
+			]);
+			expect(keyed.code).toBe(0);
+			const body = JSON.parse(stdoutText(keyed)) as {
+				success: boolean;
+				result: {
+					colors: number;
+					stages: Array<{ stage: string; status: string }>;
+				};
+			};
+			expect(body.success).toBe(true);
+			expect(body.result.colors).toBe(2);
+			const background = body.result.stages.find(
+				(s) => s.stage === "background",
+			);
+			expect(background?.status).not.toBe("disabled");
+			for (const args of [
+				[
+					"pixelize",
+					PNG,
+					"--size",
+					"16",
+					"--key-background",
+					"red",
+					"--output",
+					join(dir, "a.png"),
+				],
+				[
+					"pixelize",
+					PNG,
+					"--size",
+					"16",
+					"--key-background",
+					"auto",
+					"--key-tolerance",
+					"65",
+					"--output",
+					join(dir, "b.png"),
+				],
+				[
+					"pixelize",
+					PNG,
+					"--size",
+					"16",
+					"--colors",
+					"0",
+					"--output",
+					join(dir, "c.png"),
+				],
+				[
+					"pixelize",
+					PNG,
+					"--size",
+					"16",
+					"--colors",
+					"4097",
+					"--output",
+					join(dir, "d.png"),
+				],
+			]) {
+				const failed = await runCli(args);
+				expect(failed.code).not.toBe(0);
+				expect(combined(failed)).toMatch(/INVALID_ARGUMENT/);
+			}
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
 });

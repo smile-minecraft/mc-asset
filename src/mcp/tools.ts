@@ -15,7 +15,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "compare_assets",
 		description:
-			"Compare same-size PNGs without modifying sources. Optional diagnostic image marks visible changes magenta and raw-only changes cyan; not a replacement asset.",
+			"Compare same-size PNGs without modifying sources, or use mode reference to align different sizes and score silhouette IoU. Optional diagnostic image marks visible changes magenta and raw-only changes cyan; reference mode adds overlay and side-by-side layouts; not a replacement asset.",
 		inputSchema: TOOL_INPUT_SCHEMAS.compare_assets,
 	},
 	{
@@ -27,7 +27,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "pixelize_asset",
 		description:
-			"Run a reference raster image through the deterministic pixelize pipeline and return PNG bytes and/or the editable .mcpx source. The input must be PNG, JPEG, or WebP, never .mcpx.",
+			"Run a reference raster image through the deterministic pixelize pipeline and return PNG bytes and/or the editable .mcpx source. Optional keyBackground, keyTolerance, and colors override background keying and the color budget. The input must be PNG, JPEG, or WebP, never .mcpx.",
 		inputSchema: TOOL_INPUT_SCHEMAS.pixelize_asset,
 	},
 	{

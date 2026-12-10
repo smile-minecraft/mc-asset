@@ -17,6 +17,9 @@ import {
 	PIXELIZE_STAGES,
 	type PixelizePresetName,
 	type PixelizeReport,
+	parsePixelizeColors,
+	parsePixelizeKeyBackground,
+	parsePixelizeKeyTolerance,
 	parsePixelizeSize,
 	runPixelize,
 } from "../../src/core/pixelize.ts";
@@ -922,6 +925,215 @@ export const PIXELIZE_CASES: PixelizeCase[] = [
 			check.ok(blues > 0, `separated blue block survives (${blues} pixels)`);
 			check.ok(greens > 0, `separated green block survives (${greens} pixels)`);
 			check.ok(clears > 0, `hole and interior survive (${clears} pixels)`);
+		},
+	},
+	{
+		name: "key background parsers accept auto hex and bounded integers",
+		run: (check) => {
+			check.equal(
+				parsePixelizeKeyBackground(undefined),
+				undefined,
+				"omitted key",
+			);
+			check.deepEqual(
+				parsePixelizeKeyBackground("auto"),
+				{ kind: "auto" },
+				"auto key",
+			);
+			check.deepEqual(
+				parsePixelizeKeyBackground("#FF8040"),
+				{ kind: "color", r: 255, g: 128, b: 64 },
+				"hex key",
+			);
+			check.deepEqual(
+				parsePixelizeKeyBackground("#ff8040"),
+				{ kind: "color", r: 255, g: 128, b: 64 },
+				"lowercase hex key",
+			);
+			for (const bad of ["", "red", "#FFF", "#GGGGGG", "AUTO"])
+				check.throwsCode(
+					() => parsePixelizeKeyBackground(bad),
+					"INVALID_ARGUMENT",
+					bad,
+				);
+			check.equal(
+				parsePixelizeKeyTolerance(undefined),
+				16,
+				"default tolerance",
+			);
+			check.equal(parsePixelizeKeyTolerance("0"), 0, "zero tolerance");
+			check.equal(parsePixelizeKeyTolerance(64), 64, "max tolerance");
+			for (const bad of ["-1", "65", "1.5", "abc", ""])
+				check.throwsCode(
+					() => parsePixelizeKeyTolerance(bad),
+					"INVALID_ARGUMENT",
+					bad,
+				);
+			for (const bad of [65, -1, 1.5] as const)
+				check.throwsCode(
+					() => parsePixelizeKeyTolerance(bad),
+					"INVALID_ARGUMENT",
+					String(bad),
+				);
+			check.equal(parsePixelizeColors(undefined), undefined, "omitted colors");
+			check.equal(parsePixelizeColors("1"), 1, "min colors");
+			check.equal(parsePixelizeColors(4096), 4096, "max colors");
+			for (const bad of ["0", "4097", "1.5", "abc", ""])
+				check.throwsCode(
+					() => parsePixelizeColors(bad),
+					"INVALID_ARGUMENT",
+					bad,
+				);
+		},
+	},
+	{
+		name: "key background auto clears edge-connected near colors only",
+		run: (check) => {
+			function keyed(): PixelCanvas {
+				const canvas = createCanvas(8, 8);
+				const base = addLayer(canvas, { id: "base" });
+				fillRect(canvas, base.id, 0, 0, 7, 7, { r: 10, g: 20, b: 30, a: 255 });
+				// 4x4 subject ring encloses the pocket on all four sides.
+				fillRect(canvas, base.id, 2, 2, 5, 5, RED);
+				// Enclosed near-key pocket inside the subject: must survive.
+				setPixel(canvas, base.id, 3, 3, { r: 12, g: 22, b: 32, a: 255 });
+				// Edge-connected near-key pixel within tolerance 16.
+				setPixel(canvas, base.id, 0, 4, { r: 20, g: 20, b: 30, a: 255 });
+				return canvas;
+			}
+			const report = runPixelize(keyed(), {
+				size: "8",
+				preset: "generic",
+				keyBackground: "auto",
+			});
+			check.equal(
+				stageStatus(report, "background"),
+				"applied",
+				"keyed background applied under generic",
+			);
+			// The ring median is the backdrop color, so opaque content is the
+			// 2x2 red subject (one pocket pixel recolored by quantization is
+			// checked through alpha, which quantization never changes).
+			check.deepEqual(
+				alphaBBox(report.canvas, "base"),
+				{ x: 2, y: 2, width: 4, height: 4 },
+				"only the enclosed subject stays opaque",
+			);
+			check.equal(
+				getPixel(report.canvas, "base", 3, 3).a,
+				255,
+				"enclosed near-key pocket survives",
+			);
+			const reason =
+				report.stages.find((s) => s.stage === "background")?.reason ?? "";
+			check.ok(reason.includes("tolerance 16"), "reason names the tolerance");
+			// A tighter explicit-key run keeps the near edge pixel opaque.
+			const tight = runPixelize(keyed(), {
+				size: "8",
+				preset: "generic",
+				keyBackground: "#0A141E",
+				keyTolerance: 0,
+			});
+			check.equal(
+				getPixel(tight.canvas, "base", 0, 4).a,
+				255,
+				"zero tolerance keeps the near edge pixel",
+			);
+			const loose = runPixelize(keyed(), {
+				size: "8",
+				preset: "generic",
+				keyBackground: "#0A141E",
+				keyTolerance: 16,
+			});
+			check.equal(
+				getPixel(loose.canvas, "base", 0, 4).a,
+				0,
+				"default-sized tolerance clears the near edge pixel",
+			);
+		},
+	},
+	{
+		name: "key background without opaque ring stays not-needed",
+		run: (check) => {
+			const canvas = createCanvas(4, 4);
+			const base = addLayer(canvas, { id: "base" });
+			fillRect(canvas, base.id, 1, 1, 2, 2, RED);
+			const report = runPixelize(canvas, {
+				size: "4",
+				preset: "generic",
+				keyBackground: "auto",
+			});
+			check.equal(
+				stageStatus(report, "background"),
+				"not-needed",
+				"transparent ring gives no auto key",
+			);
+			check.equal(
+				getPixel(report.canvas, "base", 1, 1).a,
+				255,
+				"subject untouched",
+			);
+		},
+	},
+	{
+		name: "colors override caps the budget and omitted keeps the preset",
+		run: (check) => {
+			function colorful(): PixelCanvas {
+				const canvas = createCanvas(8, 8);
+				const base = addLayer(canvas, { id: "base" });
+				const palette: RGBA[] = [
+					{ r: 255, g: 0, b: 0, a: 255 },
+					{ r: 0, g: 255, b: 0, a: 255 },
+					{ r: 0, g: 0, b: 255, a: 255 },
+					{ r: 255, g: 255, b: 0, a: 255 },
+					{ r: 0, g: 255, b: 255, a: 255 },
+					{ r: 255, g: 0, b: 255, a: 255 },
+				];
+				for (let y = 0; y < 8; y += 1) {
+					for (let x = 0; x < 8; x += 1) {
+						setPixel(
+							canvas,
+							base.id,
+							x,
+							y,
+							palette[(x + y * 8) % palette.length] as RGBA,
+						);
+					}
+				}
+				return canvas;
+			}
+			const plain = runPixelize(colorful(), { size: "8", preset: "generic" });
+			check.equal(plain.colors, 32, "preset budget kept");
+			check.equal(plain.colorCount, 6, "six source colors kept");
+			const capped = runPixelize(colorful(), {
+				size: "8",
+				preset: "generic",
+				colors: 2,
+			});
+			check.equal(capped.colors, 2, "override reported");
+			check.ok(capped.colorCount <= 2, "override caps the palette");
+			const asString = runPixelize(colorful(), {
+				size: "8",
+				preset: "generic",
+				colors: "2",
+			});
+			check.deepEqual(
+				Array.from(
+					(asString.canvas.layers[0] as { pixels: Uint8Array }).pixels,
+				),
+				Array.from((capped.canvas.layers[0] as { pixels: Uint8Array }).pixels),
+				"CLI string form matches the numeric form",
+			);
+			check.throwsCode(
+				() =>
+					runPixelize(colorful(), {
+						size: "8",
+						preset: "generic",
+						colors: 0,
+					}),
+				"INVALID_ARGUMENT",
+				"zero colors rejected",
+			);
 		},
 	},
 ];

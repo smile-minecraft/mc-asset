@@ -1,7 +1,11 @@
 import { replaceLayerPixels } from "./canvas.ts";
 import { type CleanupClass, fixCleanup } from "./cleanup.ts";
 import { McAssetError } from "./errors.ts";
-import { quantizePixels } from "./quantizer.ts";
+import {
+	QUANTIZE_MAX_COLORS,
+	QUANTIZE_MIN_COLORS,
+	quantizePixels,
+} from "./quantizer.ts";
 import { crop, resize } from "./transform.ts";
 import type { PixelCanvas } from "./types.ts";
 import { checkResourceLimits, validateDimension } from "./validate.ts";
@@ -18,7 +22,9 @@ import { checkResourceLimits, validateDimension } from "./validate.ts";
  *   box (full-frame or fully transparent input stays as is).
  * - Background: when the outer ring carries one opaque color at 90 percent
  *   coverage or more, clear its four-connected region (alpha to 0, RGB
- *   kept verbatim).
+ *   kept verbatim). An explicit key background replaces that majority rule
+ *   with an integer Chebyshev tolerance flood-fill from the four edges;
+ *   without the new options the stage keeps its historical behavior.
  * - Subject: integer-shift every layer and mask so the remaining alpha>0
  *   box sits centered (no resampling).
  * - Edge: harden semi-transparent alpha against the preset threshold
@@ -270,9 +276,130 @@ export function describePixelizePreset(name: PixelizePresetName): string {
 	);
 }
 
+/** Default Chebyshev tolerance for explicit background keying. */
+export const PIXELIZE_DEFAULT_KEY_TOLERANCE = 16;
+
+/** Inclusive upper bound for the explicit key tolerance. */
+export const PIXELIZE_MAX_KEY_TOLERANCE = 64;
+
+/** Resolved background key: auto-detected or an explicit #RRGGBB color. */
+export type PixelizeKeyBackground =
+	| { kind: "auto" }
+	| { kind: "color"; r: number; g: number; b: number };
+
+/**
+ * Parse `--key-background`: `auto` samples the opaque outer ring, and
+ * `#RRGGBB` names the key color verbatim. Anything else is
+ * INVALID_ARGUMENT.
+ */
+export function parsePixelizeKeyBackground(
+	raw: string | undefined,
+): PixelizeKeyBackground | undefined {
+	if (raw === undefined) {
+		return undefined;
+	}
+	if (raw === "auto") {
+		return { kind: "auto" };
+	}
+	const match = /^#([0-9a-fA-F]{6})$/.exec(raw);
+	const digits = match?.[1];
+	if (digits === undefined) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--key-background must be "auto" or #RRGGBB, got "${raw}".`,
+			{ keyBackground: raw },
+		);
+	}
+	return {
+		kind: "color",
+		r: Number.parseInt(digits.slice(0, 2), 16),
+		g: Number.parseInt(digits.slice(2, 4), 16),
+		b: Number.parseInt(digits.slice(4, 6), 16),
+	};
+}
+
+/**
+ * Parse `--key-tolerance`: an integer in [0, 64]. Omitted means the
+ * default 16; anything else is INVALID_ARGUMENT.
+ */
+export function parsePixelizeKeyTolerance(
+	raw: string | number | undefined,
+): number {
+	if (raw === undefined) {
+		return PIXELIZE_DEFAULT_KEY_TOLERANCE;
+	}
+	let value: number;
+	if (typeof raw === "number") {
+		value = raw;
+	} else if (/^[0-9]+$/.test(raw)) {
+		value = Number(raw);
+	} else {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--key-tolerance must be an integer from 0 to ${PIXELIZE_MAX_KEY_TOLERANCE}, got "${raw}".`,
+			{ keyTolerance: raw },
+		);
+	}
+	if (
+		!Number.isInteger(value) ||
+		value < 0 ||
+		value > PIXELIZE_MAX_KEY_TOLERANCE
+	) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--key-tolerance must be an integer from 0 to ${PIXELIZE_MAX_KEY_TOLERANCE}, got "${String(raw)}".`,
+			{ keyTolerance: raw },
+		);
+	}
+	return value;
+}
+
+/**
+ * Parse `--colors`: override the preset color budget. Omitted keeps the
+ * preset budget; a value outside the quantizer range is
+ * INVALID_ARGUMENT.
+ */
+export function parsePixelizeColors(
+	raw: string | number | undefined,
+): number | undefined {
+	if (raw === undefined) {
+		return undefined;
+	}
+	let value: number;
+	if (typeof raw === "number") {
+		value = raw;
+	} else if (/^[0-9]+$/.test(raw)) {
+		value = Number(raw);
+	} else {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--colors must be an integer from ${QUANTIZE_MIN_COLORS} to ${QUANTIZE_MAX_COLORS}, got "${raw}".`,
+			{ colors: raw },
+		);
+	}
+	if (
+		!Number.isInteger(value) ||
+		value < QUANTIZE_MIN_COLORS ||
+		value > QUANTIZE_MAX_COLORS
+	) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`--colors must be an integer from ${QUANTIZE_MIN_COLORS} to ${QUANTIZE_MAX_COLORS}, got "${String(raw)}".`,
+			{ colors: raw },
+		);
+	}
+	return value;
+}
+
 export interface PixelizeOptions {
 	size: string | undefined;
 	preset: string | undefined;
+	/** Explicit background key; omitted keeps the preset behavior. */
+	keyBackground?: string | PixelizeKeyBackground | undefined;
+	/** Chebyshev key tolerance (0..64, default 16); only used with a key. */
+	keyTolerance?: string | number | undefined;
+	/** Color budget override; omitted keeps the preset budget. */
+	colors?: string | number | undefined;
 }
 
 export interface PixelizeReport {
@@ -527,6 +654,152 @@ function applyBackground(canvas: PixelCanvas): PixelizeStageState {
 	};
 }
 
+/**
+ * Explicit tolerance keying for the background stage. The key color is
+ * either named (#RRGGBB) or sampled as the median opaque outer-ring RGB:
+ * per channel, sort the ring values ascending and take the middle element
+ * (lower middle for even counts). Edge pixels whose integer Chebyshev
+ * distance to the key fits the tolerance seed a four-connected flood-fill
+ * from the four canvas edges; reached pixels clear to alpha 0 with RGB
+ * kept verbatim, so an enclosed key-colored pocket stays opaque. The
+ * fill runs per layer; no coverage gate applies.
+ */
+function applyKeyedBackground(
+	canvas: PixelCanvas,
+	key: PixelizeKeyBackground,
+	tolerance: number,
+): PixelizeStageState {
+	const width = canvas.width;
+	const height = canvas.height;
+	let cleared = 0;
+	let keyText = "";
+	for (const layer of canvas.layers) {
+		const pixels = layer.pixels;
+		let kr: number;
+		let kg: number;
+		let kb: number;
+		if (key.kind === "color") {
+			kr = key.r;
+			kg = key.g;
+			kb = key.b;
+		} else {
+			const reds: number[] = [];
+			const greens: number[] = [];
+			const blues: number[] = [];
+			const pushRing = (index: number) => {
+				const offset = index * 4;
+				if ((pixels[offset + 3] as number) === 255) {
+					reds.push(pixels[offset] as number);
+					greens.push(pixels[offset + 1] as number);
+					blues.push(pixels[offset + 2] as number);
+				}
+			};
+			// Ring pixels, each once: top and bottom rows, then the sides.
+			for (let x = 0; x < width; x += 1) {
+				pushRing(x);
+				pushRing((height - 1) * width + x);
+			}
+			for (let y = 1; y < height - 1; y += 1) {
+				pushRing(y * width);
+				pushRing(y * width + (width - 1));
+			}
+			if (reds.length === 0) {
+				continue;
+			}
+			const median = (values: number[]): number => {
+				values.sort((a, b) => a - b);
+				return values[(values.length - 1) >> 1] as number;
+			};
+			kr = median(reds);
+			kg = median(greens);
+			kb = median(blues);
+		}
+		keyText = `${kr},${kg},${kb}`;
+		const visited = new Uint8Array(width * height);
+		const stack: number[] = [];
+		const seed = (index: number) => {
+			if (visited[index] === 1) {
+				return;
+			}
+			visited[index] = 1;
+			const offset = index * 4;
+			if (
+				chebyshev(
+					pixels[offset] as number,
+					pixels[offset + 1] as number,
+					pixels[offset + 2] as number,
+					kr,
+					kg,
+					kb,
+				) <= tolerance
+			) {
+				stack.push(index);
+			}
+		};
+		for (let x = 0; x < width; x += 1) {
+			seed(x);
+			seed((height - 1) * width + x);
+		}
+		for (let y = 0; y < height; y += 1) {
+			seed(y * width);
+			seed(y * width + (width - 1));
+		}
+		while (stack.length > 0) {
+			const index = stack.pop() as number;
+			const offset = index * 4;
+			if ((pixels[offset + 3] as number) !== 0) {
+				pixels[offset + 3] = 0;
+				cleared += 1;
+			}
+			const x = index % width;
+			const y = Math.floor(index / width);
+			const visit = (next: number) => {
+				if (visited[next] === 1) {
+					return;
+				}
+				visited[next] = 1;
+				const nextOffset = next * 4;
+				if (
+					chebyshev(
+						pixels[nextOffset] as number,
+						pixels[nextOffset + 1] as number,
+						pixels[nextOffset + 2] as number,
+						kr,
+						kg,
+						kb,
+					) <= tolerance
+				) {
+					stack.push(next);
+				}
+			};
+			if (x > 0) {
+				visit(index - 1);
+			}
+			if (x < width - 1) {
+				visit(index + 1);
+			}
+			if (y > 0) {
+				visit(index - width);
+			}
+			if (y < height - 1) {
+				visit(index + width);
+			}
+		}
+	}
+	if (cleared === 0) {
+		return {
+			stage: "background",
+			status: "not-needed",
+			reason: "no edge-connected key pixels to clear",
+		};
+	}
+	return {
+		stage: "background",
+		status: "applied",
+		reason: `cleared ${cleared} keyed backdrop pixels (${keyText}) at tolerance ${tolerance}`,
+	};
+}
+
 /** Center the alpha>0 box with an integer shift (no resampling). */
 function applySubject(canvas: PixelCanvas): PixelizeStageState {
 	const box = contentBox(canvas);
@@ -718,6 +991,12 @@ export function runPixelize(
 	const { width, height } = parsePixelizeSize(options.size);
 	const presetName = parsePixelizePreset(options.preset);
 	const preset = PIXELIZE_PRESETS[presetName];
+	const keyBackground =
+		typeof options.keyBackground === "string"
+			? parsePixelizeKeyBackground(options.keyBackground)
+			: options.keyBackground;
+	const keyTolerance = parsePixelizeKeyTolerance(options.keyTolerance);
+	const colorBudget = parsePixelizeColors(options.colors) ?? preset.colors;
 	checkResourceLimits(
 		width,
 		height,
@@ -742,13 +1021,15 @@ export function runPixelize(
 	);
 	byStage.set(
 		"background",
-		preset.background
-			? applyBackground(canvas)
-			: {
-					stage: "background",
-					status: "disabled",
-					reason: `preset ${presetName} leaves background off`,
-				},
+		keyBackground !== undefined
+			? applyKeyedBackground(canvas, keyBackground, keyTolerance)
+			: preset.background
+				? applyBackground(canvas)
+				: {
+						stage: "background",
+						status: "disabled",
+						reason: `preset ${presetName} leaves background off`,
+					},
 	);
 	byStage.set(
 		"subject",
@@ -778,7 +1059,7 @@ export function runPixelize(
 	);
 	let colorCount = 0;
 	for (const layer of canvas.layers) {
-		const quantized = quantizePixels(layer.pixels, preset.colors);
+		const quantized = quantizePixels(layer.pixels, colorBudget);
 		replaceLayerPixels(canvas, layer.id, quantized.pixels);
 		if (quantized.colorCount > colorCount) {
 			colorCount = quantized.colorCount;
@@ -787,7 +1068,7 @@ export function runPixelize(
 	byStage.set("quantize", {
 		stage: "quantize",
 		status: "applied",
-		reason: `median-cut at ${preset.colors} colors, ${colorCount} kept`,
+		reason: `median-cut at ${colorBudget} colors, ${colorCount} kept`,
 	});
 	byStage.set(
 		"cluster",
@@ -828,7 +1109,7 @@ export function runPixelize(
 		preset: presetName,
 		width,
 		height,
-		colors: preset.colors,
+		colors: colorBudget,
 		colorCount,
 		nonStandardResolution: !isStandardPixelizeSize(width, height),
 	};

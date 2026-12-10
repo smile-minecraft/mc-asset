@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { comparePngCanvases } from "../../src/analyze/compare.ts";
+import {
+	comparePngCanvases,
+	compareReferenceCanvases,
+} from "../../src/analyze/compare.ts";
 import {
 	type CompareCliOptions,
 	runCompare,
@@ -22,7 +25,10 @@ import {
 	replaceLayerPixels,
 } from "../../src/core/canvas.ts";
 import { decodePng, encodePng } from "../../src/io/png.ts";
-import { handleCompareAssets } from "../../src/mcp/handlers.ts";
+import {
+	handleCompareAssets,
+	handlePixelizeAsset,
+} from "../../src/mcp/handlers.ts";
 import { captureQuantizeStreams } from "./quantize-palette-cases.ts";
 
 function canvas(width: number, height: number, bytes?: number[], id = "base") {
@@ -355,6 +361,271 @@ export const COMPARE_CASES = [
 					assert.equal(r.isError, true);
 				}
 			});
+		},
+	},
+	{
+		name: "reference mode aligns different sizes with integer IoU permille",
+		run() {
+			function bottomRow() {
+				const c = canvas(4, 4);
+				const px = required(c.layers[0]).pixels;
+				px.set([0, 0, 0, 255], 0);
+				px.set([0, 0, 0, 255], 4);
+				px.set([0, 0, 0, 255], 8);
+				px.set([0, 0, 0, 255], 12);
+				return c;
+			}
+			const reference = bottomRow();
+			const candidate = canvas(
+				2,
+				2,
+				[0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0],
+			);
+			const result = compareReferenceCanvases(reference, candidate);
+			assert.equal(result.report.mode, "reference");
+			assert.equal(result.report.width, 2);
+			assert.equal(result.report.referenceWidth, 4);
+			assert.equal(result.report.candidateWidth, 2);
+			assert.equal(result.report.intersectionPixels, 2);
+			assert.equal(result.report.unionPixels, 2);
+			assert.equal(result.report.referenceOnlyPixels, 0);
+			assert.equal(result.report.candidateOnlyPixels, 0);
+			assert.equal(result.report.silhouetteIouPermille, 1000);
+			assert.equal(result.image, undefined);
+		},
+	},
+	{
+		name: "reference mode counts partial overlap and empty unions",
+		run() {
+			const reference = canvas(
+				2,
+				2,
+				[0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0],
+			);
+			const candidate = canvas(
+				2,
+				2,
+				[0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0],
+			);
+			const partial = compareReferenceCanvases(reference, candidate).report;
+			assert.equal(partial.intersectionPixels, 1);
+			assert.equal(partial.unionPixels, 3);
+			assert.equal(partial.referenceOnlyPixels, 1);
+			assert.equal(partial.candidateOnlyPixels, 1);
+			assert.equal(partial.silhouetteIouPermille, 333);
+			const empty = compareReferenceCanvases(canvas(2, 2), canvas(2, 2)).report;
+			assert.equal(empty.unionPixels, 0);
+			assert.equal(empty.silhouetteIouPermille, 0);
+		},
+	},
+	{
+		name: "reference background key auto removes the flat backdrop",
+		run() {
+			function backdrop() {
+				const c = canvas(4, 4);
+				const px = required(c.layers[0]).pixels;
+				for (let i = 0; i < px.length; i += 4) {
+					px[i] = 240;
+					px[i + 1] = 240;
+					px[i + 2] = 240;
+					px[i + 3] = 255;
+				}
+				px.set([255, 0, 0, 255], (2 * 4 + 2) * 4);
+				return c;
+			}
+			const candidate = canvas(4, 4);
+			required(candidate.layers[0]).pixels.set([0, 0, 0, 255], (2 * 4 + 2) * 4);
+			const keyed = compareReferenceCanvases(backdrop(), candidate, {
+				backgroundKey: "auto",
+			}).report;
+			assert.equal(keyed.intersectionPixels, 1);
+			assert.equal(keyed.unionPixels, 1);
+			assert.equal(keyed.silhouetteIouPermille, 1000);
+			const named = compareReferenceCanvases(backdrop(), candidate, {
+				backgroundKey: "#F0F0F0",
+				backgroundKeyTolerance: 0,
+			}).report;
+			assert.equal(named.silhouetteIouPermille, 1000);
+			const unkeyed = compareReferenceCanvases(backdrop(), candidate).report;
+			assert.equal(unkeyed.unionPixels, 16);
+			assert.throws(
+				() =>
+					compareReferenceCanvases(backdrop(), candidate, {
+						backgroundKey: "red",
+					}),
+				/INVALID_ARGUMENT/,
+			);
+			assert.throws(
+				() =>
+					compareReferenceCanvases(backdrop(), candidate, {
+						backgroundKeyTolerance: 65,
+					}),
+				/INVALID_ARGUMENT/,
+			);
+		},
+	},
+	{
+		name: "reference overlay and side-by-side visuals are exact",
+		run() {
+			const reference = canvas(
+				2,
+				2,
+				[0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0],
+			);
+			const candidate = canvas(
+				2,
+				2,
+				[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 255],
+			);
+			const overlay = compareReferenceCanvases(reference, candidate, {
+				image: "overlay",
+			});
+			assert.deepEqual(
+				Array.from(required(required(overlay.image).layers[0]).pixels),
+				[255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255],
+			);
+			const side = compareReferenceCanvases(reference, candidate, {
+				image: "side-by-side",
+			});
+			assert.equal(required(side.image).width, 5);
+			assert.equal(required(side.image).height, 2);
+			assert.deepEqual(
+				Array.from(required(required(side.image).layers[0]).pixels.slice(0, 8)),
+				[0, 0, 0, 255, 0, 0, 0, 255],
+			);
+			const exact = compareReferenceCanvases(reference, candidate, {
+				image: "overlay",
+			});
+			assert.deepEqual(exact.report, overlay.report);
+			assert.throws(
+				() =>
+					compareReferenceCanvases(reference, candidate, {
+						image: "overlay",
+						scale: 17,
+					}),
+				/INVALID_ARGUMENT/,
+			);
+		},
+	},
+	{
+		name: "reference CLI and MCP agree across sizes and guard outputs",
+		async run() {
+			const root = await mkdtemp(join(tmpdir(), "compare-ref-"));
+			const referencePath = join(root, "reference.png");
+			const candidatePath = join(root, "candidate.png");
+			try {
+				const reference = canvas(4, 4);
+				const refPx = required(reference.layers[0]).pixels;
+				refPx.set([0, 0, 0, 255], 0);
+				refPx.set([0, 0, 0, 255], 4);
+				refPx.set([0, 0, 0, 255], 8);
+				refPx.set([0, 0, 0, 255], 12);
+				const candidate = canvas(
+					2,
+					2,
+					[0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0],
+				);
+				await writeFile(referencePath, encodePng(reference));
+				await writeFile(candidatePath, encodePng(candidate));
+				const viaCli = await cli(referencePath, candidatePath, {
+					mode: "reference",
+				});
+				assert.equal(viaCli.code, 0);
+				const cliReport = JSON.parse(Buffer.from(viaCli.out).toString()).result;
+				assert.equal(cliReport.mode, "reference");
+				assert.equal(cliReport.silhouetteIouPermille, 1000);
+				const viaMcp = await handleCompareAssets({
+					beforePath: referencePath,
+					afterPath: candidatePath,
+					mode: "reference",
+				});
+				const text = required(viaMcp.content[0]);
+				assert.equal(text.type, "text");
+				const mcpReport = JSON.parse(text.type === "text" ? text.text : "null");
+				assert.deepEqual(mcpReport, cliReport);
+				const overlayPath = join(root, "overlay.png");
+				const written = await cli(referencePath, candidatePath, {
+					mode: "reference",
+					image: "side-by-side",
+					output: overlayPath,
+				});
+				assert.equal(written.code, 0);
+				const overlay = decodePng(
+					new Uint8Array(await readFile(overlayPath)),
+				).canvas;
+				assert.equal(overlay.width, 5);
+				const refused = await cli(referencePath, candidatePath, {
+					mode: "reference",
+					output: overlayPath,
+				});
+				assert.notEqual(refused.code, 0);
+				const badMode = await cli(referencePath, candidatePath, {
+					mode: "bogus",
+				});
+				assert.notEqual(badMode.code, 0);
+				assert.match(
+					badMode.err + Buffer.from(badMode.out).toString(),
+					/INVALID_ARGUMENT/,
+				);
+				const keyedCli = await cli(referencePath, candidatePath, {
+					mode: "reference",
+					backgroundKey: "auto",
+				});
+				assert.equal(keyedCli.code, 0);
+			} finally {
+				await rm(root, { recursive: true, force: true });
+			}
+		},
+	},
+	{
+		name: "pixelize MCP forwards key background and color override",
+		async run() {
+			const root = await mkdtemp(join(tmpdir(), "pixelize-mcp-key-"));
+			try {
+				const input = join(root, "reference.png");
+				const c = canvas(8, 8);
+				const px = required(c.layers[0]).pixels;
+				for (let i = 0; i < px.length; i += 4) {
+					px[i] = 10;
+					px[i + 1] = 20;
+					px[i + 2] = 30;
+					px[i + 3] = 255;
+				}
+				px.set([255, 0, 0, 255], (4 * 8 + 4) * 4);
+				await writeFile(input, encodePng(c));
+				const plain = await handlePixelizeAsset({
+					inputPath: input,
+					size: "8",
+					preset: "generic",
+				});
+				assert.equal(plain.isError, undefined);
+				const keyed = await handlePixelizeAsset({
+					inputPath: input,
+					size: "8",
+					preset: "generic",
+					keyBackground: "auto",
+					colors: 1,
+				});
+				assert.equal(keyed.isError, undefined);
+				const keyedText = required(keyed.content[0]);
+				const keyedReport = JSON.parse(
+					keyedText.type === "text" ? keyedText.text : "null",
+				);
+				assert.equal(keyedReport.colors, 1);
+				const stage = (
+					keyedReport.stages as { stage: string; status: string }[]
+				).find((s) => s.stage === "background");
+				assert.equal(stage?.status, "applied");
+				const bad = await handlePixelizeAsset({
+					inputPath: input,
+					size: "8",
+					preset: "generic",
+					keyBackground: "red",
+				});
+				assert.equal(bad.isError, true);
+			} finally {
+				await rm(root, { recursive: true, force: true });
+			}
 		},
 	},
 ];

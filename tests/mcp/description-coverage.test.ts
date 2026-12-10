@@ -67,6 +67,7 @@ const MODE_TOOLS = [
 	"inspect_asset",
 	"style_asset",
 	"pack_asset",
+	"compare_assets",
 ] as const satisfies readonly McpToolName[];
 
 describe("MCP tool description coverage", () => {

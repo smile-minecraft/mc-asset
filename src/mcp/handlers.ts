@@ -33,7 +33,11 @@ import { generateParticleAsset } from "../cli/cmd-particle.ts";
 import { resolveStyleFamilyRamps } from "../cli/cmd-recolor.ts";
 import { writeStyleFile, writeStylePalette } from "../cli/cmd-style.ts";
 import { expandVariantName } from "../cli/cmd-variant.ts";
-import { prepareCompare, writeCompare } from "../cli/compare-request.ts";
+import {
+	prepareCompare,
+	prepareReferenceCompare,
+	writeCompare,
+} from "../cli/compare-request.ts";
 import { atomicWriteFile } from "../cli/filesystem.ts";
 import { parseGridFile } from "../cli/grid.ts";
 import {
@@ -473,6 +477,9 @@ export async function handlePixelizeAsset(
 		const report = runPixelize(loaded.canvas, {
 			size: args.size,
 			preset: args.preset,
+			keyBackground: args.keyBackground,
+			keyTolerance: args.keyTolerance,
+			colors: args.colors,
 		});
 		if (report.nonStandardResolution) {
 			warnings.push({
@@ -3563,7 +3570,10 @@ export {
 
 export async function handleCompareAssets(args: CompareAssetsInput) {
 	try {
-		const prepared = await prepareCompare(args);
+		const prepared =
+			args.mode === "reference"
+				? await prepareReferenceCompare(args)
+				: await prepareCompare(args);
 		await writeCompare(args, prepared);
 		const result = textResult({ ...prepared.report });
 		if (prepared.png !== undefined && args.outputPath === undefined) {
