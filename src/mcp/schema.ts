@@ -1192,6 +1192,12 @@ export const TOOL_INPUT_SCHEMAS = {
 		...outputPolicyFields,
 	},
 	cleanup_asset: {
+		reportOnly: z
+			.boolean()
+			.optional()
+			.describe(
+				"Detection only: return detected/fixed counts with no image or file writes. Conflicts with fix, outputPngPath, outputMcpxPath, force, and mkdir.",
+			),
 		inputPath: z
 			.string()
 			.min(1)
