@@ -1,4 +1,5 @@
 import { test } from "bun:test";
 import { cleanupReportMcpCases } from "./cleanup-report-cases.ts";
 
-for (const cleanupCase of cleanupReportMcpCases) test(cleanupCase.name, cleanupCase.run);
+for (const cleanupCase of cleanupReportMcpCases)
+	test(cleanupCase.name, cleanupCase.run);

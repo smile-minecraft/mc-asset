@@ -4,14 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLEANUP_CLASSES } from "../../src/core/cleanup.ts";
 import {
-	handleCleanupAsset,
 	type CleanupAssetInput,
+	handleCleanupAsset,
 	type McpTextResult,
 } from "../../src/mcp/handlers.ts";
-import {
-	MCP_TOOL_NAMES,
-	TOOL_INPUT_SCHEMAS,
-} from "../../src/mcp/schema.ts";
+import { MCP_TOOL_NAMES, TOOL_INPUT_SCHEMAS } from "../../src/mcp/schema.ts";
 
 const PNG_INPUT = join("tests", "cli", "fixtures", "px-8x8.png");
 
@@ -53,12 +50,21 @@ function assertCountShape(value: unknown, label: string): void {
 		label + " must key every cleanup class",
 	);
 	for (const name of CLEANUP_CLASSES) {
-		assert.equal(typeof record[name], "number", label + "." + name + " must be a number");
-		assert.ok((record[name] as number) >= 0, label + "." + name + " must be non-negative");
+		assert.equal(
+			typeof record[name],
+			"number",
+			label + "." + name + " must be a number",
+		);
+		assert.ok(
+			(record[name] as number) >= 0,
+			label + "." + name + " must be non-negative",
+		);
 	}
 }
 
-async function withInput<T>(run: (dir: string, input: string) => Promise<T>): Promise<T> {
+async function withInput<T>(
+	run: (dir: string, input: string) => Promise<T>,
+): Promise<T> {
 	const dir = await mkdtemp(join(tmpdir(), "mc-asset-cleanup-mcp-"));
 	try {
 		const input = join(dir, "input.png");
@@ -110,14 +116,14 @@ export const cleanupReportMcpCases = [
 				assert.equal(body.output, undefined);
 				assert.equal(body.source, undefined);
 				assert.equal(
-				result.content.some((block) => block.type === "image"),
-				false,
-				"reportOnly must not return an image block",
-			);
+					result.content.some((block) => block.type === "image"),
+					false,
+					"reportOnly must not return an image block",
+				);
 				assert.equal(
 					Object.hasOwn(body, "mcpxText"),
 					false,
-				"reportOnly must not embed mcpx text",
+					"reportOnly must not embed mcpx text",
 				);
 				assert.deepEqual((await readdir(dir)).sort(), before);
 			});
@@ -132,8 +138,8 @@ export const cleanupReportMcpCases = [
 				assertCountShape(body.detected, "detected");
 				assert.equal(
 					result.content.some((block) => block.type === "image"),
-				true,
-				"legacy calls must keep returning an image block",
+					true,
+					"legacy calls must keep returning an image block",
 				);
 			});
 		},
@@ -149,14 +155,17 @@ export const cleanupReportMcpCases = [
 				expectOk(result);
 				assert.equal(
 					result.content.some((block) => block.type === "image"),
-				true,
-				"reportOnly false must keep returning an image block",
+					true,
+					"reportOnly false must keep returning an image block",
 				);
 			});
 		},
 	},
 	...writeSideConflicts.map((conflict) => ({
-		name: "cleanup_asset reportOnly rejects " + conflict.name + " with ARGUMENT_CONFLICT",
+		name:
+			"cleanup_asset reportOnly rejects " +
+			conflict.name +
+			" with ARGUMENT_CONFLICT",
 		async run() {
 			await withInput(async (dir, input) => {
 				const before = (await readdir(dir)).sort();

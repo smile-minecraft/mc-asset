@@ -136,14 +136,14 @@ export async function runCleanup(
 		const targets = reportOnly
 			? { pngStdout: false, pngFiles: [], mcpxFiles: [] }
 			: resolveArtifactTargets({
-			command: inPlaceKind,
-			output: options.output,
-			stdout: options.stdout,
-			source: options.source,
-			force: options.force,
-			inPlace: options.inPlace,
-			inputPath,
-		});
+					command: inPlaceKind,
+					output: options.output,
+					stdout: options.stdout,
+					source: options.source,
+					force: options.force,
+					inPlace: options.inPlace,
+					inputPath,
+				});
 		if (options.output !== undefined && options.output !== "") {
 			assertMinecraftOutputPath(profile, options.output);
 		}
@@ -226,7 +226,11 @@ export async function runCleanup(
 				);
 				const counts = CLEANUP_CLASSES.map(
 					(name) =>
-						name + " detected=" + String(detected[name]) + " fixed=" + String(fixed[name]),
+						name +
+						" detected=" +
+						String(detected[name]) +
+						" fixed=" +
+						String(fixed[name]),
 				).join(" ");
 				emitLog(
 					"ok cleanup report profile=" +
@@ -258,7 +262,9 @@ export async function runCleanup(
 						detected,
 						fixed,
 						modifiedPixels,
-						...(selection.kind !== "all" ? { selection: options.selection } : {}),
+						...(selection.kind !== "all"
+							? { selection: options.selection }
+							: {}),
 					},
 				});
 			}

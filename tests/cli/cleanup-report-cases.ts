@@ -3,8 +3,8 @@ import { Buffer } from "node:buffer";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCleanup } from "../../src/cli/cmd-cleanup.ts";
 import type { OutputStreams } from "../../src/cli/channels.ts";
+import { runCleanup } from "../../src/cli/cmd-cleanup.ts";
 import { CLEANUP_CLASSES } from "../../src/core/cleanup.ts";
 import { runCliInProcess } from "../support/cli-runner.ts";
 
@@ -57,12 +57,19 @@ function assertCountShape(value: unknown, label: string): void {
 		label + " must key every cleanup class",
 	);
 	for (const name of CLEANUP_CLASSES) {
-		assert.equal(typeof record[name], "number", label + "." + name + " must be a number");
+		assert.equal(
+			typeof record[name],
+			"number",
+			label + "." + name + " must be a number",
+		);
 		assert.ok(
 			Number.isInteger(record[name] as number),
 			label + "." + name + " must be an integer",
 		);
-		assert.ok((record[name] as number) >= 0, label + "." + name + " must be non-negative");
+		assert.ok(
+			(record[name] as number) >= 0,
+			label + "." + name + " must be non-negative",
+		);
 	}
 }
 
@@ -85,9 +92,20 @@ export const cleanupReportCliCases = [
 				const input = join(dir, "input.png");
 				await writeFile(input, await readFile(PNG_INPUT));
 				const before = (await readdir(dir)).sort();
-				const result = await runCliInProcess(["cleanup", input, "--report", "--json"]);
-				assert.equal(result.code, 0, Buffer.from(result.stdout).toString("utf-8") + result.stderr);
-				const envelope = JSON.parse(Buffer.from(result.stdout).toString("utf-8")) as {
+				const result = await runCliInProcess([
+					"cleanup",
+					input,
+					"--report",
+					"--json",
+				]);
+				assert.equal(
+					result.code,
+					0,
+					Buffer.from(result.stdout).toString("utf-8") + result.stderr,
+				);
+				const envelope = JSON.parse(
+					Buffer.from(result.stdout).toString("utf-8"),
+				) as {
 					success: boolean;
 					result: {
 						command: string;
@@ -124,7 +142,8 @@ export const cleanupReportCliCases = [
 				const before = (await readdir(dir)).sort();
 				const result = await runCliInProcess(["cleanup", input, "--report"]);
 				assert.equal(result.code, 0, result.stderr);
-				const text = Buffer.from(result.stdout).toString("utf-8") + result.stderr;
+				const text =
+					Buffer.from(result.stdout).toString("utf-8") + result.stderr;
 				assert.match(text, /ok cleanup report/);
 				assert.match(text, /detected=\d+/);
 				assert.match(text, /fixed=\d+/);
