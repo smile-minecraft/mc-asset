@@ -1042,6 +1042,18 @@ Examples:
 			"--baseline <path>",
 			"Baseline member; defaults to the first input.",
 		)
+		.option(
+			"--mode <mode>",
+			"Audit mode: family (default) or distinct (duplicate silhouette detection).",
+		)
+		.option(
+			"--max-overlap <permille>",
+			"Distinct-only maximum silhouette IoU permille in 1..1000 (default 950).",
+		)
+		.option(
+			"--first-frame",
+			"Distinct-only: compare only the leading square frame of animation strips.",
+		)
 		.action(
 			async (paths: string[], options: StyleOptions, command: Command) => {
 				const globals = command.optsWithGlobals<{ json?: boolean }>();
@@ -1771,9 +1783,19 @@ Examples:
 			process.exitCode = code;
 		});
 	animate
-		.command("validate")
-		.description("Read-only geometry check of a frames directory.")
+		.command("validate [sheet]")
+		.description(
+			"Read-only geometry check of a frames directory or a sheet plus mcmeta.",
+		)
 		.option("--frames-dir <dir>", "Frames directory (one .mcpx per frame).")
+		.option(
+			"--frame-size <size>",
+			"Sheet frame size N or WxH; inferred from --mcmeta or square division when omitted.",
+		)
+		.option(
+			"--deltas",
+			"Report adjacent frame changed-pixel counts and the loop seam delta.",
+		)
 		.option(
 			"--mcmeta <path>",
 			"Explicit mcmeta path for the frame correspondence check; a sibling file is never derived.",
@@ -1787,17 +1809,23 @@ Examples:
 			"--profile <name>",
 			"Asset profile (generic, minecraft:item, minecraft:block, minecraft:gui, minecraft:particle).",
 		)
-		.action(async (options: AnimateOptions, command: Command) => {
-			const globals = command.optsWithGlobals<{ json?: boolean }>();
-			const code = await runAnimate(
-				"validate",
-				undefined,
-				options,
-				globals.json === true,
-				realStreams(),
-			);
-			process.exitCode = code;
-		});
+		.action(
+			async (
+				sheet: string | undefined,
+				options: AnimateOptions,
+				command: Command,
+			) => {
+				const globals = command.optsWithGlobals<{ json?: boolean }>();
+				const code = await runAnimate(
+					"validate",
+					sheet,
+					options,
+					globals.json === true,
+					realStreams(),
+				);
+				process.exitCode = code;
+			},
+		);
 	animate
 		.command("preview [sheet]")
 		.description(
@@ -1905,7 +1933,18 @@ Examples:
 		.description(
 			"Inspect structure or the composited view of an image or .mcpx source (read-only, no artifact files).",
 		)
-		.option("--mode <mode>", 'Inspect mode: "structure" (default) or "view".')
+		.option(
+			"--mode <mode>",
+			'Inspect mode: "structure" (default), "view", or "symmetry".',
+		)
+		.option(
+			"--axis <axis>",
+			"Symmetry-only axis: anti-diagonal, diagonal, vertical (default), horizontal, or radial.",
+		)
+		.option(
+			"--first-frame",
+			"Symmetry-only: measure the leading square frame of an animation strip.",
+		)
 		.option(
 			"--crop <scope>",
 			"View-only crop scope (rect:<x>,<y>,<w>,<h>, region:<id>, alpha:, color:, connected:, or a JSON expression starting with {).",

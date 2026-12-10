@@ -5,6 +5,7 @@ import {
 	type InspectLayerEntry,
 	type InspectRegionEntry,
 	inspectStructure,
+	inspectSymmetry,
 	normalizeFeedbackRequest,
 	normalizeSelectionInput,
 	renderInspectView,
@@ -84,6 +85,95 @@ function fillCanvas(
 	}
 	return canvas;
 }
+
+const SYMMETRY_CASES: InspectCase[] = [
+	{
+		name: "symmetry vertical: mirrored opaque mask is fully symmetric regardless of color",
+		run: (check) => {
+			const c = fillCanvas(4, 4, clear());
+			setPixel(c, "base", 0, 0, red());
+			setPixel(c, "base", 3, 0, { r: 0, g: 255, b: 0, a: 255 });
+			setPixel(c, "base", 0, 1, red());
+			setPixel(c, "base", 3, 1, red());
+			const r = inspectSymmetry(c, { axis: "vertical" });
+			check.equal(r.mode, "symmetry");
+			check.equal(r.axis, "vertical");
+			check.equal(r.opaquePixels, 4);
+			check.equal(r.matchedPixels, 4);
+			check.equal(r.asymmetricPixels, 0);
+			check.equal(r.symmetryPermille, 1000);
+		},
+	},
+	{
+		name: "symmetry vertical: one missing mirror drops permille by integer division",
+		run: (check) => {
+			const c = fillCanvas(4, 4, clear());
+			setPixel(c, "base", 0, 0, red());
+			setPixel(c, "base", 3, 0, red());
+			setPixel(c, "base", 0, 1, red());
+			const r = inspectSymmetry(c, { axis: "vertical" });
+			check.equal(r.opaquePixels, 3);
+			check.equal(r.matchedPixels, 2);
+			check.equal(r.asymmetricPixels, 1);
+			check.equal(r.symmetryPermille, 666);
+		},
+	},
+	{
+		name: "symmetry horizontal diagonal anti-diagonal radial mirrors",
+		run: (check) => {
+			const c = fillCanvas(2, 2, clear());
+			setPixel(c, "base", 0, 0, red());
+			setPixel(c, "base", 0, 1, red());
+			check.equal(
+				inspectSymmetry(c, { axis: "horizontal" }).symmetryPermille,
+				1000,
+			);
+			const d = fillCanvas(2, 2, clear());
+			setPixel(d, "base", 1, 0, red());
+			setPixel(d, "base", 0, 1, red());
+			check.equal(
+				inspectSymmetry(d, { axis: "diagonal" }).symmetryPermille,
+				1000,
+			);
+			check.equal(
+				inspectSymmetry(d, { axis: "anti-diagonal" }).symmetryPermille,
+				1000,
+			);
+			check.equal(
+				inspectSymmetry(d, { axis: "radial" }).symmetryPermille,
+				1000,
+			);
+		},
+	},
+	{
+		name: "symmetry firstFrame measures only the leading square frame",
+		run: (check) => {
+			const c = fillCanvas(2, 4, clear());
+			setPixel(c, "base", 0, 0, red());
+			setPixel(c, "base", 1, 0, red());
+			setPixel(c, "base", 0, 3, red());
+			const first = inspectSymmetry(c, { axis: "vertical", firstFrame: true });
+			check.equal(first.height, 2);
+			check.equal(first.opaquePixels, 2);
+			check.equal(first.symmetryPermille, 1000);
+			check.equal(
+				inspectSymmetry(c, { axis: "vertical" }).symmetryPermille,
+				666,
+			);
+		},
+	},
+	{
+		name: "symmetry rejects an unknown axis",
+		run: (check) => {
+			check.equal(
+				codeOf(() =>
+					inspectSymmetry(fillCanvas(2, 2, clear()), { axis: "diagonal-x" }),
+				),
+				"INVALID_ARGUMENT",
+			);
+		},
+	},
+];
 
 export const INSPECT_CASES: InspectCase[] = [
 	{
@@ -900,3 +990,4 @@ export const INSPECT_CASES: InspectCase[] = [
 		},
 	},
 ];
+INSPECT_CASES.push(...SYMMETRY_CASES);

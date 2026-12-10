@@ -16,6 +16,7 @@ import type { RGBA } from "../../src/core/types.ts";
 import { decodePng, encodePng, flattenCanvas } from "../../src/io/png.ts";
 import { handleStyleAsset } from "../../src/mcp/handlers.ts";
 import { parseMcpx } from "../../src/mcpx/index.ts";
+import { auditDistinctSilhouettes } from "../../src/style/audit.ts";
 import { buildPaletteMcpx } from "../../src/style/export-palette.ts";
 import { resolveStyle } from "../../src/style/load.ts";
 import { listStylePresets } from "../../src/style/presets.ts";
@@ -299,6 +300,91 @@ const SANDSTONE_RAMP = {
 	light: "#A98355",
 	highlight: "#C9A472",
 };
+
+function maskCanvas(
+	w: number,
+	h: number,
+	pts: [number, number][],
+	color: RGBA = { r: 255, g: 0, b: 0, a: 255 },
+): import("../../src/core/types.ts").PixelCanvas {
+	const c = createCanvas(w, h);
+	const l = addLayer(c, { id: "base" });
+	const px = new Uint8Array(w * h * 4);
+	for (const [x, y] of pts) {
+		const o = (y * w + x) * 4;
+		px[o] = color.r;
+		px[o + 1] = color.g;
+		px[o + 2] = color.b;
+		px[o + 3] = color.a;
+	}
+	replaceLayerPixels(c, l.id, px);
+	return c;
+}
+const DISTINCT_CASES: StyleCase[] = [
+	{
+		name: "distinct audit flags identical silhouettes regardless of color",
+		run() {
+			const a = maskCanvas(4, 4, [
+				[0, 0],
+				[1, 0],
+			]);
+			const b = maskCanvas(
+				4,
+				4,
+				[
+					[0, 0],
+					[1, 0],
+				],
+				{ r: 0, g: 255, b: 0, a: 255 },
+			);
+			const r = auditDistinctSilhouettes({
+				inputs: [a, b],
+				names: ["a.png", "b.png"],
+			});
+			assert.equal(r.pairs[0]?.overlapPermille, 1000);
+			assert.equal(r.duplicatePairs.length, 1);
+			assert.equal(r.findings[0]?.code, "STYLE_DUPLICATE_SILHOUETTE");
+		},
+	},
+	{
+		name: "distinct audit respects max overlap and skips incomparable sizes",
+		run() {
+			const a = maskCanvas(4, 4, [[0, 0]]);
+			const b = maskCanvas(4, 4, [[1, 0]]);
+			const c = maskCanvas(2, 2, [[0, 0]]);
+			const r = auditDistinctSilhouettes({
+				inputs: [a, b, c],
+				names: ["a.png", "b.png", "c.png"],
+				maxOverlapPermille: 500,
+			});
+			assert.equal(r.duplicatePairs.length, 0);
+			assert.equal(r.pairs.find((p) => !p.comparable)?.comparable, false);
+		},
+	},
+	{
+		name: "distinct audit custom threshold flags near-duplicates",
+		run() {
+			const a = maskCanvas(4, 4, [
+				[0, 0],
+				[1, 0],
+				[2, 0],
+			]);
+			const b = maskCanvas(4, 4, [
+				[0, 0],
+				[1, 0],
+				[2, 0],
+				[3, 0],
+			]);
+			const r = auditDistinctSilhouettes({
+				inputs: [a, b],
+				names: ["a.png", "b.png"],
+				maxOverlapPermille: 700,
+			});
+			assert.equal(r.pairs[0]?.overlapPermille, 750);
+			assert.equal(r.duplicatePairs.length, 1);
+		},
+	},
+];
 
 export const STYLE_CASES: StyleCase[] = [
 	{
@@ -1202,3 +1288,4 @@ export const STYLE_CASES: StyleCase[] = [
 		},
 	},
 ];
+STYLE_CASES.push(...DISTINCT_CASES);

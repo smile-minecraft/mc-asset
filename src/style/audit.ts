@@ -32,6 +32,111 @@ export interface FamilyAuditReport {
 	readonly findings: readonly { code: string; message: string }[];
 }
 
+export type DistinctAuditMode = "distinct";
+export interface DistinctPairOverlap {
+	readonly left: string;
+	readonly right: string;
+	readonly overlapPermille: number;
+	readonly comparable: boolean;
+}
+export interface DistinctAuditReport {
+	readonly mode: "distinct";
+	readonly maxOverlapPermille: number;
+	readonly sizes: Readonly<Record<string, { width: number; height: number }>>;
+	readonly pairs: readonly DistinctPairOverlap[];
+	readonly duplicatePairs: readonly DistinctPairOverlap[];
+	readonly findings: readonly { code: string; message: string }[];
+}
+export const STYLE_DISTINCT_DEFAULT_MAX_OVERLAP_PERMILLE = 950;
+export function parseDistinctMaxOverlap(
+	raw: number | string | undefined,
+): number {
+	const value =
+		raw === undefined || raw === ""
+			? STYLE_DISTINCT_DEFAULT_MAX_OVERLAP_PERMILLE
+			: typeof raw === "number"
+				? raw
+				: Number(raw);
+	if (!Number.isInteger(value) || value < 1 || value > 1000)
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"style audit --mode distinct --max-overlap must be an integer in 1..1000.",
+			{ maxOverlap: raw },
+		);
+	return value;
+}
+function maskAt(canvas: PixelCanvas, x: number, y: number): boolean {
+	const pixels = canvas.layers[0]?.pixels;
+	if (pixels === undefined) return false;
+	return (pixels[(y * canvas.width + x) * 4 + 3] as number) > 0;
+}
+export function auditDistinctSilhouettes(input: {
+	readonly inputs: readonly PixelCanvas[];
+	readonly names: readonly string[];
+	readonly maxOverlapPermille?: number | undefined;
+}): DistinctAuditReport {
+	const { inputs, names } = input;
+	if (inputs.length < 2)
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"Distinct audit requires at least two inputs.",
+		);
+	if (inputs.length > 256)
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"Distinct audit accepts at most 256 inputs.",
+		);
+	const maxOverlapPermille = parseDistinctMaxOverlap(input.maxOverlapPermille);
+	const sizes: Record<string, { width: number; height: number }> = {};
+	for (let i = 0; i < inputs.length; i += 1) {
+		const c = inputs[i] as PixelCanvas;
+		sizes[names[i] as string] = { width: c.width, height: c.height };
+	}
+	const pairs: DistinctPairOverlap[] = [];
+	for (let i = 0; i < inputs.length; i += 1)
+		for (let j = i + 1; j < inputs.length; j += 1) {
+			const a = inputs[i] as PixelCanvas;
+			const b = inputs[j] as PixelCanvas;
+			let overlapPermille = 0;
+			let comparable = false;
+			if (a.width === b.width && a.height === b.height) {
+				comparable = true;
+				let intersection = 0;
+				let union = 0;
+				for (let y = 0; y < a.height; y += 1)
+					for (let x = 0; x < a.width; x += 1) {
+						const lo = maskAt(a, x, y);
+						const ro = maskAt(b, x, y);
+						if (lo && ro) intersection += 1;
+						if (lo || ro) union += 1;
+					}
+				overlapPermille =
+					union === 0 ? 1000 : Math.floor((intersection * 1000) / union);
+			}
+			pairs.push({
+				left: names[i] as string,
+				right: names[j] as string,
+				overlapPermille,
+				comparable,
+			});
+		}
+	const duplicatePairs = pairs.filter(
+		(p) => p.comparable && p.overlapPermille >= maxOverlapPermille,
+	);
+	const findings = duplicatePairs.map((p) => ({
+		code: "STYLE_DUPLICATE_SILHOUETTE",
+		message: `Silhouettes "${p.left}" and "${p.right}" overlap ${p.overlapPermille} per mille, at or above the ${maxOverlapPermille} per mille distinct threshold.`,
+	}));
+	return {
+		mode: "distinct",
+		maxOverlapPermille,
+		sizes,
+		pairs,
+		duplicatePairs,
+		findings,
+	};
+}
+
 const SILHOUETTE_THRESHOLD_PERMILLE = 800;
 const PALETTE_THRESHOLD_PERMILLE = 500;
 

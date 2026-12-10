@@ -1,5 +1,9 @@
 import { Buffer } from "node:buffer";
-import { inspectStructure, renderInspectView } from "../analyze/inspect.ts";
+import {
+	inspectStructure,
+	inspectSymmetry,
+	renderInspectView,
+} from "../analyze/inspect.ts";
 import { McAssetError } from "../core/errors.ts";
 import { emitCommandFailure, resolveInputPath } from "./artifacts.ts";
 import { loadEditableCanvas } from "./canvas-input.ts";
@@ -13,6 +17,8 @@ import { successEnvelope } from "./envelope.ts";
 
 export interface InspectOptions {
 	mode?: string | undefined;
+	axis?: string | undefined;
+	firstFrame?: boolean | undefined;
 	crop?: string | undefined;
 	scale?: string | undefined;
 	output?: string | undefined;
@@ -59,10 +65,10 @@ export async function runInspect(
 	const route = routeStreams({ json: globalJson, stdoutArtifact: false });
 	try {
 		const mode = options.mode ?? "structure";
-		if (mode !== "structure" && mode !== "view") {
+		if (mode !== "structure" && mode !== "view" && mode !== "symmetry") {
 			throw new McAssetError(
 				"INVALID_ARGUMENT",
-				'inspect mode must be "structure" or "view".',
+				'inspect mode must be "structure", "view", or "symmetry".',
 				{ mode },
 			);
 		}
@@ -73,6 +79,21 @@ export async function runInspect(
 			throw new McAssetError(
 				"INVALID_ARGUMENT",
 				"inspect structure takes no --crop or --scale; use --mode view.",
+				{ mode },
+			);
+		}
+		const hasAxis = options.axis !== undefined && options.axis !== "";
+		if (mode !== "symmetry" && (hasAxis || options.firstFrame === true)) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"inspect --axis and --first-frame apply only to --mode symmetry.",
+				{ mode },
+			);
+		}
+		if (mode === "symmetry" && (hasCrop || hasScale)) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"inspect symmetry takes no --crop or --scale.",
 				{ mode },
 			);
 		}
@@ -89,6 +110,23 @@ export async function runInspect(
 			} else {
 				emitLog(
 					`ok inspect mode=structure size=${canvas.width}x${canvas.height} layers=${result.layers.length} regions=${result.regions.length}`,
+					streams,
+					route,
+				);
+			}
+			return 0;
+		}
+		if (mode === "symmetry") {
+			const report = inspectSymmetry(canvas, {
+				...(hasAxis ? { axis: options.axis as string } : {}),
+				firstFrame: options.firstFrame === true,
+			});
+			const result = { command: "inspect", ...report };
+			if (globalJson) {
+				emitEnvelope(successEnvelope(result), streams, route);
+			} else {
+				emitLog(
+					`ok inspect mode=symmetry axis=${report.axis} size=${report.width}x${report.height} symmetryPermille=${report.symmetryPermille} matched=${report.matchedPixels} opaque=${report.opaquePixels} asymmetric=${report.asymmetricPixels}`,
 					streams,
 					route,
 				);

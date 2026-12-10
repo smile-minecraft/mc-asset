@@ -90,6 +90,45 @@ export interface InspectView {
 	metadata: InspectViewMetadata;
 }
 
+export type SymmetryAxis =
+	| "anti-diagonal"
+	| "diagonal"
+	| "vertical"
+	| "horizontal"
+	| "radial";
+
+export const SYMMETRY_AXES: readonly SymmetryAxis[] = [
+	"anti-diagonal",
+	"diagonal",
+	"vertical",
+	"horizontal",
+	"radial",
+];
+
+/**
+ * Opaque-mask symmetry report. Only the alpha>0 silhouette is compared,
+ * never color, so top-left lighting does not count as asymmetry.
+ * matchedPixels counts opaque pixels whose mirror is also opaque,
+ * asymmetricPixels counts the remaining opaque pixels, and
+ * symmetryPermille is matched/opaque in per mille (1000 when the
+ * measured mask is empty). Integer arithmetic only.
+ */
+export interface InspectSymmetryReport {
+	mode: "symmetry";
+	axis: SymmetryAxis;
+	width: number;
+	height: number;
+	symmetryPermille: number;
+	matchedPixels: number;
+	opaquePixels: number;
+	asymmetricPixels: number;
+}
+
+export interface InspectSymmetryOptions {
+	axis?: SymmetryAxis | string | undefined;
+	firstFrame?: boolean | undefined;
+}
+
 export interface PixelDifference {
 	changedPixels: number;
 	bounds: Rect | null;
@@ -543,6 +582,69 @@ export function renderInspectView(
 			outputDimensions: { width: rendered.width, height: rendered.height },
 			colorFormat: INSPECT_COLOR_FORMAT,
 		},
+	};
+}
+
+export function parseSymmetryAxis(raw: string | undefined): SymmetryAxis {
+	const axis = raw === undefined || raw === "" ? "vertical" : raw;
+	if (!(SYMMETRY_AXES as readonly string[]).includes(axis)) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"inspect symmetry axis must be anti-diagonal, diagonal, vertical, horizontal, or radial.",
+			{ axis: raw },
+		);
+	}
+	return axis as SymmetryAxis;
+}
+function mirrorPoint(
+	axis: SymmetryAxis,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+): [number, number] {
+	if (axis === "vertical") return [width - 1 - x, y];
+	if (axis === "horizontal") return [x, height - 1 - y];
+	if (axis === "diagonal") return [y, x];
+	if (axis === "anti-diagonal") return [width - 1 - y, height - 1 - x];
+	return [width - 1 - x, height - 1 - y];
+}
+export function inspectSymmetry(
+	canvas: PixelCanvas,
+	options: InspectSymmetryOptions = {},
+): InspectSymmetryReport {
+	assertValidCanvas(canvas);
+	const axis = parseSymmetryAxis(options.axis as string | undefined);
+	const width = canvas.width;
+	const height =
+		options.firstFrame === true
+			? Math.min(canvas.height, width)
+			: canvas.height;
+	const flat = flattenCanvas(canvas);
+	const opaqueAt = (x: number, y: number): boolean =>
+		(flat[(y * width + x) * 4 + 3] as number) > 0;
+	let opaquePixels = 0;
+	let matchedPixels = 0;
+	for (let y = 0; y < height; y += 1)
+		for (let x = 0; x < width; x += 1) {
+			if (!opaqueAt(x, y)) continue;
+			const [mx, my] = mirrorPoint(axis, x, y, width, height);
+			if (mx < 0 || my < 0 || mx >= width || my >= height) continue;
+			opaquePixels += 1;
+			if (opaqueAt(mx, my)) matchedPixels += 1;
+		}
+	return {
+		mode: "symmetry",
+		axis,
+		width,
+		height,
+		symmetryPermille:
+			opaquePixels === 0
+				? 1000
+				: Math.floor((matchedPixels * 1000) / opaquePixels),
+		matchedPixels,
+		opaquePixels,
+		asymmetricPixels: opaquePixels - matchedPixels,
 	};
 }
 

@@ -5,6 +5,7 @@ import type { z } from "zod";
 import {
 	buildFeedback,
 	inspectStructure,
+	inspectSymmetry,
 	normalizeFeedbackRequest,
 	renderInspectView,
 	snapshotCanvas,
@@ -74,6 +75,7 @@ import { buildContactSheet } from "../core/contact-sheet.ts";
 import { McAssetError } from "../core/errors.ts";
 import {
 	buildApngPreviewFrames,
+	computeFrameDeltas,
 	createFrameSet,
 	describeFrameSet,
 	frameFileName,
@@ -172,7 +174,10 @@ import { extractVanillaJar } from "../pack/extract.ts";
 import { initializePackProject } from "../pack/index.ts";
 import { packageResourcePack } from "../pack/package.ts";
 import { GUI_STRETCH_INNER_FACT, isFactActive } from "../profiles/versions.ts";
-import { auditTextureFamily } from "../style/audit.ts";
+import {
+	auditDistinctSilhouettes,
+	auditTextureFamily,
+} from "../style/audit.ts";
 import { buildPaletteMcpx } from "../style/export-palette.ts";
 import { lintStyle } from "../style/lint.ts";
 import { resolveStyle } from "../style/load.ts";
@@ -756,10 +761,24 @@ export async function handleInspectAsset(
 	args: InspectAssetInput,
 ): Promise<McpTextResult> {
 	try {
-		if (args.mode !== "structure" && args.mode !== "view") {
+		if (
+			args.mode !== "structure" &&
+			args.mode !== "view" &&
+			args.mode !== "symmetry"
+		) {
 			throw new McAssetError(
 				"INVALID_ARGUMENT",
-				'inspect_asset mode must be "structure" or "view".',
+				'inspect_asset mode must be "structure", "view", or "symmetry".',
+				{ mode: args.mode },
+			);
+		}
+		if (
+			args.mode !== "symmetry" &&
+			(args.axis !== undefined || args.firstFrame !== undefined)
+		) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"inspect_asset axis and firstFrame apply only to mode symmetry.",
 				{ mode: args.mode },
 			);
 		}
@@ -777,6 +796,20 @@ export async function handleInspectAsset(
 		const canvas = loaded.canvas;
 		if (args.mode === "structure") {
 			return textResult({ ...inspectStructure(canvas) });
+		}
+		if (args.mode === "symmetry") {
+			if (args.crop !== undefined || args.scale !== undefined)
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"inspect_asset symmetry takes no crop or scale.",
+					{ mode: args.mode },
+				);
+			return textResult({
+				...inspectSymmetry(canvas, {
+					...(args.axis === undefined ? {} : { axis: args.axis }),
+					firstFrame: args.firstFrame === true,
+				}),
+			});
 		}
 		const view = renderInspectView(canvas, {
 			...(args.crop === undefined ? {} : { crop: args.crop }),
@@ -1712,7 +1745,7 @@ function assertCleanupReportCompatible(args: CleanupAssetInput): boolean {
 	if (conflicts.length > 0) {
 		throw new McAssetError(
 			"ARGUMENT_CONFLICT",
-			"reportOnly cannot be combined with " + conflicts.join(", ") + ".",
+			`reportOnly cannot be combined with ${conflicts.join(", ")}.`,
 			{ conflicts },
 		);
 	}
@@ -3010,14 +3043,64 @@ export async function handleAnimateAsset(
 			});
 		}
 		if (args.mode === "validate") {
-			if (args.framesDir === undefined || args.framesDir === "") {
+			const hasSheetV = args.sheetPath !== undefined && args.sheetPath !== "";
+			const hasDirV = args.framesDir !== undefined && args.framesDir !== "";
+			if (hasSheetV && hasDirV)
+				throw new McAssetError(
+					"ARGUMENT_CONFLICT",
+					"animate_asset validate accepts sheetPath or framesDir, not both.",
+				);
+			let frameSetV: ReturnType<typeof createFrameSet>;
+			let loadedWarningsV: WarningNote[] = [];
+			if (hasSheetV) {
+				if (args.mcmetaPath === undefined || args.mcmetaPath === "")
+					throw new McAssetError(
+						"INVALID_ARGUMENT",
+						"animate_asset validate with sheetPath needs mcmetaPath.",
+					);
+				const decodedV = decodePng(
+					await readInputFile(args.sheetPath as string, "sheet input"),
+				);
+				const layerV = decodedV.canvas.layers[0];
+				if (layerV === undefined)
+					throw new McAssetError(
+						"INTERNAL_ERROR",
+						"Decoded sheet has no layer.",
+					);
+				const animV = extractAnimationSection(
+					parseMcmetaText(
+						await readInputText(args.mcmetaPath, "mcmeta"),
+						args.mcmetaPath,
+					),
+				);
+				const sizeV = resolveFrameSize({
+					raw: args.frameSize,
+					sheetWidth: decodedV.canvas.width,
+					sheetHeight: decodedV.canvas.height,
+					mcmetaWidth: animV.width,
+					mcmetaHeight: animV.height,
+				});
+				frameSetV = unpackSheetToFrameSet(
+					layerV.pixels,
+					decodedV.canvas.width,
+					decodedV.canvas.height,
+					"vertical",
+					sizeV.width,
+					sizeV.height,
+				);
+				if (animV.present)
+					checkAnimationFrameIndices(animV, frameSetV.frames.length);
+			} else if (hasDirV) {
+				const loaded = await loadMcpFramesDir(args.framesDir as string);
+				loadedWarningsV = loaded.warnings;
+				frameSetV = createFrameSet(loaded.frames);
+			} else {
 				throw new McAssetError(
 					"INVALID_ARGUMENT",
 					"animate_asset validate needs framesDir with an explicit directory.",
 				);
 			}
-			const loaded = await loadMcpFramesDir(args.framesDir);
-			const frameSet = createFrameSet(loaded.frames);
+			const frameSet = frameSetV;
 			const report = describeFrameSet(frameSet);
 			if (args.mcmetaPath !== undefined && args.mcmetaPath !== "") {
 				const animation = extractAnimationSection(
@@ -3057,7 +3140,22 @@ export async function handleAnimateAsset(
 					`animate validate failed: ${report.frameCount} frames.`,
 				);
 			}
-			return textResult({ ...report, profile, warnings: loaded.warnings });
+			const deltasV =
+				args.deltas === true ? computeFrameDeltas(frameSet) : undefined;
+			const warningsV: WarningNote[] = [
+				...loadedWarningsV,
+				...(deltasV
+					? deltasV.warnings.map((w) => ({ code: w.code, message: w.message }))
+					: []),
+			];
+			return textResult({
+				...report,
+				profile,
+				warnings: warningsV,
+				...(deltasV
+					? { frameDeltas: deltasV.frameDeltas, seamDelta: deltasV.seamDelta }
+					: {}),
+			});
 		}
 		if (args.mode === "preview") {
 			const hasSheet = args.sheetPath !== undefined && args.sheetPath !== "";
@@ -3645,6 +3743,28 @@ async function resolveStyleLintFrameSizeForMcp(
 	return undefined;
 }
 
+function firstFrameCanvasForMcp(
+	canvas: import("../core/types.ts").PixelCanvas,
+): import("../core/types.ts").PixelCanvas {
+	const side = Math.min(canvas.width, canvas.height);
+	if (side === canvas.height) return canvas;
+	return {
+		...canvas,
+		height: side,
+		layers: canvas.layers.map((layer) => {
+			const out = new Uint8Array(side * side * 4);
+			for (let y = 0; y < side; y += 1)
+				out.set(
+					layer.pixels.subarray(
+						y * canvas.width * 4,
+						y * canvas.width * 4 + side * 4,
+					),
+					y * side * 4,
+				);
+			return { ...layer, pixels: out };
+		}),
+	};
+}
 export async function handleStyleAsset(
 	args: StyleAssetInput,
 ): Promise<McpTextResult> {
@@ -3736,18 +3856,35 @@ export async function handleStyleAsset(
 			return textResult({ ...report });
 		}
 		if (args.mode === "audit") {
+			const auditMode = args.auditMode ?? "family";
 			const inputPaths = args.inputPaths ?? [];
-			if (inputPaths.length < 2) {
+			if (inputPaths.length < 2)
 				throw new McAssetError(
 					"INVALID_ARGUMENT",
 					"style_asset audit requires at least two inputPaths.",
 				);
-			}
+			const firstFrameA = args.firstFrame === true;
 			const canvases = [];
 			for (const p of inputPaths) {
 				const loaded = await loadRasterCanvas(p);
-				canvases.push(loaded.canvas);
+				canvases.push(
+					firstFrameA ? firstFrameCanvasForMcp(loaded.canvas) : loaded.canvas,
+				);
 			}
+			if (auditMode === "distinct") {
+				const dReport = auditDistinctSilhouettes({
+					inputs: canvases,
+					names: inputPaths,
+					maxOverlapPermille: args.maxOverlap,
+				});
+				const { mode: _dm2, ...dRest2 } = dReport;
+				return textResult({ mode: "audit", auditMode: "distinct", ...dRest2 });
+			}
+			if (args.maxOverlap !== undefined)
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"style_asset maxOverlap applies only to auditMode distinct.",
+				);
 			const report = auditTextureFamily({
 				inputs: canvases,
 				names: inputPaths,

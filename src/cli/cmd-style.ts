@@ -5,7 +5,12 @@ import {
 	extractAnimationSection,
 	parseMcmetaText,
 } from "../core/mcmeta.ts";
-import { auditTextureFamily } from "../style/audit.ts";
+import type { PixelCanvas } from "../core/types.ts";
+import {
+	auditDistinctSilhouettes,
+	auditTextureFamily,
+	parseDistinctMaxOverlap,
+} from "../style/audit.ts";
 import { buildPaletteMcpx } from "../style/export-palette.ts";
 import { lintStyle } from "../style/lint.ts";
 import {
@@ -43,6 +48,8 @@ import {
  */
 
 export interface StyleOptions {
+	mode?: string | undefined;
+	maxOverlap?: string | undefined;
 	category?: string | undefined;
 	family?: string | undefined;
 	style?: string | undefined;
@@ -60,6 +67,28 @@ export interface StyleOptions {
 	firstFrame?: boolean | undefined;
 }
 
+function firstFrameCanvas(canvas: PixelCanvas): PixelCanvas {
+	const side = Math.min(canvas.width, canvas.height);
+	if (
+		side === canvas.height ||
+		canvas.layers === undefined ||
+		canvas.layers.length === 0
+	)
+		return canvas;
+	const layers = canvas.layers.map((layer) => {
+		const out = new Uint8Array(side * side * 4);
+		for (let y = 0; y < side; y += 1)
+			out.set(
+				layer.pixels.subarray(
+					y * canvas.width * 4,
+					y * canvas.width * 4 + side * 4,
+				),
+				y * side * 4,
+			);
+		return { ...layer, pixels: out };
+	});
+	return { ...canvas, height: side, layers } as typeof canvas;
+}
 export function parseStyleFrameSize(raw: string): {
 	width: number;
 	height: number;
@@ -398,6 +427,13 @@ export async function runStyle(
 			return report.verdict === "fail" ? 3 : 0;
 		}
 		if (mode === "audit") {
+			const auditMode = options.mode ?? "family";
+			if (auditMode !== "family" && auditMode !== "distinct")
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"style audit --mode must be family or distinct.",
+					{ mode: auditMode },
+				);
 			const inputPaths = options.inputs ?? [];
 			if (inputPaths.length < 2) {
 				throw new McAssetError(
@@ -405,11 +441,47 @@ export async function runStyle(
 					"style audit requires at least two input image paths.",
 				);
 			}
+			const firstFrame = options.firstFrame === true;
 			const loadedCanvases = [];
 			for (const p of inputPaths) {
 				const loaded = await loadRasterCanvas(p);
-				loadedCanvases.push(loaded.canvas);
+				loadedCanvases.push(
+					firstFrame ? firstFrameCanvas(loaded.canvas) : loaded.canvas,
+				);
 			}
+			if (auditMode === "distinct") {
+				const maxOverlapPermille = parseDistinctMaxOverlap(options.maxOverlap);
+				const dReport = auditDistinctSilhouettes({
+					inputs: loadedCanvases,
+					names: inputPaths,
+					maxOverlapPermille,
+				});
+				const { mode: _dm, ...dRest } = dReport;
+				const result = {
+					command: "style",
+					mode: "audit" as const,
+					auditMode: "distinct" as const,
+					...dRest,
+				};
+				if (globalJson) {
+					emitEnvelope(successEnvelope(result), streams, route);
+				} else {
+					emitLog(
+						`ok style audit mode=distinct pairs=${dReport.pairs.length} duplicates=${dReport.duplicatePairs.length} maxOverlap=${maxOverlapPermille}`,
+						streams,
+						route,
+					);
+					for (const f of dReport.findings)
+						emitLog(`warning [${f.code}] ${f.message}`, streams, route);
+				}
+				return dReport.findings.length > 0 ? 3 : 0;
+			}
+			if (options.maxOverlap !== undefined && options.maxOverlap !== "")
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"style audit --max-overlap applies only to --mode distinct.",
+					{ mode: auditMode },
+				);
 			const report = auditTextureFamily({
 				inputs: loadedCanvases,
 				names: inputPaths,
