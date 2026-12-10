@@ -93,6 +93,9 @@ function singleUseOption(flag: string): (value: string) => string {
 	};
 }
 
+function collectPaths(value: string, previous?: string[]): string[] {
+	return [...(previous ?? []), ...value.split(";")];
+}
 export function realStreams(): OutputStreams {
 	return { stdout: process.stdout, stderr: process.stderr };
 }
@@ -459,6 +462,14 @@ export function buildProgram(streams: OutputStreams = realStreams()): Command {
 		.option(
 			"--mcmeta <path>",
 			"Explicit mcmeta path for texture and animation checks; a sibling file is never derived.",
+		)
+		.option(
+			"--min-colors <N>",
+			"Minimum opaque color budget (positive integer); unset keeps the frozen verdict.",
+		)
+		.option(
+			"--max-colors <N>",
+			"Maximum opaque color budget (positive integer); unset keeps the frozen verdict.",
 		)
 		.action(
 			async (
@@ -1795,6 +1806,11 @@ Examples:
 		.option(
 			"--deltas",
 			"Report adjacent frame changed-pixel counts and the loop seam delta.",
+		)
+		.option(
+			"--mcmetas <paths>",
+			"Semicolon-separated .mcmeta timelines for the shared LCM cycle (validate only).",
+			collectPaths,
 		)
 		.option(
 			"--mcmeta <path>",

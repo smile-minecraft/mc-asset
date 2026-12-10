@@ -102,6 +102,8 @@ import {
 } from "../core/material.ts";
 import {
 	checkAnimationFrameIndices,
+	computeCycleLcm,
+	deriveAnimationCycle,
 	deriveAnimationGeometry,
 	deriveNineSliceRegions,
 	extractAnimationSection,
@@ -1130,6 +1132,12 @@ async function readMcmetaSection(
 			animation,
 		);
 		checkAnimationFrameIndices(animation, geometry.frameCount);
+		const cycle = deriveAnimationCycle(animation, geometry.frameCount);
+		const cycleSpread = {
+			cycleTicks: cycle.cycleTicks,
+			cycleMs: cycle.cycleMs,
+			loopClosed: cycle.loopClosed,
+		};
 		section.animation = {
 			present: true,
 			...(animation.frametime !== undefined
@@ -1145,7 +1153,16 @@ async function readMcmetaSection(
 			frameHeight: geometry.frameHeight,
 			layout: geometry.layout,
 			frameIndices: animation.frames.map((frame) => frame.index),
+			...cycleSpread,
 		};
+		if (!cycle.loopClosed) {
+			findings.push({
+				code: "ANIMATION_LOOP_NOT_CLOSED",
+				level: "warning",
+				message:
+					"animation playback starts and ends on different frames; seamless display may jump at the wrap.",
+			});
+		}
 		// Playback-sequence length is independent of the physical frame count:
 		// repeated or partial indices are legal; only out-of-range indices
 		// fail via checkAnimationFrameIndices above.
@@ -1168,6 +1185,20 @@ async function readMcmetaSection(
 		}
 	}
 	return { mcmeta: section, findings };
+}
+
+async function computeMcmetasLcmMcp(paths: string[]) {
+	const cycles = [];
+	for (const path of paths) {
+		const animation = extractAnimationSection(
+			parseMcmetaText(await readInputText(path, "mcmeta"), path),
+		);
+		const frameCount = animation.hasExplicitFrames
+			? Math.max(0, ...animation.frames.map((frame) => frame.index + 1))
+			: 0;
+		cycles.push(deriveAnimationCycle(animation, frameCount));
+	}
+	return computeCycleLcm(cycles);
 }
 
 /** Read-only verdict with findings; never writes. */
@@ -1199,6 +1230,8 @@ export async function handleValidateAsset(
 			packFormat: target.packFormat,
 			sourceWarnings: decoded.warnings,
 			filename: args.path,
+			...(args.minColors !== undefined ? { minColors: args.minColors } : {}),
+			...(args.maxColors !== undefined ? { maxColors: args.maxColors } : {}),
 		});
 		let report: ValidateReport = base;
 		let mcmeta: ValidateMcmetaSection | undefined;
@@ -3140,6 +3173,11 @@ export async function handleAnimateAsset(
 					`animate validate failed: ${report.frameCount} frames.`,
 				);
 			}
+			// Shared LCM cycle across the supplied timelines (validate only).
+			const lcmReportV =
+				args.mcmetas !== undefined && args.mcmetas.length > 0
+					? await computeMcmetasLcmMcp(args.mcmetas)
+					: undefined;
 			const deltasV =
 				args.deltas === true ? computeFrameDeltas(frameSet) : undefined;
 			const warningsV: WarningNote[] = [
@@ -3154,6 +3192,13 @@ export async function handleAnimateAsset(
 				warnings: warningsV,
 				...(deltasV
 					? { frameDeltas: deltasV.frameDeltas, seamDelta: deltasV.seamDelta }
+					: {}),
+				...(lcmReportV !== undefined
+					? {
+							lcmTicks: lcmReportV.lcmTicks,
+							lcmMs: lcmReportV.lcmMs,
+							cycles: lcmReportV.timelines,
+						}
 					: {}),
 			});
 		}

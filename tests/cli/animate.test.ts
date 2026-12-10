@@ -872,6 +872,44 @@ describe("animate wiring in process", () => {
 		}
 	}, 60_000);
 
+	test("--mcmetas reports the shared LCM cycle of several timelines", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-animate-"));
+		try {
+			const framesDir = await writeFramesDir(dir, "frames", [RED]);
+			const first = join(dir, "a.mcmeta");
+			const second = join(dir, "b.mcmeta");
+			await writeFile(
+				first,
+				JSON.stringify({ animation: { frametime: 2, frames: [0, 1, 0] } }),
+			);
+			await writeFile(
+				second,
+				JSON.stringify({ animation: { frametime: 3, frames: [0, 1, 2, 0] } }),
+			);
+			const result = await runCli([
+				"--json",
+				"animate",
+				"validate",
+				"--frames-dir",
+				framesDir,
+				"--mcmetas",
+				`${first};${second}`,
+			]);
+			expect(result.code).toBe(0);
+			const body = parseJsonStdout(result);
+			expect(mustResult(body).lcmTicks).toBe(12);
+			expect(mustResult(body).lcmMs).toBe(600);
+			const cycles = mustResult(body).cycles as Array<{
+				index: number;
+				cycleTicks: number;
+				cycles: number;
+			}>;
+			expect(cycles.map((c) => c.cycleTicks)).toEqual([6, 12]);
+			expect(cycles.map((c) => c.cycles)).toEqual([2, 1]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 60_000);
 	test("--mcmeta is a declared read-only option on animate validate", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "mc-asset-animate-"));
 		try {

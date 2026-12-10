@@ -57,7 +57,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "validate_asset",
 		description:
-			"Validate an asset file and return a read-only verdict with findings. Reads only, never writes; an optional explicit .mcmeta path is used verbatim.",
+			"Validate an asset file and return a read-only verdict with findings. Reads only, never writes; an optional explicit .mcmeta path is used verbatim, and optional opaque color budgets (minColors/maxColors) fail only when set.",
 		inputSchema: TOOL_INPUT_SCHEMAS.validate_asset,
 	},
 	{
@@ -123,7 +123,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "animate_asset",
 		description:
-			"Run one animation subcommand (pack, sweep, unpack, reorder, resize, validate, preview, or build) over frames or a sprite sheet. Pack and sweep write a sheet PNG only to the explicit output path and unpack, reorder, and resize write frames only to the explicit output directory; validate reports geometry, preview reports a frames directory or generates an APNG from a sheet plus mcmeta, and build writes a vertical sheet, its mcmeta, and an optional APNG to explicit paths.",
+			"Run one animation subcommand (pack, sweep, unpack, reorder, resize, validate, preview, or build) over frames or a sprite sheet. Pack and sweep write a sheet PNG only to the explicit output path and unpack, reorder, and resize write frames only to the explicit output directory; validate reports geometry and an optional shared LCM cycle across mcmetas timelines, preview reports a frames directory or generates an APNG from a sheet plus mcmeta, and build writes a vertical sheet, its mcmeta, and an optional APNG to explicit paths.",
 		inputSchema: TOOL_INPUT_SCHEMAS.animate_asset,
 	},
 	{

@@ -82,6 +82,124 @@ describe("validate command in process", () => {
 		}
 	}, 30_000);
 
+	test("validate --min-colors --max-colors enforce the opaque budget", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-validate-"));
+		try {
+			const input = join(dir, "sword.png");
+			await writeFile(input, makePngBytes());
+			const over = await runCli([
+				"--json",
+				"validate",
+				input,
+				"--max-colors",
+				"2",
+			]);
+			expect(over.code).not.toBe(0);
+			const overBody = JSON.parse(over.stdout) as {
+				result: {
+					verdict: string;
+					opaqueColorCount: number;
+					findings: Array<{ code: string; level: string }>;
+				};
+			};
+			expect(overBody.result.opaqueColorCount).toBe(4);
+			expect(overBody.result.verdict).toBe("fail");
+			expect(
+				overBody.result.findings.some(
+					(f) => f.code === "COLOR_BUDGET_OVER" && f.level === "error",
+				),
+			).toBe(true);
+			const under = await runCli([
+				"--json",
+				"validate",
+				input,
+				"--min-colors",
+				"9",
+			]);
+			expect(under.code).not.toBe(0);
+			const underBody = JSON.parse(under.stdout) as {
+				result: { findings: Array<{ code: string }> };
+			};
+			expect(
+				underBody.result.findings.some((f) => f.code === "COLOR_BUDGET_UNDER"),
+			).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	test("validate --mcmeta reports cycle metrics and warns on an open loop", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-validate-"));
+		try {
+			const input = join(dir, "sword.png");
+			const strip = createCanvas(16, 32);
+			const layer = addLayer(strip, { id: "base" });
+			setPixel(strip, layer.id, 0, 0, { r: 255, g: 0, b: 0, a: 255 });
+			await writeFile(input, encodePng(strip));
+			const metaPath = join(dir, "sword.png.mcmeta");
+			await writeFile(
+				metaPath,
+				JSON.stringify({
+					animation: { frametime: 2, frames: [0, 1] },
+				}),
+			);
+			const { stdout, code } = await runCli([
+				"--json",
+				"validate",
+				input,
+				"--mcmeta",
+				metaPath,
+			]);
+			expect(code).toBe(0);
+			const body = JSON.parse(stdout) as {
+				result: {
+					mcmeta: {
+						animation: {
+							cycleTicks: number;
+							cycleMs: number;
+							loopClosed: boolean;
+						};
+					};
+					findings: Array<{ code: string; level: string }>;
+				};
+			};
+			const section = body.result.mcmeta.animation;
+			expect(section.cycleTicks).toBe(4);
+			expect(section.cycleMs).toBe(200);
+			expect(section.loopClosed).toBe(false);
+			expect(
+				body.result.findings.some(
+					(f) =>
+						f.code === "ANIMATION_LOOP_NOT_CLOSED" && f.level === "warning",
+				),
+			).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	test("validate rejects a reversed color budget before validating", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-validate-"));
+		try {
+			const input = join(dir, "sword.png");
+			await writeFile(input, makePngBytes());
+			const { stdout, code } = await runCli([
+				"validate",
+				input,
+				"--min-colors",
+				"5",
+				"--max-colors",
+				"2",
+				"--json",
+			]);
+			expect(code).not.toBe(0);
+			const body = JSON.parse(stdout) as { error?: { code?: string } };
+			expect(body.error?.code).toBe("INVALID_ARGUMENT");
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
 	test("validate --json fails a misnamed minecraft asset with exit 3", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "mc-asset-validate-"));
 		try {

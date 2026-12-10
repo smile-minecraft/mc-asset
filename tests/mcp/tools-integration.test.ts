@@ -5,6 +5,7 @@ import {
 	mkdir,
 	mkdtemp,
 	readFile,
+	rm,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -354,6 +355,56 @@ describe("mcp seven tools over stdio", () => {
 		expect(result.json?.coverage).toEqual({ status: "complete", skipped: [] });
 	}, 30_000);
 
+	test("validate_asset enforces the opaque color budget when set", async () => {
+		const connected = await connect();
+		const result = await callTool(connected, "validate_asset", {
+			path: PNG_8X8,
+			maxColors: 1,
+		});
+		const findings = result.json?.findings as Array<{
+			code: string;
+			level: string;
+		}>;
+		expect(result.isError).toBe(false);
+		expect(result.json?.verdict).toBe("fail");
+		expect(typeof result.json?.opaqueColorCount).toBe("number");
+		expect(
+			findings.some(
+				(f) => f.code === "COLOR_BUDGET_OVER" && f.level === "error",
+			),
+		).toBe(true);
+	}, 30_000);
+
+	test("validate_asset without a budget keeps the frozen pass", async () => {
+		const connected = await connect();
+		const result = await callTool(connected, "validate_asset", {
+			path: PNG_8X8,
+		});
+		expect(result.json?.verdict).toBe("pass");
+		expect(result.json?.opaqueColorCount).toBeUndefined();
+	}, 30_000);
+
+	test("animate_asset validate reports the shared LCM cycle", async () => {
+		const connected = await connect();
+		const dir = await mkdtemp(join(tmpdir(), "mc-asset-mcp-lcm-"));
+		try {
+			const sheet = join(dir, "sheet.png.mcmeta");
+			await writeFile(
+				sheet,
+				JSON.stringify({ animation: { frametime: 2, frames: [0, 1] } }),
+			);
+			const result = await callTool(connected, "animate_asset", {
+				mode: "validate",
+				framesDir: FIXTURES,
+				mcmetas: [sheet],
+			});
+			expect(result.isError).toBe(false);
+			expect(result.json?.lcmTicks).toBe(4);
+			expect(result.json?.lcmMs).toBe(200);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
 	test("validate_asset reports fail as a normal result with findings", async () => {
 		const connected = await connect();
 		const dir = await mkdtemp(join(tmpdir(), "mc-asset-mcp-val-"));
