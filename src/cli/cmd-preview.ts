@@ -157,10 +157,13 @@ export async function runPreview(
 		options.compareWith !== undefined && options.compareWith !== ""
 			? options.compareWith
 			: undefined;
+	// --scale is a modifier of contact-sheet, not a mode of its own there:
+	// buildContactSheet reads options.scale directly, so only count it
+	// when contact-sheet is absent.
 	const modeCount =
 		(ascii ? 1 : 0) +
 		(paletteMap ? 1 : 0) +
-		(scaled ? 1 : 0) +
+		(scaled && !contactSheet ? 1 : 0) +
 		(nineSlice ? 1 : 0) +
 		(contactSheet ? 1 : 0) +
 		(context !== undefined ? 1 : 0) +
