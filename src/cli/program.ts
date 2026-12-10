@@ -1378,6 +1378,18 @@ Examples:
 			"--preset <name>",
 			"Processing preset: item, block, generic, gui, particle.",
 		)
+		.option(
+			"--key-background <color>",
+			"Background key for tolerance removal: auto or #RRGGBB.",
+		)
+		.option(
+			"--key-tolerance <0..64>",
+			"Chebyshev tolerance for --key-background (default 16).",
+		)
+		.option(
+			"--colors <N>",
+			"Quantize color budget override (1-4096); default is the preset budget.",
+		)
 		.option("--output <path>", "Explicit PNG output file path.")
 		.option("--stdout", "Write PNG bytes to stdout.")
 		.option("--source <path>", "Write the editable .mcpx source file.")
@@ -1985,13 +1997,29 @@ Examples:
 	program
 		.command("compare <before> <after>")
 		.description(
-			"Compare two same-size PNGs; optionally render diagnostic differences.",
+			"Compare two same-size PNGs; --mode reference compares silhouettes across sizes.",
 		)
 		.option("--output <path>", "Explicit diagnostic .png path.")
 		.option("--stdout", "Write diagnostic PNG to stdout.")
 		.option("--scale <N>", "Nearest scale from 1 to 16.")
 		.option("--force", "Replace an existing output.")
 		.option("--mkdir", "Create missing output parents.")
+		.option(
+			"--mode <mode>",
+			"Comparison mode: reference aligns different sizes and scores silhouette IoU.",
+		)
+		.option(
+			"--background-key <color>",
+			"Reference backdrop key for --mode reference: auto or #RRGGBB.",
+		)
+		.option(
+			"--background-key-tolerance <0..64>",
+			"Chebyshev tolerance for --background-key (default 16).",
+		)
+		.option(
+			"--image <layout>",
+			"Reference visual layout: overlay or side-by-side.",
+		)
 		.action(
 			async (
 				before: string,

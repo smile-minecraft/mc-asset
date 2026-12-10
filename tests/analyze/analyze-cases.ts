@@ -1,3 +1,4 @@
+import { compareReferenceCanvases } from "../../src/analyze/compare.ts";
 import {
 	analyzeCanvas,
 	MAX_DOMINANT_COLORS,
@@ -520,6 +521,46 @@ export const ANALYZE_CASES: AnalyzeCase[] = [
 				JSON.stringify(first),
 				"same input reruns byte-identical",
 			);
+		},
+	},
+	{
+		name: "reference: cross-size silhouette IoU permille is integer exact",
+		run: (check) => {
+			const opaque = { r: 0, g: 0, b: 0, a: 255 };
+			const clear = { r: 0, g: 0, b: 0, a: 0 };
+			const reference = makeCanvas(4, 4, [
+				opaque,
+				opaque,
+				opaque,
+				opaque,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+				clear,
+			]);
+			const candidate = makeCanvas(2, 2, [opaque, opaque, clear, clear]);
+			const result = compareReferenceCanvases(reference, candidate);
+			check.equal(result.report.mode, "reference", "mode");
+			check.equal(result.report.intersectionPixels, 2, "intersection");
+			check.equal(result.report.unionPixels, 2, "union");
+			check.equal(result.report.silhouetteIouPermille, 1000, "permille");
+			const keyed = compareReferenceCanvases(reference, candidate, {
+				backgroundKey: "auto",
+			});
+			check.equal(
+				keyed.report.intersectionPixels,
+				0,
+				"keyed intersection clears the ring row",
+			);
+			check.equal(keyed.report.silhouetteIouPermille, 0, "keyed permille");
 		},
 	},
 ];
