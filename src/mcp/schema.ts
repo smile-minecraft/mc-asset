@@ -1342,9 +1342,10 @@ export const TOOL_INPUT_SCHEMAS = {
 				"resize",
 				"validate",
 				"preview",
+				"build",
 			])
 			.describe(
-				"Animation subcommand: pack, sweep, unpack, reorder, resize, validate, or preview.",
+				"Animation subcommand: pack, sweep, unpack, reorder, resize, validate, preview, or build.",
 			),
 		inputPath: z
 			.string()
@@ -1371,6 +1372,11 @@ export const TOOL_INPUT_SCHEMAS = {
 			),
 		columns: z.number().optional().describe("Grid column count."),
 		frameSize: z.string().min(1).optional().describe("Frame size as N or WxH."),
+		grids: z
+			.array(z.string().min(1))
+			.min(1)
+			.optional()
+			.describe("build: .grid frame files in order; conflicts with framesDir."),
 		format: z
 			.enum(["mcpx", "png"])
 			.optional()
@@ -1423,14 +1429,45 @@ export const TOOL_INPUT_SCHEMAS = {
 			.string()
 			.min(1)
 			.optional()
-			.describe("Explicit .mcmeta path used by unpack and validate."),
+			.describe(
+				"Explicit .mcmeta path used by unpack, validate, and preview (sheet) APNG.",
+			),
 		outputMcmetaPath: z
 			.string()
 			.min(1)
 			.optional()
-			.describe("sweep: optional companion .mcmeta output path."),
+			.describe("sweep/build: optional companion .mcmeta output path."),
 		profile: profileField,
 		outputPngPath: outputPngField,
+		outputApngPath: z
+			.string()
+			.min(1)
+			.optional()
+			.describe("build: optional APNG preview output path."),
+		buildScale: z
+			.number()
+			.int()
+			.min(1)
+			.max(16)
+			.optional()
+			.describe("build/preview: APNG frame scale 1 to 16."),
+		buildTimeline: z
+			.array(
+				z.union([
+					z.number().int().min(0),
+					z.object({
+						index: z.number().int().min(0),
+						time: z.number().int().min(1).optional(),
+					}),
+				]),
+			)
+			.min(1)
+			.optional()
+			.describe("build: explicit playback frames (indices or timed objects)."),
+		buildInterpolate: z
+			.boolean()
+			.optional()
+			.describe("build: blend interpolated frames in the document and APNG."),
 		outputDir: z
 			.string()
 			.min(1)

@@ -137,6 +137,10 @@ export function parseFrameSize(raw: string | undefined): {
 			{ frameSize: raw },
 		);
 	}
+	return parseFrameSizeValue(raw);
+}
+
+function parseFrameSizeValue(raw: string): { width: number; height: number } {
 	const parts = raw.split("x");
 	let width: number;
 	let height: number;
@@ -157,6 +161,151 @@ export function parseFrameSize(raw: string | undefined): {
 	validateDimension(width);
 	validateDimension(height);
 	return { width, height };
+}
+
+/**
+ * Resolve a frame size from an optional explicit value, sheet dimensions,
+ * and optional mcmeta-declared edges. An explicit `N`/`WxH` wins. Otherwise
+ * mcmeta width/height fill any missing edge; a missing height mirrors the
+ * width. When nothing is declared, a vertical sheet whose height is a
+ * multiple of its width infers square frames of `sheetWidth x sheetWidth`.
+ * Failure is INVALID_ARGUMENT for a required explicit size, otherwise
+ * INVALID_ANIMATION_FRAME with the sheet and frame dimensions.
+ */
+export function resolveFrameSize(input: {
+	raw?: string | undefined;
+	sheetWidth: number;
+	sheetHeight: number;
+	mcmetaWidth?: number | undefined;
+	mcmetaHeight?: number | undefined;
+	requireExplicit?: boolean | undefined;
+}): { width: number; height: number } {
+	validateDimension(input.sheetWidth);
+	validateDimension(input.sheetHeight);
+	if (input.raw !== undefined && input.raw !== "") {
+		return parseFrameSizeValue(input.raw);
+	}
+	if (input.requireExplicit === true) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"--frame-size is required (N or WxH).",
+			{ frameSize: input.raw },
+		);
+	}
+	const declaredWidth = input.mcmetaWidth;
+	const declaredHeight = input.mcmetaHeight;
+	let width: number | undefined = declaredWidth;
+	let height: number | undefined = declaredHeight;
+	if (width === undefined && height !== undefined) {
+		width = input.sheetWidth;
+	}
+	if (width !== undefined && height === undefined) {
+		height = width;
+	}
+	if (width === undefined || height === undefined) {
+		if (input.sheetHeight % input.sheetWidth === 0) {
+			width = input.sheetWidth;
+			height = input.sheetWidth;
+		} else {
+			throw new McAssetError(
+				"INVALID_ANIMATION_FRAME",
+				`Sheet ${input.sheetWidth}x${input.sheetHeight} cannot infer square frames; pass --frame-size or declare animation.width/height in the .mcmeta.`,
+				{
+					sheetWidth: input.sheetWidth,
+					sheetHeight: input.sheetHeight,
+					frameWidth: width,
+					frameHeight: height,
+				},
+			);
+		}
+	}
+	validateDimension(width);
+	validateDimension(height);
+	if (input.sheetWidth !== width || input.sheetHeight % height !== 0) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			`Sheet ${input.sheetWidth}x${input.sheetHeight} cannot hold ${width}x${height} frames.`,
+			{
+				sheetWidth: input.sheetWidth,
+				sheetHeight: input.sheetHeight,
+				frameWidth: width,
+				frameHeight: height,
+			},
+		);
+	}
+	return { width, height };
+}
+
+/**
+ * Infer square frames for a vertical sheet: `sheetWidth x sheetWidth` when
+ * the height divides evenly, otherwise undefined. Used by mcmeta generation
+ * where an omitted frame size may fall back to the square inference.
+ */
+export function inferSquareFrameSize(
+	sheetWidth: number,
+	sheetHeight: number,
+): { width: number; height: number } | undefined {
+	validateDimension(sheetWidth);
+	validateDimension(sheetHeight);
+	if (sheetHeight % sheetWidth !== 0) {
+		return undefined;
+	}
+	return { width: sheetWidth, height: sheetWidth };
+}
+
+/**
+ * Natural (numeric-aware) filename order for frame directories: compares
+ * digit runs by numeric value after stripping leading zeros, then by run
+ * length, then falls back to byte order for the whole name. Deterministic,
+ * locale-free, and integer-only.
+ */
+export function naturalFrameNameCompare(a: string, b: string): number {
+	let i = 0;
+	let j = 0;
+	while (i < a.length && j < b.length) {
+		const ca = a.charCodeAt(i);
+		const cb = b.charCodeAt(j);
+		const aDigit = ca >= 48 && ca <= 57;
+		const bDigit = cb >= 48 && cb <= 57;
+		if (aDigit && bDigit) {
+			let iEnd = i;
+			while (iEnd < a.length) {
+				const c = a.charCodeAt(iEnd);
+				if (c < 48 || c > 57) break;
+				iEnd += 1;
+			}
+			let jEnd = j;
+			while (jEnd < b.length) {
+				const c = b.charCodeAt(jEnd);
+				if (c < 48 || c > 57) break;
+				jEnd += 1;
+			}
+			let aStart = i;
+			while (aStart < iEnd && a.charCodeAt(aStart) === 48) aStart += 1;
+			let bStart = j;
+			while (bStart < jEnd && b.charCodeAt(bStart) === 48) bStart += 1;
+			const aLen = iEnd - aStart;
+			const bLen = jEnd - bStart;
+			if (aLen !== bLen) return aLen < bLen ? -1 : 1;
+			for (let k = 0; k < aLen; k += 1) {
+				const da = a.charCodeAt(aStart + k);
+				const db = b.charCodeAt(bStart + k);
+				if (da !== db) return da < db ? -1 : 1;
+			}
+			const aRun = iEnd - i;
+			const bRun = jEnd - j;
+			if (aRun !== bRun) return aRun < bRun ? -1 : 1;
+			i = iEnd;
+			j = jEnd;
+			continue;
+		}
+		if (ca !== cb) return ca < cb ? -1 : 1;
+		i += 1;
+		j += 1;
+	}
+	if (i < a.length) return 1;
+	if (j < b.length) return -1;
+	return 0;
 }
 
 function assertPermutation(order: number[], count: number): void {

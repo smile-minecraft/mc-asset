@@ -34,6 +34,14 @@ function animation(overrides: Partial<GenerateAnimationInput> = {}) {
 	return generateAnimationMcmeta({ ...SHEET, ...overrides });
 }
 
+function animationAuto(overrides: Partial<GenerateAnimationInput> = {}) {
+	return generateAnimationMcmeta({
+		sheetWidth: 16,
+		sheetHeight: 64,
+		...overrides,
+	});
+}
+
 function gui(type: string, overrides: Partial<GenerateGuiInput> = {}) {
 	return generateGuiMcmeta({ ...PANEL, type, ...overrides });
 }
@@ -478,6 +486,23 @@ export const MCMETA_GENERATE_CORE_CASES: {
 			assert.equal(
 				animation({ preset: "ping-pong", interpolate: false }).text,
 				animation({ frames: [0, 1, 2, 3, 2, 1] }).text,
+			);
+		},
+	},
+	{
+		name: "animation: omitted frame size infers square frames when height divides",
+		run() {
+			assert.equal(
+				animationAuto().text,
+				'{"animation":{"width":16,"height":16,"frametime":1,"frames":[0,1,2,3]}}\n',
+			);
+		},
+	},
+	{
+		name: "animation: omitted frame size still errors when height is indivisible",
+		run() {
+			rejectsWith("INVALID_ARGUMENT", () =>
+				generateAnimationMcmeta({ sheetWidth: 16, sheetHeight: 50 }),
 			);
 		},
 	},

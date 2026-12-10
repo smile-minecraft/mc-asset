@@ -8,6 +8,7 @@ import {
 	describeFrameSet,
 	frameFileName,
 	frameOutputFileName,
+	naturalFrameNameCompare,
 	type PackedSheet,
 	packFrameSet,
 	parseAnimationLayout,
@@ -18,6 +19,7 @@ import {
 	parsePreviewScale,
 	reorderFrames,
 	resizeFrameSet,
+	resolveFrameSize,
 	unpackSheetToFrameSet,
 } from "../core/frameset.ts";
 import {
@@ -28,6 +30,9 @@ import {
 } from "../core/mcmeta.ts";
 import {
 	generateAnimationMcmeta,
+	parseFramesOption,
+	parsePositiveIntOption,
+	parseTimelinePreset,
 	type TimelinePreset,
 } from "../core/mcmeta-generate.ts";
 import {
@@ -66,6 +71,7 @@ import {
 	type StreamRoute,
 } from "./channels.ts";
 import { successEnvelope } from "./envelope.ts";
+import { parseGridFile } from "./grid.ts";
 import { planMcmetaOutput, writeMcmetaOutput } from "./mcmeta-request.ts";
 import { parseProfile } from "./profiles.ts";
 import type { PlannedTarget } from "./safe-output.ts";
@@ -77,7 +83,8 @@ export type AnimateMode =
 	| "resize"
 	| "validate"
 	| "preview"
-	| "sweep";
+	| "sweep"
+	| "build";
 
 export interface AnimateOptions {
 	framesDir?: string | undefined;
@@ -114,6 +121,14 @@ export interface AnimateOptions {
 	format?: string | undefined;
 	/** preview: nearest-neighbour scale for APNG frames, 1 to 16. */
 	scale?: string | undefined;
+	/** build: explicit .grid frame files in order. */
+	grids?: string[] | undefined;
+	/** build: optional APNG preview output path. */
+	outputApng?: string | undefined;
+	/** build: blend interpolated APNG frames. */
+	interpolate?: boolean | undefined;
+	/** build: timeline preset for the generated document. */
+	preset?: string | undefined;
 }
 
 export type PreviewFormat = "sheet" | "apng";
@@ -260,6 +275,113 @@ function emitHumanWarnings(
 async function readAnimationMcmeta(mcmetaPath: string) {
 	const text = await readInputText(mcmetaPath, "mcmeta");
 	return extractAnimationSection(parseMcmetaText(text, mcmetaPath));
+}
+
+/**
+ * Resolve the build frame list: explicit grids in given order, or a frames
+ * directory holding .grid/.png/.mcpx files in natural order. Geometry is
+ * gated through createFrameSet before any output decision.
+ */
+async function loadBuildFrames(options: AnimateOptions): Promise<LoadedFrames> {
+	const hasGrids = options.grids !== undefined && options.grids.length > 0;
+	const hasDir = options.framesDir !== undefined && options.framesDir !== "";
+	if (hasGrids && hasDir) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			"animate build accepts --grids or --frames-dir, not both.",
+		);
+	}
+	if (hasGrids) {
+		const paths = options.grids as string[];
+		for (const path of paths) {
+			if (path === "" || !path.toLowerCase().endsWith(".grid")) {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					`animate build --grids entries must be .grid files, got "${path}".`,
+					{ path },
+				);
+			}
+		}
+		const frames: PixelCanvas[] = [];
+		const texts: string[] = [];
+		for (const path of paths) {
+			const text = await readInputText(path, "frame input");
+			frames.push(parseGridFile(text));
+			texts.push(text);
+		}
+		createFrameSet(frames);
+		return { frames, texts, names: [...paths], warnings: [] };
+	}
+	if (!hasDir) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"animate build needs --grids or --frames-dir with an explicit source.",
+		);
+	}
+	const framesDir = options.framesDir as string;
+	let entries: Array<{ name: string; isFile: boolean }>;
+	try {
+		const raw = await readdir(framesDir, { withFileTypes: true });
+		entries = raw.map((entry) => ({
+			name: entry.name,
+			isFile: entry.isFile(),
+		}));
+	} catch {
+		throw new McAssetError(
+			"FILESYSTEM_ERROR",
+			`Cannot read frames directory: ${framesDir}.`,
+			{ path: framesDir },
+		);
+	}
+	const warnings: WarningNote[] = [];
+	const isFrame = (name: string): boolean => {
+		const lower = name.toLowerCase();
+		return (
+			lower.endsWith(".grid") ||
+			lower.endsWith(".png") ||
+			lower.endsWith(".mcpx")
+		);
+	};
+	for (const entry of entries) {
+		if (!entry.isFile || !isFrame(entry.name)) {
+			warnings.push({
+				code: "NON_FRAME_IGNORED",
+				message: `Ignoring non-frame entry: ${entry.name}.`,
+			});
+		}
+	}
+	const names = entries
+		.filter((entry) => entry.isFile && isFrame(entry.name))
+		.map((entry) => entry.name)
+		.sort(naturalFrameNameCompare);
+	if (names.length === 0) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			`Frames directory holds no .grid/.png/.mcpx frames: ${framesDir}.`,
+			{ path: framesDir, count: 0 },
+		);
+	}
+	const frames: PixelCanvas[] = [];
+	const texts: string[] = [];
+	for (const name of names) {
+		const path = joinPath(framesDir, name);
+		const lower = name.toLowerCase();
+		if (lower.endsWith(".png")) {
+			const decoded = decodePng(await readInputFile(path, "frame input"));
+			frames.push(decoded.canvas);
+			texts.push("");
+		} else if (lower.endsWith(".grid")) {
+			const text = await readInputText(path, "frame input");
+			frames.push(parseGridFile(text));
+			texts.push(text);
+		} else {
+			const text = await readInputText(path, "frame input");
+			frames.push(parseMcpx(text));
+			texts.push(text);
+		}
+	}
+	createFrameSet(frames);
+	return { frames, texts, names, warnings };
 }
 
 async function runPack(
@@ -728,6 +850,7 @@ async function runValidate(
 }
 
 async function runPreview(
+	positional: string | undefined,
 	options: AnimateOptions,
 	globalJson: boolean,
 	streams: OutputStreams,
@@ -751,14 +874,75 @@ async function runPreview(
 				{ ascii: true, format: "apng" },
 			);
 		}
-		if (options.framesDir === undefined || options.framesDir === "") {
+		const hasFramesDir =
+			options.framesDir !== undefined && options.framesDir !== "";
+		const hasSheet = positional !== undefined && positional !== "";
+		let loaded: LoadedFrames;
+		let frameSet: ReturnType<typeof createFrameSet>;
+		let sheetAnimation:
+			| Awaited<ReturnType<typeof readAnimationMcmeta>>
+			| undefined;
+		if (hasSheet && hasFramesDir) {
 			throw new McAssetError(
-				"INVALID_ARGUMENT",
-				"animate preview needs --frames-dir with an explicit directory.",
+				"ARGUMENT_CONFLICT",
+				"animate preview accepts a sheet path or --frames-dir, not both.",
 			);
 		}
-		const loaded = await loadFramesDir(options.framesDir);
-		const frameSet = createFrameSet(loaded.frames);
+		if (hasSheet) {
+			if (format !== "apng" || ascii) {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"animate preview <sheet.png> requires --format apng.",
+					{ format: options.format },
+				);
+			}
+			if (options.mcmeta === undefined || options.mcmeta === "") {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"animate preview <sheet.png> requires --mcmeta with an explicit path.",
+				);
+			}
+			const decoded = decodePng(await readInputFile(positional, "sheet input"));
+			const sheetLayer = decoded.canvas.layers[0];
+			if (sheetLayer === undefined) {
+				throw new McAssetError("INTERNAL_ERROR", "Decoded sheet has no layer.");
+			}
+			const animation = await readAnimationMcmeta(options.mcmeta);
+			const size = resolveFrameSize({
+				raw: options.frameSize,
+				sheetWidth: decoded.canvas.width,
+				sheetHeight: decoded.canvas.height,
+				mcmetaWidth: animation.width,
+				mcmetaHeight: animation.height,
+			});
+			frameSet = unpackSheetToFrameSet(
+				sheetLayer.pixels,
+				decoded.canvas.width,
+				decoded.canvas.height,
+				"vertical",
+				size.width,
+				size.height,
+			);
+			if (animation.present) {
+				checkAnimationFrameIndices(animation, frameSet.frames.length);
+			}
+			loaded = {
+				frames: frameSet.frames,
+				texts: [],
+				names: [],
+				warnings: [],
+			};
+			sheetAnimation = animation;
+		} else {
+			if (!hasFramesDir) {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"animate preview needs --frames-dir with an explicit directory.",
+				);
+			}
+			loaded = await loadFramesDir(options.framesDir as string);
+			frameSet = createFrameSet(loaded.frames);
+		}
 		const frameList = frameSet.frames.map((_, index) => ({ index }));
 		const outputPath =
 			options.output === undefined || options.output === ""
@@ -770,9 +954,11 @@ async function runPreview(
 		if (format === "apng") {
 			const scale = parsePreviewScale(options.scale);
 			const animation =
-				options.mcmeta === undefined || options.mcmeta === ""
-					? undefined
-					: await readAnimationMcmeta(options.mcmeta);
+				sheetAnimation !== undefined
+					? sheetAnimation
+					: options.mcmeta === undefined || options.mcmeta === ""
+						? undefined
+						: await readAnimationMcmeta(options.mcmeta);
 			const apngFrames = buildApngPreviewFrames(frameSet, animation, scale);
 			const apngWidth = frameSet.frameWidth * scale;
 			const apngHeight = frameSet.frameHeight * scale;
@@ -889,6 +1075,199 @@ async function runPreview(
 				streams,
 				route,
 			);
+			emitHumanWarnings(loaded.warnings, streams, route);
+		}
+		return 0;
+	} catch (error) {
+		return emitCommandFailure(streams, route, globalJson, error);
+	}
+}
+
+/**
+ * `animate build`: one-shot vertical sheet + .mcmeta (+ optional APNG).
+ * All outputs are preflighted before any byte lands; the sheet goes through
+ * the PNG channel, the document through the mcmeta channel, and both share
+ * the same --force/--mkdir policy.
+ */
+async function runBuild(
+	options: AnimateOptions,
+	globalJson: boolean,
+	streams: OutputStreams,
+): Promise<number> {
+	const route = routeStreams({ json: globalJson, stdoutArtifact: false });
+	try {
+		const profile = parseProfile(options.profile);
+		const hasGrids = options.grids !== undefined && options.grids.length > 0;
+		const hasDir = options.framesDir !== undefined && options.framesDir !== "";
+		if (hasGrids && hasDir) {
+			throw new McAssetError(
+				"ARGUMENT_CONFLICT",
+				"animate build accepts --grids or --frames-dir, not both.",
+			);
+		}
+		if (!hasGrids && !hasDir) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"animate build needs --grids or --frames-dir with an explicit source.",
+			);
+		}
+		const output =
+			options.output === undefined || options.output === ""
+				? undefined
+				: options.output;
+		const outputMcmeta =
+			options.outputMcmeta === undefined || options.outputMcmeta === ""
+				? undefined
+				: options.outputMcmeta;
+		const outputApng =
+			options.outputApng === undefined || options.outputApng === ""
+				? undefined
+				: options.outputApng;
+		if (output === undefined && outputMcmeta === undefined) {
+			throw new McAssetError(
+				"OUTPUT_REQUIRED",
+				"animate build needs --output and/or --output-mcmeta.",
+			);
+		}
+		if (output !== undefined) {
+			assertMinecraftOutputPath(profile, output);
+		}
+		if (outputApng !== undefined) {
+			assertMinecraftOutputPath(profile, outputApng);
+		}
+		if (options.stdout === true) {
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"animate build does not take --stdout; pass --output and/or --output-mcmeta.",
+			);
+		}
+		const loaded = await loadBuildFrames(options);
+		const frameSet = createFrameSet(loaded.frames);
+		const sheet = packFrameSet(frameSet, "vertical");
+		const frametime =
+			options.frametime === undefined || options.frametime === ""
+				? undefined
+				: parsePositiveIntOption(options.frametime, "--frametime");
+		const preset =
+			options.preset === undefined || options.preset === ""
+				? undefined
+				: parseTimelinePreset(options.preset);
+		const holdTicks =
+			options.holdTicks === undefined || options.holdTicks === ""
+				? undefined
+				: parsePositiveIntOption(options.holdTicks, "--hold-ticks");
+		const framesList =
+			options.frames === undefined || options.frames === ""
+				? undefined
+				: parseFramesOption(options.frames);
+		const document = generateAnimationMcmeta({
+			sheetWidth: sheet.width,
+			sheetHeight: sheet.height,
+			frameSize: `${frameSet.frameWidth}x${frameSet.frameHeight}`,
+			frametime,
+			frames: framesList,
+			preset,
+			holdTicks,
+			interpolate: options.interpolate,
+		}).text;
+		const pngBytes =
+			output === undefined
+				? undefined
+				: sheetPngBytes(sheet.pixels, sheet.width, sheet.height);
+		let apngBytes: Uint8Array | undefined;
+		let apngFrames: ReturnType<typeof buildApngPreviewFrames> | undefined;
+		let scale = 1;
+		if (outputApng !== undefined) {
+			scale = parsePreviewScale(options.scale);
+			const animation = extractAnimationSection(
+				parseMcmetaText(document, outputMcmeta ?? "generated"),
+			);
+			apngFrames = buildApngPreviewFrames(frameSet, animation, scale);
+			apngBytes = encodeApng({
+				width: frameSet.frameWidth * scale,
+				height: frameSet.frameHeight * scale,
+				frames: apngFrames,
+			});
+		}
+		const force = options.force === true;
+		const pngFiles: FileTarget[] = [];
+		if (output !== undefined) pngFiles.push({ path: output, force });
+		if (outputApng !== undefined) pngFiles.push({ path: outputApng, force });
+		const inputPath = hasDir
+			? (options.framesDir as string)
+			: ((options.grids as string[])[0] as string);
+		const mcmetaPlan: readonly PlannedTarget[] =
+			outputMcmeta === undefined
+				? []
+				: await planMcmetaOutput({
+						output: outputMcmeta,
+						inputPath,
+						force,
+						mkdir: options.mkdir === true,
+					});
+		const artifacts: ResolvedArtifacts = {
+			pngStdout: false,
+			pngFiles,
+			mcpxFiles: [],
+		};
+		if (pngFiles.length > 0) {
+			await preflightArtifactTargets(artifacts, {
+				mkdir: options.mkdir,
+				inputPath,
+			});
+		}
+		const payloads: Array<{ targets: FileTarget[]; data: Uint8Array }> = [];
+		if (output !== undefined && pngBytes !== undefined) {
+			payloads.push({
+				targets: pngFiles.filter((t) => t.path === output),
+				data: pngBytes,
+			});
+		}
+		if (outputApng !== undefined && apngBytes !== undefined) {
+			payloads.push({
+				targets: pngFiles.filter((t) => t.path === outputApng),
+				data: apngBytes,
+			});
+		}
+		if (payloads.length > 0) {
+			await writeArtifactPayloads(payloads, options.mkdir);
+		}
+		if (mcmetaPlan.length > 0) {
+			await writeMcmetaOutput(mcmetaPlan, document, options.mkdir === true);
+		}
+		const result = {
+			command: "animate",
+			mode: "build",
+			profile,
+			source: hasGrids ? "grids" : "frames-dir",
+			frameCount: frameSet.frames.length,
+			frameWidth: frameSet.frameWidth,
+			frameHeight: frameSet.frameHeight,
+			layout: "vertical",
+			sheetWidth: sheet.width,
+			sheetHeight: sheet.height,
+			...(output !== undefined ? { output } : {}),
+			...(outputMcmeta !== undefined ? { outputMcmeta } : {}),
+			...(outputApng !== undefined
+				? {
+						outputApng,
+						scale,
+						apngFrameCount: apngFrames?.length,
+					}
+				: {}),
+			warnings: loaded.warnings,
+		};
+		if (globalJson) {
+			emitEnvelope(successEnvelope(result), streams, route);
+		} else {
+			const parts = [
+				`ok animate mode=build profile=${profile} frames=${frameSet.frames.length} sheet=${sheet.width}x${sheet.height}`,
+			];
+			if (output !== undefined) parts.push(`output=${output}`);
+			if (outputMcmeta !== undefined)
+				parts.push(`outputMcmeta=${outputMcmeta}`);
+			if (outputApng !== undefined) parts.push(`outputApng=${outputApng}`);
+			emitLog(parts.join(" "), streams, route);
 			emitHumanWarnings(loaded.warnings, streams, route);
 		}
 		return 0;
@@ -1152,8 +1531,10 @@ export async function runAnimate(
 		case "validate":
 			return runValidate(options, globalJson, streams);
 		case "preview":
-			return runPreview(options, globalJson, streams);
+			return runPreview(positional, options, globalJson, streams);
 		case "sweep":
 			return runSweep(positional, options, globalJson, streams);
+		case "build":
+			return runBuild(options, globalJson, streams);
 	}
 }

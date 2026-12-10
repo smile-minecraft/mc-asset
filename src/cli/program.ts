@@ -1601,7 +1601,7 @@ Examples:
 	const animate = program
 		.command("animate")
 		.description(
-			"FrameSet animation: pack / sweep / unpack / reorder / resize / validate / preview.",
+			"FrameSet animation: pack / sweep / unpack / reorder / resize / validate / preview / build.",
 		);
 	animate
 		.command("pack")
@@ -1787,9 +1787,15 @@ Examples:
 			process.exitCode = code;
 		});
 	animate
-		.command("preview")
-		.description("Read-only animation structure report, or sheet ASCII.")
+		.command("preview [sheet]")
+		.description(
+			"Read-only animation structure report, sheet ASCII, or APNG from a sheet + .mcmeta.",
+		)
 		.option("--frames-dir <dir>", "Frames directory (one .mcpx per frame).")
+		.option(
+			"--frame-size <size>",
+			"Sheet frame size N or WxH; inferred from --mcmeta or square division when omitted.",
+		)
 		.option("--layout <layout>", "Sheet layout: vertical, horizontal, grid.")
 		.option("--columns <N>", "Grid column count (required with grid).")
 		.option("--ascii", "Sheet pixels as a .grid-compatible ASCII document.")
@@ -1817,10 +1823,63 @@ Examples:
 			"--profile <name>",
 			"Asset profile (generic, minecraft:item, minecraft:block, minecraft:gui, minecraft:particle).",
 		)
+		.action(
+			async (
+				sheet: string | undefined,
+				options: AnimateOptions,
+				command: Command,
+			) => {
+				const globals = command.optsWithGlobals<{ json?: boolean }>();
+				const code = await runAnimate(
+					"preview",
+					sheet,
+					options,
+					globals.json === true,
+					realStreams(),
+				);
+				process.exitCode = code;
+			},
+		);
+	animate
+		.command("build")
+		.description(
+			"Pack frames to a vertical sheet PNG, emit its .mcmeta, and optionally an APNG preview.",
+		)
+		.option(
+			"--grids <path...>",
+			"Explicit .grid frame files in order (repeatable, or a single space-separated list).",
+		)
+		.option(
+			"--frames-dir <dir>",
+			"Frames directory of .grid/.png/.mcpx frames in natural order.",
+		)
+		.option("--output <path>", "Vertical sheet PNG output.")
+		.option("--output-mcmeta <path>", "Generated .mcmeta output.")
+		.option("--output-apng <path>", "Optional APNG preview output.")
+		.option("--frametime <N>", "Ticks per frame (default 1).")
+		.option("--interpolate", "Blend between frames in the document and APNG.")
+		.option("--preset <name>", "Timeline preset: linear or hold-last.")
+		.option("--hold-ticks <N>", "Hold ticks for the hold-last preset.")
+		.option("--frames <list>", "Explicit frame list, e.g. 0,1,1,2 or 0:3,1:2.")
+		.option(
+			"--scale <N>",
+			"Nearest-neighbour scale from 1 to 16 for the APNG preview.",
+		)
+		.option("--force", "Overwrite existing outputs.")
+		.option("--mkdir", "Create missing parent directories.")
+		.option("--stdout", "Rejected: build writes files, never stdout.")
+		.option(
+			"--output-dir <path>",
+			"Rejected: build takes explicit file outputs.",
+		)
+		.option(
+			"--profile <name>",
+			"Asset profile (generic, minecraft:item, minecraft:block, minecraft:gui, minecraft:particle).",
+		)
 		.action(async (options: AnimateOptions, command: Command) => {
 			const globals = command.optsWithGlobals<{ json?: boolean }>();
 			const code = await runAnimate(
-				"preview",
+				"build",
 				undefined,
 				options,
 				globals.json === true,
@@ -1964,7 +2023,10 @@ Examples:
 			);
 		if (mode === "animation") {
 			command
-				.option("--frame-size <size>", "Frame size: N or WxH.")
+				.option(
+					"--frame-size <size>",
+					"Frame size: N or WxH (default: inferred square frames when the height divides by the width).",
+				)
 				.option(
 					"--frametime <N>",
 					"Ticks per frame, a positive integer (default 1).",
