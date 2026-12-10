@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-11
+
 ### Added
 
 - Animation one-stop build: `animate build` (`--grids` / `--frames-dir`, explicit `--output` sheet PNG and `--output-mcmeta`, optional `--output-apng` at `--scale` 1–16) packs a vertical sheet, generates its mcmeta timeline (`--frametime`, `--frames`, `--preset`/`--hold-ticks`, `--interpolate`), and optionally writes a playable APNG preview. `animate preview <sheet.png> --mcmeta --format apng` renders a sheet plus its document straight to APNG (frame size inferred from the mcmeta or by square division), and `mcmeta animation` infers square frames when `--frame-size` is omitted and the height divides by the width. MCP `animate_asset` gains `build` mode and the preview/validate mcmeta forms; `mcmeta_asset` shares the frame-size inference.
@@ -272,7 +274,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Output-target safety: NFC and case-fold identity checks across platforms, `O_EXCL` temp files that never clean up foreign files, full preflight before writing multiple targets, and per-file atomic failure reporting.
 
-[Unreleased]: https://github.com/smile-minecraft/mc-asset/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/smile-minecraft/mc-asset/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.3.2...v0.4.0
