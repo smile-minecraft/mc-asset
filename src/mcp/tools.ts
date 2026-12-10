@@ -141,7 +141,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 	{
 		name: "inspect_asset",
 		description:
-			"Inspect an editable .mcpx source or raster image without writing: structure reports layers, regions, color usage, and overlaps; view returns the composited PNG plus metadata. Raster inputs read as a single base layer.",
+			"Inspect an editable .mcpx source or raster image without writing: structure reports layers, regions, color usage, and overlaps; view returns the composited PNG plus metadata; symmetry reports the opaque-mask symmetry permille for an axis. Raster inputs read as a single base layer.",
 		inputSchema: TOOL_INPUT_SCHEMAS.inspect_asset,
 	},
 	{

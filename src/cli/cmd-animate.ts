@@ -4,6 +4,7 @@ import { addLayer, createCanvas, replaceLayerPixels } from "../core/canvas.ts";
 import { McAssetError } from "../core/errors.ts";
 import {
 	buildApngPreviewFrames,
+	computeFrameDeltas,
 	createFrameSet,
 	describeFrameSet,
 	frameFileName,
@@ -87,6 +88,7 @@ export type AnimateMode =
 	| "build";
 
 export interface AnimateOptions {
+	deltas?: boolean | undefined;
 	framesDir?: string | undefined;
 	outputDir?: string | undefined;
 	output?: string | undefined;
@@ -783,6 +785,7 @@ async function runResize(
 
 async function runValidate(
 	options: AnimateOptions,
+	positional: string | undefined,
 	globalJson: boolean,
 	streams: OutputStreams,
 ): Promise<number> {
@@ -790,15 +793,59 @@ async function runValidate(
 	try {
 		const profile = parseProfile(options.profile);
 		rejectFileFlags(options, "validate");
-		if (options.framesDir === undefined || options.framesDir === "") {
+		const hasFramesDir =
+			options.framesDir !== undefined && options.framesDir !== "";
+		const hasSheet = positional !== undefined && positional !== "";
+		if (hasFramesDir && hasSheet)
+			throw new McAssetError(
+				"ARGUMENT_CONFLICT",
+				"animate validate accepts --frames-dir or a sheet path, not both.",
+			);
+		let frameSet: ReturnType<typeof createFrameSet>;
+		let loadedWarnings: WarningNote[] = [];
+		if (hasSheet) {
+			if (options.mcmeta === undefined || options.mcmeta === "")
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"animate validate <sheet.png> requires --mcmeta with an explicit path.",
+				);
+			const decodedSheet = decodePng(
+				await readInputFile(positional as string, "sheet input"),
+			);
+			const sheetLayerV = decodedSheet.canvas.layers[0];
+			if (sheetLayerV === undefined)
+				throw new McAssetError("INTERNAL_ERROR", "Decoded sheet has no layer.");
+			const sheetAnim = await readAnimationMcmeta(options.mcmeta);
+			const sheetSize = resolveFrameSize({
+				raw: options.frameSize,
+				sheetWidth: decodedSheet.canvas.width,
+				sheetHeight: decodedSheet.canvas.height,
+				mcmetaWidth: sheetAnim.width,
+				mcmetaHeight: sheetAnim.height,
+			});
+			frameSet = unpackSheetToFrameSet(
+				sheetLayerV.pixels,
+				decodedSheet.canvas.width,
+				decodedSheet.canvas.height,
+				"vertical",
+				sheetSize.width,
+				sheetSize.height,
+			);
+			if (sheetAnim.present)
+				checkAnimationFrameIndices(sheetAnim, frameSet.frames.length);
+		} else if (hasFramesDir) {
+			const loadedV = await loadFramesDir(options.framesDir as string);
+			loadedWarnings = loadedV.warnings;
+			frameSet = createFrameSet(loadedV.frames);
+		} else {
 			throw new McAssetError(
 				"INVALID_ARGUMENT",
 				"animate validate needs --frames-dir with an explicit directory.",
 			);
 		}
-		const loaded = await loadFramesDir(options.framesDir);
-		const frameSet = createFrameSet(loaded.frames);
 		const report = describeFrameSet(frameSet);
+		const reportPre = describeFrameSet(frameSet);
+		void reportPre;
 		if (options.mcmeta !== undefined && options.mcmeta !== "") {
 			const animation = await readAnimationMcmeta(options.mcmeta);
 			if (animation.present) {
@@ -832,7 +879,22 @@ async function runValidate(
 				`animate validate failed: ${report.frameCount} frames.`,
 			);
 		}
-		const result = { ...report, profile, warnings: loaded.warnings };
+		const deltas =
+			options.deltas === true ? computeFrameDeltas(frameSet) : undefined;
+		const allWarnings: WarningNote[] = [
+			...loadedWarnings,
+			...(deltas
+				? deltas.warnings.map((w) => ({ code: w.code, message: w.message }))
+				: []),
+		];
+		const result = {
+			...report,
+			profile,
+			warnings: allWarnings,
+			...(deltas
+				? { frameDeltas: deltas.frameDeltas, seamDelta: deltas.seamDelta }
+				: {}),
+		};
 		if (globalJson) {
 			emitEnvelope(successEnvelope(result), streams, route);
 		} else {
@@ -841,7 +903,7 @@ async function runValidate(
 				streams,
 				route,
 			);
-			emitHumanWarnings(loaded.warnings, streams, route);
+			emitHumanWarnings(allWarnings, streams, route);
 		}
 		return 0;
 	} catch (error) {
@@ -1529,7 +1591,7 @@ export async function runAnimate(
 		case "resize":
 			return runResize(options, globalJson, streams);
 		case "validate":
-			return runValidate(options, globalJson, streams);
+			return runValidate(options, positional, globalJson, streams);
 		case "preview":
 			return runPreview(positional, options, globalJson, streams);
 		case "sweep":

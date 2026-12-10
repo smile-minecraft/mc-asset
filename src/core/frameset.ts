@@ -976,6 +976,56 @@ export function buildApngPreviewFrames(
 	return result;
 }
 
+export const ANIMATION_LOW_FRAME_DELTA_THRESHOLD = 1;
+export interface FrameDeltaReport {
+	readonly frameDeltas: readonly number[];
+	readonly seamDelta: number;
+	readonly warnings: readonly { code: string; message: string }[];
+}
+function countChangedPixels(a: Uint8Array, b: Uint8Array): number {
+	let changed = 0;
+	for (let o = 0; o + 3 < a.length; o += 4) {
+		if (
+			a[o] !== b[o] ||
+			a[o + 1] !== b[o + 1] ||
+			a[o + 2] !== b[o + 2] ||
+			a[o + 3] !== b[o + 3]
+		)
+			changed += 1;
+	}
+	return changed;
+}
+export function computeFrameDeltas(frameSet: FrameSet): FrameDeltaReport {
+	const flats = frameSet.frames.map((f) => flattenCanvas(f));
+	const frameDeltas: number[] = [];
+	for (let i = 0; i + 1 < flats.length; i += 1)
+		frameDeltas.push(
+			countChangedPixels(flats[i] as Uint8Array, flats[i + 1] as Uint8Array),
+		);
+	const seamDelta =
+		flats.length < 2
+			? 0
+			: countChangedPixels(
+					flats[flats.length - 1] as Uint8Array,
+					flats[0] as Uint8Array,
+				);
+	const warnings: { code: string; message: string }[] = [];
+	for (let i = 0; i < frameDeltas.length; i += 1) {
+		const d = frameDeltas[i] as number;
+		if (d <= ANIMATION_LOW_FRAME_DELTA_THRESHOLD)
+			warnings.push({
+				code: "ANIMATION_LOW_FRAME_DELTA",
+				message: `Adjacent frames ${i} -> ${i + 1} differ by only ${d} pixel(s); animation may look frozen.`,
+			});
+	}
+	if (flats.length >= 2 && seamDelta <= ANIMATION_LOW_FRAME_DELTA_THRESHOLD)
+		warnings.push({
+			code: "ANIMATION_LOW_FRAME_DELTA",
+			message: `Loop seam last -> 0 differs by only ${seamDelta} pixel(s); animation may look frozen.`,
+		});
+	return { frameDeltas, seamDelta, warnings };
+}
+
 /** Deterministic geometry census: structural faults throw before this returns. */
 export function describeFrameSet(frameSet: FrameSet): GeometryReport {
 	return {

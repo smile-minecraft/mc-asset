@@ -5,6 +5,7 @@ import {
 } from "../../src/core/canvas.ts";
 import { McAssetError } from "../../src/core/errors.ts";
 import {
+	computeFrameDeltas,
 	createFrameSet,
 	describeFrameSet,
 	frameFileName,
@@ -91,6 +92,47 @@ function expectDetails(
 	}
 	check.fail(`expected McAssetError(${code}) but nothing was thrown`);
 }
+
+const DELTA_CASES: ModelCase[] = [
+	{
+		name: "frame deltas count changed pixels and loop seam",
+		run(check) {
+			const a = solidCanvas(2, 2, RED);
+			const b = solidCanvas(2, 2, RED);
+			const d = computeFrameDeltas(
+				createFrameSet([a, b, solidCanvas(2, 2, GREEN)]),
+			);
+			check.deepEqual(d.frameDeltas, [0, 4]);
+			check.equal(d.seamDelta, 4);
+			check.equal(d.warnings.length, 1);
+			check.equal(d.warnings[0]?.code, "ANIMATION_LOW_FRAME_DELTA");
+		},
+	},
+	{
+		name: "frame deltas seam warns when last frame nearly equals first",
+		run(check) {
+			const d = computeFrameDeltas(
+				createFrameSet([
+					solidCanvas(2, 2, RED),
+					solidCanvas(2, 2, GREEN),
+					solidCanvas(2, 2, RED),
+				]),
+			);
+			check.deepEqual(d.frameDeltas, [4, 4]);
+			check.equal(d.seamDelta, 0);
+			check.ok(d.warnings.some((w) => w.code === "ANIMATION_LOW_FRAME_DELTA"));
+		},
+	},
+	{
+		name: "frame deltas single frame has empty deltas and zero seam",
+		run(check) {
+			const d = computeFrameDeltas(createFrameSet([solidCanvas(2, 2, RED)]));
+			check.deepEqual(d.frameDeltas, []);
+			check.equal(d.seamDelta, 0);
+			check.deepEqual(d.warnings, []);
+		},
+	},
+];
 
 export const FRAMESET_CASES: ModelCase[] = [
 	{
@@ -692,3 +734,4 @@ export const FRAMESET_CASES: ModelCase[] = [
 		},
 	},
 ];
+FRAMESET_CASES.push(...DELTA_CASES);

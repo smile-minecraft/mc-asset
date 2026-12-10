@@ -1478,6 +1478,12 @@ export const TOOL_INPUT_SCHEMAS = {
 			.describe(
 				"Explicit .mcmeta path used by unpack, validate, and preview (sheet) APNG.",
 			),
+		deltas: z
+			.boolean()
+			.optional()
+			.describe(
+				"validate only: report adjacent frame changed-pixel counts, seamDelta, and low-delta warnings.",
+			),
 		outputMcmetaPath: z
 			.string()
 			.min(1)
@@ -1565,9 +1571,19 @@ export const TOOL_INPUT_SCHEMAS = {
 				"Editable .mcpx source or raster image path to inspect; raster inputs read as a single base layer. Never written.",
 			),
 		mode: z
-			.enum(["structure", "view"])
+			.enum(["structure", "view", "symmetry"])
 			.describe(
-				"Inspect mode: structure for layers, regions, color usage, and overlaps; view for the composited PNG plus metadata.",
+				"Inspect mode: structure for layers, regions, color usage, and overlaps; view for the composited PNG plus metadata; symmetry for the opaque-mask symmetry permille.",
+			),
+		axis: z
+			.enum(["anti-diagonal", "diagonal", "vertical", "horizontal", "radial"])
+			.optional()
+			.describe("symmetry only: mirror axis; omitted means vertical."),
+		firstFrame: z
+			.boolean()
+			.optional()
+			.describe(
+				"symmetry only: measure only the first square frame of an animation strip.",
 			),
 		crop: z
 			.unknown()
@@ -1632,7 +1648,22 @@ export const TOOL_INPUT_SCHEMAS = {
 			.boolean()
 			.optional()
 			.describe(
-				"lint only: measure only the first frame of an animation strip.",
+				"lint and distinct audit: measure only the first frame of an animation strip.",
+			),
+		auditMode: z
+			.enum(["family", "distinct"])
+			.optional()
+			.describe(
+				"audit only: family keeps the silhouette/palette drift audit; distinct reports duplicate silhouettes by IoU permille.",
+			),
+		maxOverlap: z
+			.number()
+			.int()
+			.min(1)
+			.max(1000)
+			.optional()
+			.describe(
+				"distinct audit only: maximum silhouette IoU permille in 1..1000; omitted means 950. Pairs at or above it produce STYLE_DUPLICATE_SILHOUETTE.",
 			),
 		paths: z
 			.array(z.string().min(1))
