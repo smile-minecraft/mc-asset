@@ -1676,6 +1676,37 @@ export async function handleQuantizeAsset(
 	}
 }
 
+/** Detection-only report mode: refuse every write-side argument up front. */
+function assertCleanupReportCompatible(args: CleanupAssetInput): boolean {
+	if (args.reportOnly !== true) {
+		return false;
+	}
+	const conflicts: string[] = [];
+	if (args.fix !== undefined && args.fix !== "") {
+		conflicts.push("fix");
+	}
+	if (args.outputPngPath !== undefined) {
+		conflicts.push("outputPngPath");
+	}
+	if (args.outputMcpxPath !== undefined) {
+		conflicts.push("outputMcpxPath");
+	}
+	if (args.force === true) {
+		conflicts.push("force");
+	}
+	if (args.mkdir === true) {
+		conflicts.push("mkdir");
+	}
+	if (conflicts.length > 0) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			"reportOnly cannot be combined with " + conflicts.join(", ") + ".",
+			{ conflicts },
+		);
+	}
+	return true;
+}
+
 function parseMcpFixClasses(
 	raw: string | undefined,
 ): CleanupClass[] | undefined {
@@ -1705,17 +1736,19 @@ function parseMcpFixClasses(
  * Without `fix` the call still returns the artifacts with pixels
  * unchanged (detect and report only). Alpha-affecting classes need
  * allowRenderPassChange; the engine rejects the whole call otherwise.
- * Mirrors the cmd-cleanup.ts middle.
+ * With `reportOnly` the call is detection-only: it returns counts with
+ * no image block and no file writes. Mirrors the cmd-cleanup.ts middle.
  */
 export async function handleCleanupAsset(
 	args: CleanupAssetInput,
 ): Promise<McpTextResult> {
 	try {
+		const reportOnly = assertCleanupReportCompatible(args);
 		const profile = parseProfile(args.profile);
 		if (args.outputPngPath !== undefined) {
 			assertMinecraftOutputPath(profile, args.outputPngPath);
 		}
-		const fix = parseMcpFixClasses(args.fix);
+		const fix = reportOnly ? undefined : parseMcpFixClasses(args.fix);
 		const loaded = await loadEditableCanvas(args.inputPath);
 		const canvas = loaded.canvas;
 		const warnings: WarningNote[] = [...loaded.warnings];
@@ -1749,6 +1782,18 @@ export async function handleCleanupAsset(
 			}
 		}
 		const modifiedPixels = restoreUnselectedPixels(canvas, before, selection);
+		if (reportOnly) {
+			return textResult({
+				profile,
+				applied: 0,
+				operations: [],
+				warnings,
+				detected,
+				fixed,
+				modifiedPixels,
+				...(selection.kind !== "all" ? { selection: args.selection } : {}),
+			});
+		}
 		assertMcpxPaletteCapacity(collectCanvasColors(canvas).length);
 		const pngBytes = encodePng(canvas);
 		const mcpxText = ensureMcpxText(canvas, (warning) => {

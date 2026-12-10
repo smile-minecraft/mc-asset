@@ -780,6 +780,10 @@ Examples:
 			"Detect pixel defects; fix only the --fix classes with explicit authorization.",
 		)
 		.option(
+			"--report",
+			"Detection only: print detected/fixed counts and write no files. Conflicts with --fix/--output/--stdout/--source/--in-place/--force/--mkdir.",
+		)
+		.option(
 			"--fix <classes>",
 			"Comma list of isolated, noise, cluster, fringe, outlier, hole, aa. Omitted means detect and report only.",
 		)

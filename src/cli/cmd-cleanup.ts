@@ -23,10 +23,16 @@ import {
 	restoreUnselectedPixels,
 	snapshotLayerBytes,
 } from "./canvas-input.ts";
-import { emitArtifact, type OutputStreams, routeStreams } from "./channels.ts";
+import {
+	emitArtifact,
+	emitLog,
+	type OutputStreams,
+	routeStreams,
+} from "./channels.ts";
 import { parseProfile } from "./profiles.ts";
 
 export interface CleanupOptions {
+	report?: boolean | undefined;
 	fix?: string | undefined;
 	allowRenderPassChange?: boolean | undefined;
 	output?: string | undefined;
@@ -38,6 +44,43 @@ export interface CleanupOptions {
 	input?: string | undefined;
 	profile?: string | undefined;
 	selection?: string | undefined;
+}
+
+/** Read-only --report mode: no artifact target, no fix, no directory creation. */
+function assertReportCompatible(options: CleanupOptions): boolean {
+	if (options.report !== true) {
+		return false;
+	}
+	const conflicts: string[] = [];
+	if (options.fix !== undefined && options.fix !== "") {
+		conflicts.push("--fix");
+	}
+	if (options.output !== undefined && options.output !== "") {
+		conflicts.push("--output");
+	}
+	if (options.stdout === true) {
+		conflicts.push("--stdout");
+	}
+	if (options.source !== undefined && options.source !== "") {
+		conflicts.push("--source");
+	}
+	if (options.inPlace === true) {
+		conflicts.push("--in-place");
+	}
+	if (options.force === true) {
+		conflicts.push("--force");
+	}
+	if (options.mkdir === true) {
+		conflicts.push("--mkdir");
+	}
+	if (conflicts.length > 0) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			"--report cannot be combined with " + conflicts.join(", ") + ".",
+			{ conflicts },
+		);
+	}
+	return true;
 }
 
 function parseFixClasses(raw: string | undefined): CleanupClass[] | undefined {
@@ -65,6 +108,8 @@ function parseFixClasses(raw: string | undefined): CleanupClass[] | undefined {
 /**
  * Detect-and-optionally-fix entry. Without --fix the command still writes
  * the requested artifact with pixels unchanged (detect and report only).
+ * With --report the command is detection-only: it never writes a file,
+ * never fixes pixels, and skips output-target resolution entirely.
  * Alpha-affecting classes need --allow-render-pass-change; outlier needs
  * no extra authorization. --selection restores unselected pixels verbatim
  * after the fix pass, and modifiedPixels counts what stayed changed.
@@ -80,14 +125,17 @@ export async function runCleanup(
 		stdoutArtifact: options.stdout === true,
 	});
 	try {
+		const reportOnly = assertReportCompatible(options);
 		const profile = parseProfile(options.profile);
 		const inputPath = resolveInputPath(input, options.input, "cleanup");
-		const fix = parseFixClasses(options.fix);
+		const fix = reportOnly ? undefined : parseFixClasses(options.fix);
 		const inPlaceKind =
 			options.inPlace === true && inputPath.toLowerCase().endsWith(".mcpx")
 				? "build"
 				: "import";
-		const targets = resolveArtifactTargets({
+		const targets = reportOnly
+			? { pngStdout: false, pngFiles: [], mcpxFiles: [] }
+			: resolveArtifactTargets({
 			command: inPlaceKind,
 			output: options.output,
 			stdout: options.stdout,
@@ -166,6 +214,57 @@ export async function runCleanup(
 			],
 			options.mkdir,
 		);
+		if (reportOnly) {
+			if (!globalJson) {
+				const detectedTotal = CLEANUP_CLASSES.reduce(
+					(sum, name) => sum + (detected[name] as number),
+					0,
+				);
+				const fixedTotal = CLEANUP_CLASSES.reduce(
+					(sum, name) => sum + (fixed[name] as number),
+					0,
+				);
+				const counts = CLEANUP_CLASSES.map(
+					(name) =>
+						name + " detected=" + String(detected[name]) + " fixed=" + String(fixed[name]),
+				).join(" ");
+				emitLog(
+					"ok cleanup report profile=" +
+						profile +
+						" detected=" +
+						String(detectedTotal) +
+						" fixed=" +
+						String(fixedTotal) +
+						" " +
+						counts,
+					streams,
+					route,
+				);
+				for (const warning of warnings) {
+					emitLog(
+						"warning [" + warning.code + "] " + warning.message,
+						streams,
+						route,
+					);
+				}
+			} else {
+				emitCommandSuccess(streams, route, globalJson, {
+					command: "cleanup",
+					profile,
+					applied: 0,
+					operations: [],
+					warnings,
+					details: {
+						detected,
+						fixed,
+						modifiedPixels,
+						...(selection.kind !== "all" ? { selection: options.selection } : {}),
+					},
+				});
+			}
+			return 0;
+		}
+
 		emitCommandSuccess(streams, route, globalJson, {
 			command: "cleanup",
 			profile,
