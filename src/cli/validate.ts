@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { McAssetError } from "../core/errors.ts";
 import {
 	checkAnimationFrameIndices,
+	deriveAnimationCycle,
 	deriveAnimationGeometry,
 	extractAnimationSection,
 	extractGuiScaling,
@@ -37,6 +38,8 @@ export interface ValidateCommandOptions {
 	minecraftVersion?: string | undefined;
 	resourcePackVersion?: string | undefined;
 	mcmeta?: string | undefined;
+	minColors?: string | undefined;
+	maxColors?: string | undefined;
 }
 
 export interface ValidateMcmetaSection {
@@ -57,6 +60,9 @@ export interface ValidateMcmetaSection {
 		frameHeight?: number | undefined;
 		layout?: string | undefined;
 		frameIndices?: number[] | undefined;
+		cycleTicks?: number | undefined;
+		cycleMs?: number | undefined;
+		loopClosed?: boolean | undefined;
 	};
 	mipmap: {
 		predictedClassification: string;
@@ -187,6 +193,12 @@ async function applyMcmetaOption(
 			animation,
 		);
 		checkAnimationFrameIndices(animation, geometry.frameCount);
+		const cycle = deriveAnimationCycle(animation, geometry.frameCount);
+		const cycleSpread = {
+			cycleTicks: cycle.cycleTicks,
+			cycleMs: cycle.cycleMs,
+			loopClosed: cycle.loopClosed,
+		};
 		section.animation = {
 			present: true,
 			...(animation.frametime !== undefined
@@ -202,7 +214,16 @@ async function applyMcmetaOption(
 			frameHeight: geometry.frameHeight,
 			layout: geometry.layout,
 			frameIndices: animation.frames.map((frame) => frame.index),
+			...cycleSpread,
 		};
+		if (!cycle.loopClosed) {
+			findings.push({
+				code: "ANIMATION_LOOP_NOT_CLOSED",
+				level: "warning",
+				message:
+					"animation playback starts and ends on different frames; seamless display may jump at the wrap.",
+			});
+		}
 		// Playback-sequence length is independent of the physical frame count:
 		// repeated or partial indices are legal; only out-of-range indices
 		// fail via checkAnimationFrameIndices above.
@@ -233,6 +254,40 @@ async function applyMcmetaOption(
  * the asset failed; every tool failure keeps its own exit code. The input
  * file is only read, never written.
  */
+function parseColorBudget(
+	value: string | undefined,
+	flag: string,
+): number | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	const parsed = Number(value);
+	if (!Number.isInteger(parsed) || parsed < 1) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			`${flag} needs a positive integer, got "${value}".`,
+		);
+	}
+	return parsed;
+}
+
+function assertColorBudgetOrder(
+	minColors: number | undefined,
+	maxColors: number | undefined,
+): void {
+	if (
+		minColors !== undefined &&
+		maxColors !== undefined &&
+		minColors > maxColors
+	) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"--min-colors must not exceed --max-colors.",
+			{ minColors, maxColors },
+		);
+	}
+}
+
 export async function runValidate(
 	asset: string | undefined,
 	options: ValidateCommandOptions,
@@ -265,11 +320,16 @@ export async function runValidate(
 		const decoded = decodePng(input);
 		const version = versionReportShape(target);
 		const targetSummary = formatVersionTarget(target);
+		const budgetMin = parseColorBudget(options.minColors, "--min-colors");
+		const budgetMax = parseColorBudget(options.maxColors, "--max-colors");
+		assertColorBudgetOrder(budgetMin, budgetMax);
 		const base: ValidateReport = validateCanvas(decoded.canvas, {
 			profile,
 			packFormat: target.packFormat,
 			sourceWarnings: decoded.warnings,
 			filename: asset,
+			...(budgetMin !== undefined ? { minColors: budgetMin } : {}),
+			...(budgetMax !== undefined ? { maxColors: budgetMax } : {}),
 		});
 		let report: ValidateReport = base;
 		let mcmeta: ValidateMcmetaSection | undefined;

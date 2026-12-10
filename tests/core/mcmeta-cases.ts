@@ -1,6 +1,8 @@
 import { McAssetError } from "../../src/core/errors.ts";
 import {
 	checkAnimationFrameIndices,
+	computeCycleLcm,
+	deriveAnimationCycle,
 	deriveAnimationGeometry,
 	deriveNineSliceRegions,
 	extractAnimationSection,
@@ -698,6 +700,98 @@ export const MCMETA_CASES: McmetaCase[] = [
 				undefined,
 				"solid stays quiet",
 			);
+		},
+	},
+	{
+		name: "animation cycle: explicit frames sum per-frame time over frametime",
+		run: (check) => {
+			const animation = extractAnimationSection(
+				parseMcmetaText(
+					'{"animation":{"frametime":2,"frames":[{"index":0,"time":3},1,{"index":0,"time":1}]}}',
+				),
+			);
+			const cycle = deriveAnimationCycle(animation, 99);
+			check.equal(cycle.cycleTicks, 6, "3 + 2 + 1 ticks");
+			check.equal(cycle.cycleMs, 300, "6 * 50 ms");
+			check.equal(cycle.loopClosed, true, "first and last index match");
+		},
+	},
+	{
+		name: "animation cycle: open playback sequence reports loopClosed false",
+		run: (check) => {
+			const animation = extractAnimationSection(
+				parseMcmetaText('{"animation":{"frametime":4,"frames":[0,1,2]}}'),
+			);
+			const cycle = deriveAnimationCycle(animation, 3);
+			check.equal(cycle.cycleTicks, 12, "3 * 4 ticks");
+			check.equal(cycle.cycleMs, 600, "12 * 50 ms");
+			check.equal(cycle.loopClosed, false, "wrap jumps from frame 2 to 0");
+		},
+	},
+	{
+		name: "animation cycle: no explicit frames uses frameCount times frametime",
+		run: (check) => {
+			const animation = extractAnimationSection(
+				parseMcmetaText('{"animation":{"frametime":5}}'),
+			);
+			const cycle = deriveAnimationCycle(animation, 4);
+			check.equal(cycle.cycleTicks, 20, "4 * 5 ticks");
+			check.equal(cycle.cycleMs, 1000, "20 * 50 ms");
+			check.equal(cycle.loopClosed, true, "implicit sequence is closed");
+		},
+	},
+	{
+		name: "cycle lcm: shared cycle of several timelines with per-file repeats",
+		run: (check) => {
+			const report = computeCycleLcm([
+				{ cycleTicks: 6, loopClosed: true },
+				{ cycleTicks: 10, loopClosed: false },
+				{ cycleTicks: 15, loopClosed: true },
+			]);
+			check.equal(report.lcmTicks, 30, "lcm(6, 10, 15) = 30");
+			check.equal(report.lcmMs, 1500, "30 * 50 ms");
+			check.deepEqual(
+				report.timelines.map((t) => t.cycles),
+				[5, 3, 2],
+				"each timeline repeats to fill the shared cycle",
+			);
+			check.deepEqual(
+				report.timelines.map((t) => t.index),
+				[0, 1, 2],
+				"timeline order preserved",
+			);
+		},
+	},
+	{
+		name: "cycle lcm: empty input yields the zero report",
+		run: (check) => {
+			const report = computeCycleLcm([]);
+			check.equal(report.lcmTicks, 0, "no ticks");
+			check.equal(report.lcmMs, 0, "no ms");
+			check.deepEqual(report.timelines, [], "no timelines");
+		},
+	},
+	{
+		name: "cycle lcm: large cycles stay exact through BigInt division first",
+		run: (check) => {
+			const report = computeCycleLcm([
+				{ cycleTicks: 12345679, loopClosed: true },
+				{ cycleTicks: 98765431, loopClosed: true },
+			]);
+			check.equal(report.lcmTicks, Number(12345679n * 98765431n), "exact lcm");
+			check.equal(report.lcmMs, report.lcmTicks * 50, "ms is ticks times 50");
+			for (const timeline of report.timelines) {
+				check.equal(
+					report.lcmTicks % timeline.cycleTicks,
+					0,
+					"lcm is a multiple of each cycle",
+				);
+				check.equal(
+					timeline.cycles * timeline.cycleTicks,
+					report.lcmTicks,
+					"repeats fill the cycle",
+				);
+			}
 		},
 	},
 ];

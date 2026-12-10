@@ -342,6 +342,136 @@ export interface McmetaAnimationInfo {
 	hasExplicitFrames: boolean;
 }
 
+/** Milliseconds per Minecraft tick: the fixed 50 ms game tick. */
+export const MCMETA_TICK_MS = 50;
+
+/**
+ * One full playback cycle of an animation section, in integer ticks.
+ * cycleTicks is the sum over the playback sequence of each entry's time
+ * (per-frame time when declared, otherwise frametime, otherwise 1).
+ * Without explicit frames the cycle is frameCount playback steps of
+ * frametime each. loopClosed reports whether the playback wraps seamlessly:
+ * the last played frame index equals the first, or the sequence has zero or
+ * one step. loopClosed is always true when there is no explicit sequence.
+ */
+export interface McmetaAnimationCycle {
+	cycleTicks: number;
+	cycleMs: number;
+	loopClosed: boolean;
+}
+
+/** One timeline summary inside a multi-timeline LCM report. */
+export interface McmetaTimelineCycle {
+	index: number;
+	cycleTicks: number;
+	cycleMs: number;
+	loopClosed: boolean;
+	cycles: number;
+}
+
+/** Shared cycle of several timelines: lcmTicks is their least common
+ * multiple played together, cycles is how many plays of each timeline fit. */
+export interface McmetaCycleLcm {
+	lcmTicks: number;
+	lcmMs: number;
+	timelines: McmetaTimelineCycle[];
+}
+
+function gcdBigInt(a: bigint, b: bigint): bigint {
+	let x = a < 0n ? -a : a;
+	let y = b < 0n ? -b : b;
+	while (y !== 0n) {
+		const remainder = x % y;
+		x = y;
+		y = remainder;
+	}
+	return x;
+}
+
+/** Overflow-safe integer gcd/lcm over positive inputs (BigInt; 0 yields 0). */
+export function gcdTicks(a: number, b: number): number {
+	return Number(gcdBigInt(BigInt(a), BigInt(b)));
+}
+
+export function lcmTicksNumbers(a: number, b: number): number {
+	if (a <= 0 || b <= 0) {
+		return 0;
+	}
+	const left = BigInt(a);
+	const right = BigInt(b);
+	return Number((left / gcdBigInt(left, right)) * right);
+}
+
+/**
+ * Playback cycle of one animation section. Pure integers; the caller supplies
+ * the physical frameCount from the sheet geometry for the no-frames case.
+ */
+export function deriveAnimationCycle(
+	animation: McmetaAnimationInfo,
+	frameCount: number,
+): McmetaAnimationCycle {
+	const frametime = animation.frametime ?? 1;
+	let cycleTicks = 0;
+	for (const frame of animation.frames) {
+		cycleTicks += frame.time ?? frametime;
+	}
+	if (animation.frames.length === 0) {
+		cycleTicks = frameCount * frametime;
+	}
+	let loopClosed = true;
+	if (animation.frames.length > 1) {
+		const first = animation.frames[0] as McmetaAnimationFrame;
+		const last = animation.frames[
+			animation.frames.length - 1
+		] as McmetaAnimationFrame;
+		loopClosed = first.index === last.index;
+	}
+	return { cycleTicks, cycleMs: cycleTicks * MCMETA_TICK_MS, loopClosed };
+}
+
+/**
+ * Least common multiple cycle across timelines, computed with BigInt so the
+ * intermediate product never overflows: lcm(a, b) = a / gcd(a, b) * b.
+ * Empty input and any non-positive cycle yield the zero report.
+ */
+export function computeCycleLcm(
+	cycles: ReadonlyArray<{ cycleTicks: number; loopClosed: boolean }>,
+): McmetaCycleLcm {
+	if (cycles.length === 0) {
+		return { lcmTicks: 0, lcmMs: 0, timelines: [] };
+	}
+	let lcm = 0n;
+	for (const cycle of cycles) {
+		if (cycle.cycleTicks <= 0) {
+			return {
+				lcmTicks: 0,
+				lcmMs: 0,
+				timelines: cycles.map((entry, index) => ({
+					index,
+					cycleTicks: entry.cycleTicks,
+					cycleMs: entry.cycleTicks * MCMETA_TICK_MS,
+					loopClosed: entry.loopClosed,
+					cycles: 0,
+				})),
+			};
+		}
+		const ticks = BigInt(cycle.cycleTicks);
+		lcm = lcm === 0n ? ticks : (lcm / gcdBigInt(lcm, ticks)) * ticks;
+	}
+	const lcmTicks = Number(lcm);
+	return {
+		lcmTicks,
+		lcmMs: lcmTicks * MCMETA_TICK_MS,
+		timelines: cycles.map((cycle, index) => ({
+			index,
+			cycleTicks: cycle.cycleTicks,
+			cycleMs: cycle.cycleTicks * MCMETA_TICK_MS,
+			loopClosed: cycle.loopClosed,
+			cycles: Number(lcm / BigInt(cycle.cycleTicks)),
+		})),
+	};
+}
+
 export type McmetaAnimationLayout = "vertical" | "horizontal";
 
 /** Frame geometry derived from the sheet plus the declared frame size. */

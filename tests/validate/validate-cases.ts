@@ -304,4 +304,80 @@ export const VALIDATE_CASES: ValidateCase[] = [
 			check.equal(noName.verdict, "pass", "missing filename skips the check");
 		},
 	},
+	{
+		name: "color budget: opaque colors below min fails with COLOR_BUDGET_UNDER",
+		run: (check) => {
+			const canvas = makeCanvas(2, 2, opaque(4));
+			const report = validateCanvas(canvas, {
+				profile: "generic",
+				filename: "a.png",
+				minColors: 2,
+			});
+			check.equal(report.verdict, "fail", "under budget fails");
+			check.equal(report.opaqueColorCount, 1, "one opaque color");
+			const codes = report.findings.map((f) => f.code);
+			check.ok(codes.includes("COLOR_BUDGET_UNDER"), "under code");
+		},
+	},
+	{
+		name: "color budget: opaque colors above max fails with COLOR_BUDGET_OVER",
+		run: (check) => {
+			const canvas = makeCanvas(2, 2, opaque(4, { r: 255, g: 0, b: 0 }));
+			const report = validateCanvas(canvas, {
+				profile: "generic",
+				filename: "a.png",
+				maxColors: 0,
+			});
+			check.equal(report.opaqueColorCount, 1, "one opaque color");
+			void report;
+			const wide = makeCanvas(2, 1, [
+				{ r: 255, g: 0, b: 0, a: 255 },
+				{ r: 0, g: 255, b: 0, a: 255 },
+			]);
+			const over = validateCanvas(wide, {
+				profile: "generic",
+				filename: "a.png",
+				maxColors: 1,
+			});
+			check.equal(over.verdict, "fail", "over budget fails");
+			check.equal(over.opaqueColorCount, 2, "two opaque colors");
+			const codes = over.findings.map((f) => f.code);
+			check.ok(codes.includes("COLOR_BUDGET_OVER"), "over code");
+		},
+	},
+	{
+		name: "color budget: transparent pixels do not count as opaque colors",
+		run: (check) => {
+			const canvas = makeCanvas(2, 1, [
+				{ r: 255, g: 0, b: 0, a: 255 },
+				{ r: 0, g: 0, b: 255, a: 0 },
+			]);
+			const report = validateCanvas(canvas, {
+				profile: "generic",
+				filename: "a.png",
+				maxColors: 1,
+			});
+			check.equal(report.opaqueColorCount, 1, "transparent excluded");
+			check.equal(report.verdict, "pass", "within budget passes");
+		},
+	},
+	{
+		name: "color budget: unset keeps the frozen verdict and omits the count",
+		run: (check) => {
+			const canvas = makeCanvas(2, 2, opaque(4));
+			const report = validateCanvas(canvas, {
+				profile: "generic",
+				filename: "a.png",
+			});
+			check.equal(report.verdict, "pass", "unset budget passes as before");
+			check.equal(
+				report.opaqueColorCount,
+				undefined,
+				"count omitted when unset",
+			);
+			const codes = report.findings.map((f) => f.code);
+			check.ok(!codes.includes("COLOR_BUDGET_UNDER"), "no under finding");
+			check.ok(!codes.includes("COLOR_BUDGET_OVER"), "no over finding");
+		},
+	},
 ];

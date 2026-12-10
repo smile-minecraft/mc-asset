@@ -1136,6 +1136,18 @@ export const TOOL_INPUT_SCHEMAS = {
 			.describe(
 				"Explicit .mcmeta path used verbatim; a sibling file is never derived.",
 			),
+		minColors: z
+			.number()
+			.int()
+			.min(1)
+			.optional()
+			.describe("Minimum opaque color budget; unset keeps the frozen verdict."),
+		maxColors: z
+			.number()
+			.int()
+			.min(1)
+			.optional()
+			.describe("Maximum opaque color budget; unset keeps the frozen verdict."),
 	},
 	import_asset: {
 		inputPath: z
@@ -1483,6 +1495,13 @@ export const TOOL_INPUT_SCHEMAS = {
 			.optional()
 			.describe(
 				"validate only: report adjacent frame changed-pixel counts, seamDelta, and low-delta warnings.",
+			),
+		mcmetas: z
+			.array(z.string().min(1))
+			.min(1)
+			.optional()
+			.describe(
+				"validate only: multiple .mcmeta timelines for the shared LCM cycle.",
 			),
 		outputMcmetaPath: z
 			.string()

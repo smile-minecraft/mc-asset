@@ -25,6 +25,8 @@ import {
 } from "../core/frameset.ts";
 import {
 	checkAnimationFrameIndices,
+	computeCycleLcm,
+	deriveAnimationCycle,
 	deriveAnimationGeometry,
 	extractAnimationSection,
 	parseMcmetaText,
@@ -103,6 +105,7 @@ export interface AnimateOptions {
 	ascii?: boolean | undefined;
 	profile?: string | undefined;
 	mcmeta?: string | undefined;
+	mcmetas?: string[] | undefined;
 	/** sweep: band width in pixels. */
 	width?: string | undefined;
 	/** sweep: band angle in degrees. */
@@ -783,6 +786,18 @@ async function runResize(
 	}
 }
 
+async function computeMcmetasLcm(paths: string[]) {
+	const cycles = [];
+	for (const path of paths) {
+		const animation = await readAnimationMcmeta(path);
+		const frameCount = animation.hasExplicitFrames
+			? Math.max(0, ...animation.frames.map((frame) => frame.index + 1))
+			: 0;
+		cycles.push(deriveAnimationCycle(animation, frameCount));
+	}
+	return computeCycleLcm(cycles);
+}
+
 async function runValidate(
 	options: AnimateOptions,
 	positional: string | undefined,
@@ -887,6 +902,10 @@ async function runValidate(
 				? deltas.warnings.map((w) => ({ code: w.code, message: w.message }))
 				: []),
 		];
+		const lcmReport =
+			options.mcmetas !== undefined && options.mcmetas.length > 0
+				? await computeMcmetasLcm(options.mcmetas)
+				: undefined;
 		const result = {
 			...report,
 			profile,
@@ -894,12 +913,22 @@ async function runValidate(
 			...(deltas
 				? { frameDeltas: deltas.frameDeltas, seamDelta: deltas.seamDelta }
 				: {}),
+			...(lcmReport !== undefined
+				? {
+						lcmTicks: lcmReport.lcmTicks,
+						lcmMs: lcmReport.lcmMs,
+						cycles: lcmReport.timelines,
+					}
+				: {}),
 		};
 		if (globalJson) {
 			emitEnvelope(successEnvelope(result), streams, route);
 		} else {
 			emitLog(
-				`verdict: ${report.verdict}\nframes: ${report.frameCount}\ndimensions: ${report.frameWidth}x${report.frameHeight}`,
+				`verdict: ${report.verdict}\nframes: ${report.frameCount}\ndimensions: ${report.frameWidth}x${report.frameHeight}` +
+					(lcmReport !== undefined
+						? `\nlcm: ${lcmReport.lcmTicks} ticks (${lcmReport.lcmMs} ms)`
+						: ""),
 				streams,
 				route,
 			);
