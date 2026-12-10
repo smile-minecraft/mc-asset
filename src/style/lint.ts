@@ -7,9 +7,9 @@ import type {
 	ResolvedStyle,
 	StyleCategoryId,
 	StyleDitherRules,
+	StyleFrameSize,
 	StyleHighlightRules,
 	StyleLightRules,
-	StyleFrameSize,
 	StyleLimitRules,
 	StyleOutlineRules,
 } from "./types.ts";
@@ -390,7 +390,6 @@ export function lintStyle(input: StyleLintInput): StyleLintReport {
 	};
 }
 
-
 function lintStyleFrames(input: StyleLintInput): StyleLintReport {
 	const size = resolveFrameSize(input);
 	const canvases = sliceFrameCanvases(input.canvas, size.width, size.height);
@@ -524,7 +523,12 @@ function sliceFrameCanvas(
 				pixels[d + 3] = layer.pixels[s + 3] as number;
 			}
 		}
-		const copy = addLayer(frame, { id: layer.id, name: layer.name });
+		const copy = addLayer(
+			frame,
+			layer.name === undefined
+				? { id: layer.id }
+				: { id: layer.id, name: layer.name },
+		);
 		copy.visible = layer.visible;
 		copy.opacity = layer.opacity;
 		copy.blendMode = layer.blendMode;

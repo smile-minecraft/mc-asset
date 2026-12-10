@@ -60,23 +60,22 @@ export interface StyleOptions {
 	firstFrame?: boolean | undefined;
 }
 
-export function parseStyleFrameSize(raw: string): { width: number; height: number } {
+export function parseStyleFrameSize(raw: string): {
+	width: number;
+	height: number;
+} {
 	const match = /^(\d+)(?:x(\d+))?$/.exec(raw.trim());
 	if (match === null) {
-		throw new McAssetError(
-			"INVALID_ARGUMENT",
-			`Invalid frame size: ${raw}.`,
-			{ frameSize: raw },
-		);
+		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
+			frameSize: raw,
+		});
 	}
 	const width = Number.parseInt(match[1] as string, 10);
 	const height = match[2] === undefined ? width : Number.parseInt(match[2], 10);
 	if (width < 1 || height < 1) {
-		throw new McAssetError(
-			"INVALID_ARGUMENT",
-			`Invalid frame size: ${raw}.`,
-			{ frameSize: raw },
-		);
+		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
+			frameSize: raw,
+		});
 	}
 	return { width, height };
 }
@@ -100,7 +99,11 @@ async function resolveStyleLintFrameSize(
 				{ path: options.mcmeta },
 			);
 		}
-		const geometry = deriveAnimationGeometry(canvas.width, canvas.height, animation);
+		const geometry = deriveAnimationGeometry(
+			canvas.width,
+			canvas.height,
+			animation,
+		);
 		return { width: geometry.frameWidth, height: geometry.frameHeight };
 	}
 	return undefined;

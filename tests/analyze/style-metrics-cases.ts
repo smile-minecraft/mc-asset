@@ -9,8 +9,8 @@ import type { PixelCanvas } from "../../src/core/types.ts";
 import {
 	animationStripCanvas,
 	blankCanvas,
-	diagonalCanvas,
 	checkerCanvas,
+	diagonalCanvas,
 	gemCanvas,
 	ingotCanvas,
 	paintedCanvas,

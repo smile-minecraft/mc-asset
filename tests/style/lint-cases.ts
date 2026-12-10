@@ -670,7 +670,10 @@ export const LINT_CASES: LintCase[] = [
 				firstFrame: true,
 			});
 			assert.equal(firstOnly.frames?.length, 1);
-			assert.ok(!("frames" in report(good, style)), "static images keep no frames");
+			assert.ok(
+				!("frames" in report(good, style)),
+				"static images keep no frames",
+			);
 		},
 	},
 	{
@@ -706,7 +709,7 @@ export const LINT_CASES: LintCase[] = [
 				if (x < 2 || x > 29 || y < 2 || y > 29) {
 					return TRANSPARENT;
 				}
-				if (y < 10 && x >= 2 && x < 10) {
+				if (y < 6 && x >= 2 && x < 6) {
 					return rgba("#F4F4F4");
 				}
 				if (y < 18) {
@@ -715,8 +718,12 @@ export const LINT_CASES: LintCase[] = [
 				return rgba("#404040");
 			});
 			const scaled = report(bright32, style);
-			assert.ok((scaled.metrics.highlightPixels ?? 0) > VANILLA.highlightMaxPixels);
-			assert.ok((scaled.metrics.highlightPixels ?? 0) <= VANILLA.highlightMaxPixels * 4);
+			assert.ok(
+				(scaled.metrics.highlightPixels ?? 0) > VANILLA.highlightMaxPixels,
+			);
+			assert.ok(
+				(scaled.metrics.highlightPixels ?? 0) <= VANILLA.highlightMaxPixels * 4,
+			);
 			assert.equal(finding(scaled, "STYLE_HIGHLIGHT_COUNT"), undefined);
 			const at16 = report(
 				bandedCanvas(["#F4F4F4", "#909090", "#404040"]),
@@ -737,7 +744,9 @@ export const LINT_CASES: LintCase[] = [
 				const mcmetaPath = join(dir, "case.png.mcmeta");
 				await writeFile(
 					mcmetaPath,
-					JSON.stringify({ animation: { frametime: 2, width: 16, height: 16 } }),
+					JSON.stringify({
+						animation: { frametime: 2, width: 16, height: 16 },
+					}),
 					"utf8",
 				);
 				const capture = captureStreams();
@@ -761,7 +770,9 @@ export const LINT_CASES: LintCase[] = [
 					true,
 					bySize.streams,
 				);
-				const sized = JSON.parse(bySize.stdout()) as { result?: StyleLintReport };
+				const sized = JSON.parse(bySize.stdout()) as {
+					result?: StyleLintReport;
+				};
 				assert.equal(sized.result?.frames?.length, 2);
 			});
 		},
@@ -784,7 +795,8 @@ export const LINT_CASES: LintCase[] = [
 				assert.equal(body.frames?.length, 1);
 			});
 		},
-	},	{
+	},
+	{
 		name: "the CLI lint command reports through the command entry",
 		async run() {
 			await withTempPng(overBudgetCanvas(16), async (_dir, path) => {

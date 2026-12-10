@@ -1542,7 +1542,9 @@ export const TOOL_INPUT_SCHEMAS = {
 		firstFrame: z
 			.boolean()
 			.optional()
-			.describe("lint only: measure only the first frame of an animation strip."),
+			.describe(
+				"lint only: measure only the first frame of an animation strip.",
+			),
 		paths: z
 			.array(z.string().min(1))
 			.optional()

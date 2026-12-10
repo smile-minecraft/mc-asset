@@ -3200,7 +3200,10 @@ export async function handleCompareAssets(args: CompareAssetsInput) {
  * `create` write, and only to their explicit output path; the style sources
  * they read are never rewritten.
  */
-function parseStyleFrameSizeField(raw: string): { width: number; height: number } {
+function parseStyleFrameSizeField(raw: string): {
+	width: number;
+	height: number;
+} {
 	const match = /^(\d+)(?:x(\d+))?$/.exec(raw.trim());
 	if (match === null) {
 		throw new McAssetError("INVALID_ARGUMENT", `Invalid frame size: ${raw}.`, {
@@ -3226,13 +3229,23 @@ async function resolveStyleLintFrameSizeForMcp(
 	}
 	if (args.mcmeta !== undefined && args.mcmeta !== "") {
 		const text = await readInputText(args.mcmeta, "mcmeta");
-		const animation = extractAnimationSection(parseMcmetaText(text, args.mcmeta));
+		const animation = extractAnimationSection(
+			parseMcmetaText(text, args.mcmeta),
+		);
 		if (!animation.present) {
-			throw new McAssetError("INVALID_ARGUMENT", "mcmeta has no animation section.", {
-				path: args.mcmeta,
-			});
+			throw new McAssetError(
+				"INVALID_ARGUMENT",
+				"mcmeta has no animation section.",
+				{
+					path: args.mcmeta,
+				},
+			);
 		}
-		const geometry = deriveAnimationGeometry(canvas.width, canvas.height, animation);
+		const geometry = deriveAnimationGeometry(
+			canvas.width,
+			canvas.height,
+			animation,
+		);
 		return { width: geometry.frameWidth, height: geometry.frameHeight };
 	}
 	return undefined;
@@ -3314,7 +3327,10 @@ export async function handleStyleAsset(
 			}
 			const loaded = await loadRasterCanvas(args.inputPath);
 			const style = await resolveStyle(args.style ?? "vanilla");
-			const frameSize = await resolveStyleLintFrameSizeForMcp(args, loaded.canvas);
+			const frameSize = await resolveStyleLintFrameSizeForMcp(
+				args,
+				loaded.canvas,
+			);
 			const report = lintStyle({
 				canvas: loaded.canvas,
 				path: args.inputPath,
