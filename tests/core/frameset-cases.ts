@@ -9,6 +9,8 @@ import {
 	describeFrameSet,
 	frameFileName,
 	frameOutputFileName,
+	inferSquareFrameSize,
+	naturalFrameNameCompare,
 	packFrameSet,
 	parseAnimationLayout,
 	parseFrameOrder,
@@ -17,6 +19,7 @@ import {
 	parseGridColumns,
 	reorderFrames,
 	resizeFrameSet,
+	resolveFrameSize,
 	sheetDimensions,
 	unpackSheetToFrameSet,
 } from "../../src/core/frameset.ts";
@@ -638,6 +641,54 @@ export const FRAMESET_CASES: ModelCase[] = [
 				"frame_01.png",
 				"counts above ten pad to two digits",
 			);
+			check.deepEqual(
+				resolveFrameSize({ raw: "16x32", sheetWidth: 16, sheetHeight: 64 }),
+				{ width: 16, height: 32 },
+				"explicit size wins",
+			);
+			check.deepEqual(
+				resolveFrameSize({
+					sheetWidth: 16,
+					sheetHeight: 64,
+					mcmetaWidth: 16,
+					mcmetaHeight: 32,
+				} as never),
+				{ width: 16, height: 32 },
+				"mcmeta edges win",
+			);
+			check.deepEqual(
+				resolveFrameSize({ sheetWidth: 16, sheetHeight: 64 }),
+				{ width: 16, height: 16 },
+				"square inference when divisible",
+			);
+			check.throwsCode(
+				() => resolveFrameSize({ sheetWidth: 16, sheetHeight: 50 }),
+				"INVALID_ANIMATION_FRAME",
+				"indivisible sheet without a size",
+			);
+			check.deepEqual(
+				inferSquareFrameSize(8, 24),
+				{ width: 8, height: 8 },
+				"square helper",
+			);
+			check.equal(
+				inferSquareFrameSize(8, 20),
+				undefined,
+				"no square when indivisible",
+			);
+			check.ok(
+				naturalFrameNameCompare("frame2.png", "frame10.png") < 0,
+				"2 before 10",
+			);
+			check.ok(
+				naturalFrameNameCompare("frame10.png", "frame2.png") > 0,
+				"10 after 2",
+			);
+			check.ok(
+				naturalFrameNameCompare("frame1.png", "frame01.png") < 0,
+				"shorter run first",
+			);
+			check.equal(naturalFrameNameCompare("a.png", "a.png"), 0, "equal names");
 		},
 	},
 ];

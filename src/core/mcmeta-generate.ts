@@ -1,5 +1,5 @@
 import { McAssetError } from "./errors.ts";
-import { parseFrameSize } from "./frameset.ts";
+import { inferSquareFrameSize, parseFrameSize } from "./frameset.ts";
 import type { McmetaAnimationFrame, NineSliceBorder } from "./mcmeta.ts";
 import {
 	checkAnimationFrameIndices,
@@ -28,8 +28,8 @@ export interface McmetaGenerateResult {
 export interface GenerateAnimationInput {
 	sheetWidth: number;
 	sheetHeight: number;
-	/** `N` or `WxH`, same grammar as `animate --frame-size`. */
-	frameSize: string;
+	/** `N` or `WxH`, same grammar as `animate --frame-size`. Omitted infers square frames when the height divides by the width. */
+	frameSize?: string | undefined;
 	frametime?: number | undefined;
 	/** Bare indices and/or `{ index, time? }` entries; undefined = all frames in order. */
 	frames?: ReadonlyArray<number | McmetaAnimationFrame> | undefined;
@@ -382,7 +382,23 @@ export function generateAnimationMcmeta(
 			}
 		}
 	}
-	const size = parseFrameSize(input.frameSize);
+	let size: { width: number; height: number };
+	if (input.frameSize === undefined || input.frameSize === "") {
+		const inferred = inferSquareFrameSize(input.sheetWidth, input.sheetHeight);
+		if (inferred === undefined) {
+			throw invalidArgument(
+				`--frame-size is required (N or WxH); sheet ${input.sheetWidth}x${input.sheetHeight} cannot infer square frames because the height is not a multiple of the width.`,
+				{
+					frameSize: input.frameSize,
+					sheetWidth: input.sheetWidth,
+					sheetHeight: input.sheetHeight,
+				},
+			);
+		}
+		size = inferred;
+	} else {
+		size = parseFrameSize(input.frameSize);
+	}
 	const geometry = deriveAnimationGeometry(
 		input.sheetWidth,
 		input.sheetHeight,

@@ -69,18 +69,22 @@ import {
 import { buildContactSheet } from "../core/contact-sheet.ts";
 import { McAssetError } from "../core/errors.ts";
 import {
+	buildApngPreviewFrames,
 	createFrameSet,
 	describeFrameSet,
 	frameFileName,
 	frameOutputFileName,
+	naturalFrameNameCompare,
 	packFrameSet,
 	parseAnimationLayout,
 	parseFrameOrder,
 	parseFrameOutputFormat,
 	parseFrameSize,
 	parseGridColumns,
+	parsePreviewScale,
 	reorderFrames,
 	resizeFrameSet,
+	resolveFrameSize,
 	unpackSheetToFrameSet,
 } from "../core/frameset.ts";
 import { parseGuiSize, scaleGuiCanvas } from "../core/gui-scaling.ts";
@@ -154,6 +158,7 @@ import {
 } from "../core/transform.ts";
 import type { PixelCanvas, Rect, RGBA } from "../core/types.ts";
 import { validateDimension } from "../core/validate.ts";
+import { encodeApng } from "../io/apng.ts";
 import { decodePng, encodePng, flattenCanvas } from "../io/png.ts";
 import { collectCanvasColors, colorKeyOf, parseMcpx } from "../mcpx/index.ts";
 import { executePackBuild, planPackBuild } from "../pack/build.ts";
@@ -2555,6 +2560,122 @@ async function loadMcpFramesDir(framesDir: string): Promise<{
  * OUTPUT_REQUIRED gates become write-or-embed (pack) or
  * INVALID_ARGUMENT for a missing outputDir (unpack/reorder/resize).
  */
+
+/**
+ * Build frame source shared by the MCP build mode: explicit .grid files in
+ * order, or a frames directory of .grid/.png/.mcpx files in natural order.
+ * Geometry is gated through createFrameSet before any output decision.
+ */
+async function loadMcpBuildFrames(args: {
+	grids?: string[] | undefined;
+	framesDir?: string | undefined;
+}): Promise<{
+	frames: PixelCanvas[];
+	texts: string[];
+	names: string[];
+	warnings: WarningNote[];
+}> {
+	const hasGrids = args.grids !== undefined && args.grids.length > 0;
+	const hasDir = args.framesDir !== undefined && args.framesDir !== "";
+	if (hasGrids && hasDir) {
+		throw new McAssetError(
+			"ARGUMENT_CONFLICT",
+			"animate_asset build accepts grids or framesDir, not both.",
+		);
+	}
+	if (hasGrids) {
+		const paths = args.grids as string[];
+		for (const path of paths) {
+			if (path === "" || !path.toLowerCase().endsWith(".grid")) {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					`animate_asset build grids entries must be .grid files, got "${path}".`,
+					{ path },
+				);
+			}
+		}
+		const frames: PixelCanvas[] = [];
+		const texts: string[] = [];
+		for (const path of paths) {
+			const text = await readInputText(path, "frame input");
+			frames.push(parseGridFile(text));
+			texts.push(text);
+		}
+		createFrameSet(frames);
+		return { frames, texts, names: [...paths], warnings: [] };
+	}
+	if (!hasDir) {
+		throw new McAssetError(
+			"INVALID_ARGUMENT",
+			"animate_asset build needs grids or framesDir with an explicit source.",
+		);
+	}
+	const framesDir = args.framesDir as string;
+	let entries: Array<{ name: string; isFile: boolean }>;
+	try {
+		const raw = await readdir(framesDir, { withFileTypes: true });
+		entries = raw.map((entry) => ({
+			name: entry.name,
+			isFile: entry.isFile(),
+		}));
+	} catch {
+		throw new McAssetError(
+			"FILESYSTEM_ERROR",
+			`Cannot read frames directory: ${framesDir}.`,
+			{ path: framesDir },
+		);
+	}
+	const warnings: WarningNote[] = [];
+	const isFrame = (name: string): boolean => {
+		const lower = name.toLowerCase();
+		return (
+			lower.endsWith(".grid") ||
+			lower.endsWith(".png") ||
+			lower.endsWith(".mcpx")
+		);
+	};
+	for (const entry of entries) {
+		if (!entry.isFile || !isFrame(entry.name)) {
+			warnings.push({
+				code: "NON_FRAME_IGNORED",
+				message: `Ignoring non-frame entry: ${entry.name}.`,
+			});
+		}
+	}
+	const names = entries
+		.filter((entry) => entry.isFile && isFrame(entry.name))
+		.map((entry) => entry.name)
+		.sort(naturalFrameNameCompare);
+	if (names.length === 0) {
+		throw new McAssetError(
+			"INVALID_ANIMATION_FRAME",
+			`Frames directory holds no .grid/.png/.mcpx frames: ${framesDir}.`,
+			{ path: framesDir, count: 0 },
+		);
+	}
+	const frames: PixelCanvas[] = [];
+	const texts: string[] = [];
+	for (const name of names) {
+		const path = joinPath(framesDir, name);
+		const lower = name.toLowerCase();
+		if (lower.endsWith(".png")) {
+			const decoded = decodePng(await readInputFile(path, "frame input"));
+			frames.push(decoded.canvas);
+			texts.push("");
+		} else if (lower.endsWith(".grid")) {
+			const text = await readInputText(path, "frame input");
+			frames.push(parseGridFile(text));
+			texts.push(text);
+		} else {
+			const text = await readInputText(path, "frame input");
+			frames.push(parseMcpx(text));
+			texts.push(text);
+		}
+	}
+	createFrameSet(frames);
+	return { frames, texts, names, warnings };
+}
+
 export async function handleAnimateAsset(
 	args: AnimateAssetInput,
 ): Promise<McpTextResult> {
@@ -2932,6 +3053,104 @@ export async function handleAnimateAsset(
 			return textResult({ ...report, profile, warnings: loaded.warnings });
 		}
 		if (args.mode === "preview") {
+			const hasSheet = args.sheetPath !== undefined && args.sheetPath !== "";
+			const hasDir = args.framesDir !== undefined && args.framesDir !== "";
+			if (hasSheet && hasDir) {
+				throw new McAssetError(
+					"ARGUMENT_CONFLICT",
+					"animate_asset preview accepts sheetPath or framesDir, not both.",
+				);
+			}
+			if (hasSheet) {
+				if (args.mcmetaPath === undefined || args.mcmetaPath === "") {
+					throw new McAssetError(
+						"INVALID_ARGUMENT",
+						"animate_asset preview with sheetPath needs mcmetaPath.",
+					);
+				}
+				const decoded = decodePng(
+					await readInputFile(args.sheetPath as string, "sheet input"),
+				);
+				const sheetLayer = decoded.canvas.layers[0];
+				if (sheetLayer === undefined) {
+					throw new McAssetError(
+						"INTERNAL_ERROR",
+						"Decoded sheet has no layer.",
+					);
+				}
+				const animation = extractAnimationSection(
+					parseMcmetaText(
+						await readInputText(args.mcmetaPath, "mcmeta"),
+						args.mcmetaPath,
+					),
+				);
+				const size = resolveFrameSize({
+					raw: args.frameSize,
+					sheetWidth: decoded.canvas.width,
+					sheetHeight: decoded.canvas.height,
+					mcmetaWidth: animation.width,
+					mcmetaHeight: animation.height,
+				});
+				const frameSet = unpackSheetToFrameSet(
+					sheetLayer.pixels,
+					decoded.canvas.width,
+					decoded.canvas.height,
+					"vertical",
+					size.width,
+					size.height,
+				);
+				if (animation.present) {
+					checkAnimationFrameIndices(animation, frameSet.frames.length);
+				}
+				const scale =
+					args.buildScale === undefined
+						? 1
+						: parsePreviewScale(String(args.buildScale));
+				const frames = buildApngPreviewFrames(frameSet, animation, scale);
+				const apngBytes = encodeApng({
+					width: frameSet.frameWidth * scale,
+					height: frameSet.frameHeight * scale,
+					frames,
+				});
+				if (args.outputApngPath !== undefined) {
+					assertMinecraftOutputPath(profile, args.outputApngPath);
+					await writeMcpArtifact(
+						args.outputApngPath,
+						apngBytes,
+						mcpWriteOptions(args),
+					);
+				}
+				const report = {
+					mode: "preview",
+					profile,
+					layout: "vertical",
+					source: "sheet",
+					frameCount: frameSet.frames.length,
+					frameWidth: frameSet.frameWidth,
+					frameHeight: frameSet.frameHeight,
+					sheetWidth: decoded.canvas.width,
+					sheetHeight: decoded.canvas.height,
+					scale,
+					apngFrameCount: frames.length,
+					frames: frames.map((frame, index) => ({
+						index,
+						sourceIndex: frame.sourceIndex,
+						delayNum: frame.delayNum,
+						delayDen: frame.delayDen,
+					})),
+					...(args.outputApngPath !== undefined
+						? { outputApng: args.outputApngPath }
+						: {}),
+					warnings: [],
+				};
+				if (args.outputApngPath === undefined) {
+					throw new McAssetError(
+						"INVALID_ARGUMENT",
+						"animate_asset preview with sheetPath needs outputApngPath; APNG bytes are never inlined.",
+					);
+				}
+				return textResult(report);
+			}
 			const layout = parseAnimationLayout(args.layout);
 			const columns = parseGridColumns(
 				layout,
@@ -2971,9 +3190,127 @@ export async function handleAnimateAsset(
 				warnings: loaded.warnings,
 			});
 		}
+		if (args.mode === "build") {
+			const hasGrids =
+				args.grids !== undefined && (args.grids as string[]).length > 0;
+			const hasDir = args.framesDir !== undefined && args.framesDir !== "";
+			if (hasGrids && hasDir) {
+				throw new McAssetError(
+					"ARGUMENT_CONFLICT",
+					"animate_asset build accepts grids or framesDir, not both.",
+				);
+			}
+			if (!hasGrids && !hasDir) {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"animate_asset build needs grids or framesDir with an explicit source.",
+				);
+			}
+			const outputPngPath = args.outputPngPath;
+			const outputMcmetaPath = args.outputMcmetaPath;
+			const outputApngPath = args.outputApngPath;
+
+			if (
+				outputPngPath === undefined &&
+				outputMcmetaPath === undefined &&
+				outputApngPath === undefined
+			) {
+				throw new McAssetError(
+					"INVALID_ARGUMENT",
+					"animate_asset build needs outputPngPath, outputMcmetaPath, or outputApngPath.",
+				);
+			}
+			if (args.outputPngPath !== undefined) {
+				assertMinecraftOutputPath(profile, args.outputPngPath as string);
+			}
+			if (args.outputApngPath !== undefined) {
+				assertMinecraftOutputPath(profile, args.outputApngPath as string);
+			}
+			const loaded = await loadMcpBuildFrames(args);
+			const frameSet = createFrameSet(loaded.frames);
+			const sheet = packFrameSet(frameSet, "vertical");
+			const document = generateAnimationMcmeta({
+				sheetWidth: sheet.width,
+				sheetHeight: sheet.height,
+				frameSize: `${frameSet.frameWidth}x${frameSet.frameHeight}`,
+				frametime: args.frametime,
+				frames: args.buildTimeline,
+				interpolate: args.buildInterpolate,
+			}).text;
+			const scale =
+				args.buildScale === undefined
+					? 1
+					: parsePreviewScale(String(args.buildScale));
+			let apngFrames: ReturnType<typeof buildApngPreviewFrames> | undefined;
+			let apngBytes: Uint8Array | undefined;
+			if (outputApngPath !== undefined) {
+				const animation = extractAnimationSection(
+					parseMcmetaText(document, outputMcmetaPath ?? "generated"),
+				);
+				apngFrames = buildApngPreviewFrames(frameSet, animation, scale);
+				const builtFrames = apngFrames as NonNullable<
+					ReturnType<typeof buildApngPreviewFrames>
+				>;
+				apngBytes = encodeApng({
+					width: frameSet.frameWidth * scale,
+					height: frameSet.frameHeight * scale,
+					frames: builtFrames,
+				});
+			}
+			const writeOptions = mcpWriteOptions(args);
+			const written: string[] = [];
+			if (outputPngPath !== undefined) {
+				await writeMcpArtifact(
+					outputPngPath as string,
+					sheetPngBytes(sheet.pixels, sheet.width, sheet.height),
+					writeOptions,
+				);
+				written.push(outputPngPath as string);
+			}
+			if (outputMcmetaPath !== undefined) {
+				await writeMcpArtifact(
+					outputMcmetaPath as string,
+					document,
+					writeOptions,
+				);
+				written.push(outputMcmetaPath as string);
+			}
+			if (outputApngPath !== undefined && apngBytes !== undefined) {
+				await writeMcpArtifact(
+					outputApngPath as string,
+					apngBytes as Uint8Array,
+					writeOptions,
+				);
+				written.push(outputApngPath as string);
+			}
+			const report = {
+				mode: "build",
+				profile,
+				source: hasGrids ? "grids" : "frames-dir",
+				frameCount: frameSet.frames.length,
+				frameWidth: frameSet.frameWidth,
+				frameHeight: frameSet.frameHeight,
+				layout: "vertical",
+				sheetWidth: sheet.width,
+				sheetHeight: sheet.height,
+				...(outputPngPath !== undefined ? { output: outputPngPath } : {}),
+				...(outputMcmetaPath !== undefined
+					? { outputMcmeta: outputMcmetaPath, mcmetaText: document }
+					: {}),
+				...(outputApngPath !== undefined
+					? {
+							outputApng: outputApngPath,
+							scale,
+							apngFrameCount: apngFrames?.length,
+						}
+					: {}),
+				warnings: loaded.warnings,
+			};
+			return textResult(report);
+		}
 		throw new McAssetError(
 			"INVALID_ARGUMENT",
-			"animate_asset mode must be pack, sweep, unpack, reorder, resize, validate, or preview.",
+			"animate_asset mode must be pack, sweep, unpack, reorder, resize, validate, preview, or build.",
 			{ mode: args.mode },
 		);
 	} catch (error) {
@@ -3171,7 +3508,9 @@ export async function handleMcmetaAsset(
 		const prepared = await prepareMcmeta({
 			mode: args.mode,
 			inputPath: args.inputPath,
-			frameSize: args.frameSize,
+			...(args.mode === "animation" && args.frameSize !== undefined
+				? { frameSize: args.frameSize }
+				: {}),
 			frametime: args.frametime,
 			frames: args.frames,
 			preset: args.preset,

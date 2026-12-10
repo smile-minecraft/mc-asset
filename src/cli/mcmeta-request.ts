@@ -94,7 +94,7 @@ export async function prepareMcmeta(
 		request.mode === "animation"
 			? generateAnimationMcmeta({
 					...sheet,
-					frameSize: request.frameSize ?? "",
+					frameSize: request.frameSize,
 					frametime: request.frametime,
 					frames: request.frames,
 					preset: request.preset,
