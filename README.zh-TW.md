@@ -169,6 +169,15 @@ bun run build
 npx skills add smile-minecraft/mc-asset
 ```
 
+已安裝的 binary 也能直接安裝（skills 隨 npm 套件與 Homebrew 公式發行）：
+
+```sh
+mc-asset skills install --target claude   # claude|agents|agent|opencode|gemini|all
+mc-asset skills install --target all --scope user
+```
+
+本次新工作流亮點：`mc-asset animate build --grids frame-1.grid --output sheet.png --output-mcmeta sheet.png.mcmeta` 一步打包圖集與時間軸（可加 `--output-apng`），`animate preview <sheet.png> --mcmeta <sheet.png.mcmeta> --format apng` 以圖集加文件直出可播放 APNG，`style lint --mcmeta` 與 `style audit --mode distinct` 逐格檢查與偵測重複輪廓，`pixelize --key-background auto --key-tolerance 24` 以容差去背，`compare --mode reference` 跨尺寸評分輪廓 IoU，`inspect --mode symmetry` 量測遮罩對稱，`validate --min-colors/--max-colors` 強制色數預算，`cleanup --report` 純偵測不寫檔。
+
 - [`mc-asset`](https://github.com/smile-minecraft/mc-asset/tree/main/skills/mc-asset)：用這套工具畫圖的流程（撰寫 → 繪製 → 預覽 → 量測 → 驗證）、CLI 與 MCP 的指令對照，以及調色盤角色如何決定換色結果。
 - [`minecraft-pixel-art`](https://github.com/smile-minecraft/mc-asset/tree/main/skills/minecraft-pixel-art)：物品、方塊、GUI 與動畫的原版風格規則，包括調色盤與色相偏移色階、依材質上色的外框、左上光源、平鋪，以及一份常見錯誤的檢查清單。
 

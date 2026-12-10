@@ -10,22 +10,23 @@ this table is the working summary.
 | `build [source]` | `build_asset` | `.mcpx` → PNG, optionally with a batch |
 | — | `apply_asset_operations` | batch edits on a `.mcpx`, with optional visual `feedback` |
 | `import <image>` | `import_asset` | PNG / JPEG / WebP → canvas / `.mcpx` |
-| `pixelize <image>` | `pixelize_asset` | reference art → 16px pixel art (`--preset item\|block\|gui\|particle\|generic`) |
+| `pixelize <image>` | `pixelize_asset` | reference art → 16px pixel art (`--preset item\|block\|gui\|particle\|generic`); `--key-background auto\|#RRGGBB` + `--key-tolerance 0..64` key by tolerance, `--colors N` sets the budget |
 | `generate <pattern>` | `generate_asset` | seeded procedural swatch |
 | `transform <input>` | `transform_asset` | one of flip, rotate, crop, pad, resize, translate |
 | `quantize <input>` | `quantize_asset` | reduce to N colors |
-| `cleanup <input>` | `cleanup_asset` | detect or fix `isolated`, `noise`, `cluster`, `fringe`, `outlier`, `hole`, `aa` |
+| `cleanup <input>` | `cleanup_asset` | detect or fix `isolated`, `noise`, `cluster`, `fringe`, `outlier`, `hole`, `aa`; `--report` / `reportOnly` is detection only and writes nothing |
 | `recolor <source>` | `recolor_asset` | one material ramp, optionally a region |
 | `variant <source>` | `create_variants` | many materials into an output folder |
 | `palette extract\|inspect` | `palette_asset` | color reports |
 | `material list\|show` | `material_asset` | the built-in ramps |
 | `tile <input>` | `tile_asset` | seam scores, edge match, tiled preview |
-| `preview <input>` / `preview contact-sheet` | `preview_asset` | `--ascii`, `--palette-map`, `--scale N`, `--nine-slice`, `contact-sheet` |
-| `inspect <input>` | `inspect_asset` | layer/region structure, or a composited `view` image |
+| `preview <input>` / `preview contact-sheet` | `preview_asset` | `--ascii`, `--palette-map`, `--scale N`, `--nine-slice`, `contact-sheet` (combines with `--scale` 1–16) |
+| `compare <before> <after>` | `compare_assets` | same-size diff, or `--mode reference` (`silhouetteIouPermille`, `--background-key`, `--image overlay\|side-by-side`) |
+| `inspect <input>` | `inspect_asset` | layer/region structure, a composited `view` image, or `--mode symmetry --axis <anti-diagonal\|diagonal\|vertical\|horizontal\|radial>` |
 | `gui-scale <input>` | `scale_gui_asset` | stretch / tile / nine_slice scaling from an mcmeta |
-| `animate pack\|unpack\|reorder\|resize\|validate\|preview` | `animate_asset` | animation strips |
+| `animate pack\|build\|unpack\|reorder\|resize\|validate\|preview` | `animate_asset` | animation strips; `build` packs sheet + mcmeta (+ optional APNG), sheet+mcmeta previews straight to APNG, `validate --deltas` / `--mcmetas` checks frame changes and the shared LCM cycle |
 | `analyze <image>` | `analyze_asset` | size, colors, alpha class, heuristics |
-| `validate <asset>` | `validate_asset` | one texture (+ `--mcmeta`) against a profile |
+| `validate <asset>` | `validate_asset` | one texture (+ `--mcmeta`) against a profile; `--min-colors`/`--max-colors` budget, `cycleTicks`/`cycleMs`/`loopClosed` on animation mcmeta |
 | `validate-pack <path>` | `validate_pack_asset` | a whole resource pack |
 | `optimize <input...>` | `optimize_asset` | lossless PNG re-encoding into the smallest exact encoding (or the source kept); `--dry-run` first |
 | `model inspect\|validate\|create\|apply\|export\|preview\|import-bbmodel\|export-bbmodel` | `model_asset` (`mode`) | Java block/item models, diagnostic previews and Blockbench project conversion |
@@ -34,7 +35,8 @@ this table is the working summary.
 | `font <spec>` | `font_asset` | Bitmap icon atlases, font definition and character table |
 | `particle <frames>` | `particle_asset` | Particle definition and frame textures |
 | `pack init\|build\|catalog\|extract\|check\|package` | `pack_asset` (`mode`) | complete resource pack project authoring, batch recipe builds, cataloging, health check, and zip packaging |
-| `style list\|show\|export-palette\|create\|lint\|audit` | `style_asset` (`mode`) | style presets, custom style authoring, palette export, style checking, and family silhouette audits |
+| `style list\|show\|export-palette\|create\|lint\|audit` | `style_asset` (`mode`) | style presets, custom style authoring, palette export, style checking, and family silhouette audits; `lint --mcmeta` measures every frame, `audit --mode distinct` flags duplicate silhouettes |
+| `mcmeta animation\|gui` | `mcmeta_asset` | timeline / GUI scaling documents; `--frame-size` may be omitted for square frames |
 
 ## Reviewing a texture
 

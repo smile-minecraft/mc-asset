@@ -83,7 +83,7 @@ with `bun src/cli/index.ts`, or use `node bin/mc-asset.js` after `bun run build`
    ```sh
    mc-asset analyze item.png                         # size, color count, alpha, dominant colors
    mc-asset --json palette inspect item.png          # full color distribution
-   mc-asset --json cleanup item.png --output tmp.png # detected: isolated / noise / aa counts
+   mc-asset --json cleanup item.png --report        # detection only: detected/fixed counts, no files written
    mc-asset preview item.png --ascii                 # the PNG back as a .grid
    ```
 
@@ -93,7 +93,23 @@ with `bun src/cli/index.ts`, or use `node bin/mc-asset.js` after `bun run build`
 6. **Validate** for its destination:
 
    ```sh
-   mc-asset validate item.png --profile minecraft:item
+   mc-asset validate item.png --profile minecraft:item --min-colors 4 --max-colors 32
+   ```
+
+   For animation strips, measure every frame and check the loop:
+
+   ```sh
+   mc-asset style lint sheet.png --mcmeta sheet.png.mcmeta   # per-frame style metrics
+   mc-asset animate validate sheet.png --mcmeta sheet.png.mcmeta --deltas  # frame deltas + seam
+   mc-asset animate validate --mcmetas a.mcmeta;b.mcmeta     # shared LCM cycle
+   ```
+
+   For photographic references, key the background by tolerance and keep the
+   color budget explicit:
+
+   ```sh
+   mc-asset pixelize photo.jpg --size 16 --preset item --key-background auto --key-tolerance 24 --colors 16 --output item.png
+   mc-asset compare ref.png item.png --mode reference --background-key auto  # silhouette IoU
    ```
 
 ## Common tasks
@@ -110,6 +126,14 @@ with `bun src/cli/index.ts`, or use `node bin/mc-asset.js` after `bun run build`
 | Pixel edits in a batch | `build src.mcpx --operations ops.json --output out.png` |
 | Flip / rotate / crop / pad | `transform in.png --flip h --output out.png` |
 | Animation strip | `animate pack --frames-dir frames --layout vertical --output anim.png` |
+| Animation in one step (sheet + mcmeta + optional APNG) | `animate build --grids f1.grid f2.grid --output sheet.png --output-mcmeta sheet.png.mcmeta --output-apng sheet.apng` |
+| Sheet + mcmeta straight to APNG | `animate preview sheet.png --mcmeta sheet.png.mcmeta --format apng` |
+| Reference comparison across sizes | `compare ref.png candidate.png --mode reference --image overlay --output diff.png` |
+| Symmetry measurement | `inspect sheet.png --mode symmetry --axis vertical` |
+| Duplicate-silhouette audit | `style audit --mode distinct --max-overlap 950 textures/*.png` |
+| Color-budget validation | `validate item.png --min-colors 4 --max-colors 32` |
+| Detect-only cleanup report | `cleanup item.png --report` |
+| Install these skills for an agent | `mc-asset skills install --target claude` (also `agents`, `agent`, `opencode`, `gemini`, `all`) |
 | Contact sheet of sprites | `animate pack --frames-dir sprites --layout horizontal --output sheet.png` |
 | Nine-slice GUI scaling | `gui-scale panel.png --mcmeta panel.png.mcmeta --size 48x32 --output big.png` |
 | Whole resource pack | `validate-pack ./MyPack --minecraft-version 26.3` |

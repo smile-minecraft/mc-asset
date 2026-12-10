@@ -18,6 +18,20 @@
 - Bedrock uses `flipbook_texture.json` with `ticks_per_frame` instead; the
   artwork is the same vertical strip.
 
+Build and check the whole asset with mc-asset:
+
+```sh
+mc-asset animate build --frames-dir frames --output sheet.png --output-mcmeta sheet.png.mcmeta --output-apng sheet.apng
+mc-asset animate preview sheet.png --mcmeta sheet.png.mcmeta --format apng   # sheet + document straight to APNG
+mc-asset animate validate sheet.png --mcmeta sheet.png.mcmeta --deltas      # per-frame deltas + loop seam
+mc-asset style lint sheet.png --mcmeta sheet.png.mcmeta                    # every frame passes the style rules
+```
+
+`--frame-size` may be omitted for `mcmeta animation` when the sheet height
+divides by its width (square frames are inferred). Several timelines can be
+checked for a shared period with `animate validate --mcmetas a.mcmeta;b.mcmeta`
+(exact integer LCM cycle; per-timeline `cycleTicks` / `loopClosed`).
+
 ## Art guidance
 
 - Every frame follows all the static rules: same palette, same light

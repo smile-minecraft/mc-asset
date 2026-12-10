@@ -34,31 +34,31 @@ Minecraft 目标版本涵盖 `1.19.3` 到 `26.3`。工具中，有十二个（`i
 | 工具 | 读取 | 写入 | 结果 |
 |---|---|---|---|
 | `analyze_asset` | 位图（PNG、JPEG、WebP） | 无 | 只读报告：尺寸、调色板、预测的 alpha 分类（从不代表实际结果）、像素画特征、建议 |
-| `pixelize_asset` | 参考位图（PNG、JPEG、WebP；不接受 `.mcpx`） | 可选的显式 PNG／`.mcpx` 路径 | 确定性管线输出：PNG 字节和／或可编辑源码 |
+| `pixelize_asset` | 参考位图（PNG、JPEG、WebP；不接受 `.mcpx`）、可选的 `keyBackground`／`keyTolerance`／`colors` | 可选的显式 PNG／`.mcpx` 路径 | 确定性管线输出：PNG 字节和／或可编辑源码 |
 | `render_pixel_asset` | ASCII Grid：内联 `gridText` 或 `gridPath` 文件，两者恰好择一，另可加批处理 | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或可编辑源码 |
 | `apply_asset_operations` | 可编辑的 `.mcpx` 源码加操作数组 | 可选的显式 PNG／`.mcpx` 路径 | 已应用的数量与各操作的状态；默认为原子（第一个失败就全部回滚） |
 | `recolor_asset` | 可编辑的 `.mcpx` 源码或扁平 PNG、内置材质 id 或家族 id、可选的区域 id、选择范围、风格 | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或重新着色后的源码，附更改计数 |
 | `create_variants` | 可编辑的 `.mcpx` 源码或扁平 PNG、内置材质 id 数组和／或家族 id 数组、选择范围、区域、文件名模板 | 必须显式指定的输出目录 | 各项 `<stem>_<name>.png` 加 `.mcpx`，均由原始源码生成 |
-| `validate_asset` | 资产文件（PNG）、可选的显式 `.mcmeta` 路径（原样使用） | 无 | 附发现项的只读判定 |
+| `validate_asset` | 资产文件（PNG）、可选的显式 `.mcmeta` 路径（原样使用）、可选的 `minColors`／`maxColors` 预算 | 无 | 附发现项的只读判定（有 `--mcmeta` 动画时另含 `cycleTicks`／`cycleMs`／`loopClosed`） |
 | `import_asset` | 位图（PNG、JPEG、WebP）加可选的批处理 | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或可编辑源码 |
 | `build_asset` | 可编辑的 `.mcpx` 源码加可选的批处理 | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或构建后的源码 |
 | `transform_asset` | 位图或 `.mcpx`、一个几何标志（搭配选择范围会报告 `ARGUMENT_CONFLICT`） | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或可编辑源码 |
 | `scale_gui_asset` | 位图或 `.mcpx`、可选的显式 `.mcmeta` 路径 | 可选的显式 PNG 路径 | 缩放后的 PNG（显式路径或内嵌字节），附解析出的缩放摘要 |
 | `quantize_asset` | 位图或 `.mcpx`、颜色数 `colors` 或 `palette`（内置材质名或 `.mcpx` 路径）恰选其一、可选的 `keepColors`（RGBA 对象）、可选的选择范围 | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或可编辑源码 |
-| `cleanup_asset` | 位图或 `.mcpx`、可选的修复类别、可选的选择范围 | 可选的显式 PNG／`.mcpx` 路径 | PNG 字节和／或可编辑源码 |
+| `cleanup_asset` | 位图或 `.mcpx`、可选的修复类别、可选的选择范围、可选的 `reportOnly` | 可选的显式 PNG／`.mcpx` 路径（`reportOnly` 时不写） | PNG 字节和／或可编辑源码，或检测／修复计数（`reportOnly`） |
 | `palette_asset` | 图像、一种 `mode`（`extract`／`inspect`） | 无 | 只读报告：不重复颜色，或分布、角色与对比度 |
 | `material_asset` | 无（`list`）或内置材质名（`show` 用 `mode` 加 `name`） | 无 | 只读报告：材质列表或色彩渐变 |
 | `tile_asset` | 位图或 `.mcpx`、可选的预览网格与匹配轴向 | 可选的显式 PNG 路径 | 接缝与边缘报告，或预览 PNG |
 | `generate_asset` | 无（图案加尺寸加调色板加种子） | 可选的显式 PNG／`.mcpx` 路径 | 确定性的程序化 PNG 字节和／或可编辑源码 |
 | `preview_asset` | 位图或 `.mcpx`、一种 `mode`（`ascii`／`palette-map`／`scale`／`nine-slice`／`contact-sheet`） | 可选的显式 PNG 路径（`scale`、`nine-slice`、`contact-sheet`） | 只读报告、预览 PNG 或总览图页面 |
-| `animate_asset` | 帧目录、sprite sheet 或一张静态图（`sweep`）、一种 `mode`（`pack`／`sweep`／`unpack`／`reorder`／`resize`／`validate`／`preview`） | 显式的 PNG 路径（`pack`、`sweep`、`preview`）或输出目录（`unpack`、`reorder`、`resize`） | Sheet PNG、帧或只读报告 |
+| `animate_asset` | 帧目录、sprite sheet 或一张静态图（`sweep`）、一种 `mode`（`pack`／`sweep`／`unpack`／`reorder`／`resize`／`validate`／`preview`／`build`）、`build` 用的 `grids` 或 `framesDir`、`mcmetaPath`、`deltas`、`mcmetas`、`outputApngPath`、`buildScale` | 显式的 PNG／APNG 路径（`pack`、`sweep`、`build`、`preview`）或输出目录（`unpack`、`reorder`、`resize`） | Sheet PNG、帧、APNG 预览或只读报告 |
 | `validate_pack_asset` | 资源包根目录，外加可选的原版资源树与依赖根目录 | 无 | 附发现项与 coverage 对象的只读判定 |
-| `inspect_asset` | 可编辑的 `.mcpx` 源码或位图（位图视为单一 base 图层）、一种 `mode`（`structure`／`view`），view 另有 `crop` 与 `scale` | 无 | 只读报告（structure），或合成 PNG 的 image block 加 metadata（view） |
+| `inspect_asset` | 可编辑的 `.mcpx` 源码或位图（位图视为单一 base 图层）、一种 `mode`（`structure`／`view`／`symmetry`），view 另有 `crop` 与 `scale`，symmetry 另有 `axis` 与 `firstFrame` | 无 | 只读报告（structure）、合成 PNG 的 image block 加 metadata（view），或对称千分率（symmetry） |
 | `optimize_asset` | PNG 文件（1 至 256 个显式路径）或目录（`inputDir`，最多 4096 个 PNG，可选 `recursive`） | 可选的显式 PNG 输出路径（限单个显式输入），或已有的输出目录 | 逐文件报告（源与结果大小、模式、候选编码、块、警告）加总计；只有一个输入且没有输出时内嵌 PNG 字节 |
 | `model_asset` | Java 方块／物品模型 JSON、一种 `mode`（`inspect`／`validate`／`create`／`apply`／`export`／`preview`／`import-bbmodel`／`export-bbmodel`），可选的资源包、原版与依赖根目录 | 可选的显式 `.json` 路径（模型、物品定义、blockstate），或显式的 `.png` 路径（`preview`） | 只读报告（`inspect`、`validate`），模型文档与生成的 binding（`create`、`apply`、`export`），诊断预览 PNG（`preview`），或 Blockbench 转换产物 |
 | `mcmeta_asset` | PNG 精灵图集（`animation`）或设计精灵图（`gui`）、各模式参数、版本字段 | 可选的显式 `.mcmeta` 输出路径（`force`、`mkdir`） | 生成的 `.mcmeta` 文本与元数据摘要（仅在提供 `outputPath` 时写文件） |
-| `compare_assets` | 两张同尺寸 PNG、`image`（`none`／`diff`）、`scale`（1–16） | 可选的显式 PNG 输出路径（`force`、`mkdir`；仅限 `image: "diff"`） | 比对报告（尺寸、原始与可见差异数、边界框）及可选的标准 PNG 图像块（仅在提供 `outputPath` 时写文件） |
-| `style_asset` | 内置风格预设与 `.style.json` 来源、位图（`lint` 为单张，`audit` 为多张）、一种 `mode`（`list`／`show`／`export-palette`／`create`／`lint`／`audit`） | 可选的显式 `.mcpx` 路径（`export-palette`）或 `.style.json` 路径（`create`） | 预设列表、解析后的风格、调色板 `.mcpx` 文本或文件、已写出的风格文件、风格报告，或家族审计报告 |
+| `compare_assets` | 两张 PNG（同尺寸，或 `mode: "reference"` 时任意尺寸）、`image`（`none`／`diff`／`overlay`／`side-by-side`）、`scale`（1–16）、reference 专用 `backgroundKey`／`backgroundKeyTolerance` | 可选的显式 PNG 输出路径（`force`、`mkdir`；仅限视觉模式 `image`） | 比对报告（尺寸、原始与可见差异数、边界框；reference 模式另有 `silhouetteIouPermille`）及可选的标准 PNG 图像块（仅在提供 `outputPath` 时写文件） |
+| `style_asset` | 内置风格预设与 `.style.json` 来源、位图（`lint` 为单张，`audit` 为多张）、一种 `mode`（`list`／`show`／`export-palette`／`create`／`lint`／`audit`）、lint 专用 `mcmetaPath`／`frameSize`／`firstFrame`、audit 专用 `auditMode`／`maxOverlap` | 可选的显式 `.mcpx` 路径（`export-palette`）或 `.style.json` 路径（`create`） | 预设列表、解析后的风格、调色板 `.mcpx` 文本或文件、已写出的风格文件、风格报告、家族审计报告，或相异轮廓审计报告 |
 | `pack_asset` | 资源包项目：一种 `mode`（`init`／`build`／`catalog`／`extract`／`check`／`package`），项目目录、项目文件路径、原版资源树或客户端 jar | 创建新的项目目录（`init`）、生成的贴图、物品定义与 lock 文件（`build`）、只读列表（`catalog`／`check`）、复制出的文件（`extract`），或可重现的 zip 文件（`package`） | 已创建骨架的报告（`init`）、构建计划、产物分类与写入报告（`build`）、贴图列表与家族（`catalog`）、取出统计（`extract`）、修复列表（`check`）或打包报告（`package`） |
 | `entity_asset` | 实体布局和可选贴图 | 显式指定的模板或预览路径 | 布局检查、贴图验证或诊断图 |
 | `equipment_asset` | 命名空间、id、图层和目标版本 | 可选资源包目录 | 装备定义及可选模板 |
@@ -97,6 +97,12 @@ Minecraft 目标版本涵盖 `1.19.3` 到 `26.3`。工具中，有十二个（`i
 - 配方构建还可生成方块模型、blockstate、实体模板、装备、字体和粒子。`check` 核对 lock 中记录的产物是否存在；有记录的生成贴图不参加手绘风格和未引用贴图检查。
 - `entity_asset` 支持 `inspect`、`template`、`validate`、`preview`；预览外观未经游戏客户端验证。`equipment_asset` 要求指定目标版本，只有 humanoid、humanoid_leggings 和 wings 有经过确认的模板布局；`template: false` 仅生成定义。`font_asset` 的 `spec` 和 `specPath` 必须选一个。`particle_asset` 输出定义和帧，资源包只能覆盖已有粒子类型。这些工具在各自提供的字段中支持 `force` 和 `mkdir`。
 - `transform_asset`／`animate_asset` 的 `resizeMode` 接受 `nearest`／`box`／`pixel-aware`。
+- `validate_asset` 可接受 `minColors`／`maxColors`（正整数）：低于下限报 `COLOR_BUDGET_UNDER`、高于上限报 `COLOR_BUDGET_OVER`，皆让判定失败；省略任一边沿用冻结判定。有 `mcmetaPath` 动画时报告 `cycleTicks`、`cycleMs`、`loopClosed`，未闭合序列报 `ANIMATION_LOOP_NOT_CLOSED` 警告。
+- `inspect_asset` 的 `symmetry` 模式报告不透明遮罩对 `axis`（`anti-diagonal`／`diagonal`／`vertical`／`horizontal`／`radial`，默认 `vertical`）的对称千分率；`firstFrame: true` 只测量动画直条的第一帧正方形格；`axis` 与 `firstFrame` 在 symmetry 之外会被拒绝。
+- `animate_asset` 的 `build` 恰好接受 `grids`（`.grid` 文件依序）或 `framesDir` 其一，外加显式 `outputPngPath`、`outputMcmetaPath` 与可选 `outputApngPath`；时间轴字段为 `frametime`、`buildTimeline`、`preset`、`holdTicks`、`buildInterpolate` 与 `buildScale`（1–16）。`preview` 用图集 `inputPath`、显式 `mcmetaPath` 与 `format: "apng"` 时直接从图集渲染 APNG（格大小从 mcmeta 或正方形除法推断）。`validate` 可加 `deltas: true` 报告 `frameDeltas`／`seamDelta` 与低变化警告，或传 `mcmetas`（多条 `.mcmeta` 路径）报告共享 `lcmTicks`／`lcmMs` 周期与逐条 `cycles`。
+- `cleanup_asset` 的 `reportOnly: true` 为纯检测：只回检测／修复计数，不写图像或文件，并与 `fix`、`outputPngPath`、`outputMcpxPath`、`force`、`mkdir` 冲突。
+- `pixelize_asset` 的 `keyBackground`（`auto` 或 `#RRGGBB`）、`keyTolerance`（0–64，默认 16）与 `colors`（1–4096）可覆盖去背与色数预算；省略时沿用预设行为。
+- `compare_assets` 的 `mode: "reference"` 把不同尺寸对齐到候选图网格并评分 `silhouetteIouPermille`；`backgroundKey`／`backgroundKeyTolerance` 先去参考底色，`image: "overlay"`／`"side-by-side"` 选择 reference 视觉版面。
 - 省略输出路径时，产物会内嵌在工具结果中（PNG 字节、`.mcpx` 文本），不写入磁盘。
 
 ## 输出语义
@@ -142,7 +148,7 @@ CLI 必须明确选择 `--output <path.mcmeta>` 或 `--stdout` 其中之一，�
 
 ### mcmeta_asset
 
-指定 `mode`（`animation` 或 `gui`）与 `inputPath`（PNG）。 `animation`: `frameSize`, `frametime`, `frames`, `preset`, `holdTicks`, `interpolate`; `gui`: `type`, `border`, `stretchInner`。`preset`（`hold-and-sweep`、`ping-pong` 或 `pulse`）以具名时间轴展开 `frames`，让首帧或两端停留 `holdTicks`（默认 100）拍，取代手写清单；`preset` 与 `frames` 同时指定返回 `ARGUMENT_CONFLICT`。 指定版本可用 `minecraftVersion` 或 `resourcePackVersion`。另一种模式的字段（即使为 false）会返回 `INVALID_ARGUMENT`。`outputPath` 明确指定 `.mcmeta`，另可用 `force`、`mkdir`；省略路径则返回 `mcmetaText`，不写文件。`force`、`mkdir` 必须搭配路径。结果含 `mode`、`width`、`height`、`versionChecked`、`version`、`target`、`warnings`，以及 `output` 或 `mcmetaText`。
+指定 `mode`（`animation` 或 `gui`）与 `inputPath`（PNG）。 `animation`: `frameSize`（可省略，高度能被宽度整除时推断正方形格）, `frametime`, `frames`, `preset`, `holdTicks`, `interpolate`; `gui`: `type`, `border`, `stretchInner`。`preset`（`hold-and-sweep`、`ping-pong` 或 `pulse`）以具名时间轴展开 `frames`，让首帧或两端停留 `holdTicks`（默认 100）拍，取代手写清单；`preset` 与 `frames` 同时指定返回 `ARGUMENT_CONFLICT`。 指定版本可用 `minecraftVersion` 或 `resourcePackVersion`。另一种模式的字段（即使为 false）会返回 `INVALID_ARGUMENT`。`outputPath` 明确指定 `.mcmeta`，另可用 `force`、`mkdir`；省略路径则返回 `mcmetaText`，不写文件。`force`、`mkdir` 必须搭配路径。结果含 `mode`、`width`、`height`、`versionChecked`、`version`、`target`、`warnings`，以及 `output` 或 `mcmetaText`。
 
 ```json
 {"mode":"gui","inputPath":"panel.png","type":"nine_slice","border":4,"stretchInner":true,"resourcePackVersion":"42"}

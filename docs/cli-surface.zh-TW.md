@@ -22,6 +22,7 @@
   - [10. 實體貼圖、裝備、字型與粒子](#10-實體貼圖裝備字型與粒子)
   - [11. Shell 自動補全](#11-shell-自動補全)
   - [12. 本機預覽工作台（`studio`）](#12-本機預覽工作台studio)
+- [13. Agent skills（`skills install`）](#13-agent-skills-skills-install)
   - [配方步驟與驗證範圍](#配方步驟與驗證範圍)
 - [批次操作規格（`--operations`）](#批次操作規格--operations)
 - [狀態碼註冊表](#狀態碼註冊表)
@@ -172,7 +173,7 @@ transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
 | 指令 | 輸入 | 輸出 | 說明 |
 |---|---|---|---|
 | `quantize <input>` | PNG、JPEG、WebP、`.mcpx` | PNG 和／或 `.mcpx` | 將相異顏色數量縮減到目標值，或對應到指定調色盤；保留色維持不變。 |
-| `cleanup <input>` | PNG、JPEG、WebP、`.mcpx` | PNG 和／或 `.mcpx` | 偵測或消除孤立點、雜訊與離群像素。 |
+| `cleanup <input>` | PNG、JPEG、WebP、`.mcpx` | PNG 和／或 `.mcpx`；加 `--report` 時不寫任何檔案 | 偵測或消除孤立點、雜訊與離群像素；`--report` 為純偵測模式，不寫檔案。 |
 | `palette extract <image>` | PNG、JPEG、WebP、`.mcpx` | 僅報告 | 擷取圖像中不重複的 RGBA 顏色。 |
 | `palette inspect <image>` | PNG、JPEG、WebP、`.mcpx` | 僅報告 | 分析調色盤分布、角色與對比。 |
 | `material list` | 無 | 僅報告 | 列出可用的內建材質定義。 |
@@ -188,14 +189,15 @@ transform <input> [--flip <h|v>] [--rotate <90|180|270>] [--crop <x,y,w,h>]
 ```text
 quantize <input> (--colors <N> | --palette <name|path>) [--keep-color <r,g,b,a> ...] [--selection <scope>] <file flags>
 cleanup  <input> [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] <file flags>
+cleanup  <input> --report [--fix <classes>] [--allow-render-pass-change] [--selection <scope>] [--json]
 recolor  <source> (--material <name> | --family <name>) [--style <id|path>] [--region <id>] [--selection <scope>] <file flags>
 variant  <source> (--materials <a,b,...> | --families <a,b,...>) [--style <id|path>] [--output-dir <dir>] [--selection <scope>] [--region <id>] [--name-template <tmpl>] [--mkdir] [--force] [--profile <p>]
 style list
 style show <style>
 style export-palette <style> --family <id|all> --output <file.mcpx> [--force] [--mkdir]
 style create --output <file.style.json> --id <id> [--name <name>] [--extends <id|path>] [--force] [--mkdir]
-style lint <path> [--style <id|path>] [--category <name>] [--json]
-style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
+style lint <path> [--style <id|path>] [--category <name>] [--mcmeta <path>] [--frame-size <size>] [--first-frame] [--json]
+style audit <paths...> [--style <id|path>] [--baseline <path>] [--mode <family|distinct>] [--max-overlap <permille>] [--first-frame] [--json]
 ```
 
 - `quantize` 必須恰好給 `--colors` 或 `--palette` 其中之一：兩者並用是 `ARGUMENT_CONFLICT`，都沒給是 `INVALID_ARGUMENT`。`--palette` 接受內建材質名或 `.mcpx` 路徑（最多 4096 色，依宣告順序，含未使用項目）。每個像素依整數 RGBA 平方距離對應到最近的項目；距離相同取較前項，alpha 為 0 的隱藏 RGB 也參與。
@@ -208,9 +210,9 @@ style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
 - `style list` 與 `style show` 只輸出報告，不寫任何檔案。`style show` 印出解析後的文件：`formatVersion`、`id`、`name`、`description`、`palettes`、`outline`、`light`、`limits`、`highlight`、`dither`、`animation`、`categoryOverrides`，以及從所求來源一路走到基底所走的 `extendsChain`。
 - `style export-palette --family <id|all> --output <file.mcpx>` 寫出調色盤文件：每列一個家族、每欄一個角色，`[palette]` 依家族再角色排序、`.` 排在最前對應 `#00000000`，並帶 `kind = palette`。輸出可直接餵給 `quantize --palette` 與 `generate --palette`。指定解析後不存在的家族是 `STYLE_FAMILY_NOT_FOUND`；沒給 `--output` 則是 `OUTPUT_REQUIRED`。
 - `style create` 先讓文件通過驗證，再寫出 `{formatVersion, id, name, extends}`（`extends` 預設為 `vanilla`），寫入同樣走共用輸出保護：目標必須以 `.style.json` 結尾、既有檔案需要 `--force`、父目錄不存在需要 `--mkdir`，而且目標不得是它所繼承的來源。工具不會改寫自己沒有建立的風格檔，其他指令也不會寫風格檔。
-- `style lint <path>` 會量測一張圖並對照指定風格（預設 `vanilla`）。報告先給 `metrics`（不透明像素數、相異顏色數、明度階數、動態範圍、TL-BR 光向、覆蓋率、最小邊距、內側外框像素數、外框明度差與色相差、色相箱、高光像素數與比例、緩衝率、抖動比例、主軸與其二階矩、`firstFrameOnly`），再給 `findings`。每筆 finding 都帶 `code`、`level`、`measured`、`threshold`、`message` 與 `suggestion`。除 `STYLE_COLOR_BUDGET` 外全部是 warning，而它也是唯一能讓這次執行失敗的碼；判定為 `pass`、`warnings` 或 `fail`，`fail` 的離開碼與驗證失敗相同（3）。沒有可比較對象的指標不產生 finding，只在 `skipped` 加一筆（`no-opaque-pixels`、`animation-first-frame-only`）。`--category` 會套用該類別的門檻覆寫；未指定時，類別層級的規則（例如主軸角度）不檢查。動畫直條只量第一格，並以 `firstFrameOnly` 標示。
-- `style audit <paths...>` 比對 2 到 256 張貼圖組與基準（`--baseline`，或預設第一張）。回報個別貼圖尺寸、每對的遮罩重疊率與色票重疊率（千分率），以及整組最小值。尺寸不符報 `STYLE_FAMILY_SIZE_DRIFT`，遮罩重疊率低於 800‰ 報 `STYLE_FAMILY_SILHOUETTE_DRIFT`，色票重疊率低於 500‰ 報 `STYLE_FAMILY_PALETTE_DRIFT`。輸出順序與輸入一致。
-- `preview contact-sheet` 依序排布輸入圖檔：每格包含一張以最近鄰整數放大的圖片及下方標籤帶。標籤帶高 8 像素（隨圖片放大）並使用原創 5x7 點陣字型（每字元寬 6 像素含間距）；檔名去副檔名，過長則截斷加省略號，缺字以 `?` 替代並計入 `labelFallbacks`。底色可選 `dark`（`#373737`，文字 `#C6C6C6`）或 `light`（對調）。`pairMode: sequential` 將相鄰兩圖並排於同一格。單頁尺寸上限 1024x1024，超額時按輸入順序自動分頁，多頁輸出需在路徑中提供 `{page}`（否則回 `INVALID_ARGUMENT`）。單圖照排單格；零輸入回 `INVALID_ARGUMENT`。`contact-sheet` 是放在輸入位置的模式關鍵字，不接受輸入路徑，也不能與 `--scale`、`--ascii`、`--palette-map`、`--nine-slice` 併用（`ARGUMENT_CONFLICT`）。
+- `style lint <path>` 會量測一張圖並對照指定風格（預設 `vanilla`）。報告先給 `metrics`（不透明像素數、相異顏色數、明度階數、動態範圍、TL-BR 光向、覆蓋率、最小邊距、內側外框像素數、外框明度差與色相差、色相箱、高光像素數與比例、緩衝率、抖動比例、主軸與其二階矩、`firstFrameOnly`），再給 `findings`。每筆 finding 都帶 `code`、`level`、`measured`、`threshold`、`message` 與 `suggestion`。除 `STYLE_COLOR_BUDGET` 外全部是 warning，而它也是唯一能讓這次執行失敗的碼；判定為 `pass`、`warnings` 或 `fail`，`fail` 的離開碼與驗證失敗相同（3）。沒有可比較對象的指標不產生 finding，只在 `skipped` 加一筆（`no-opaque-pixels`、`animation-first-frame-only`）。`--category` 會套用該類別的門檻覆寫；未指定時，類別層級的規則（例如主軸角度）不檢查。動畫直條預設只量第一格並以 `firstFrameOnly` 標示；給 `--mcmeta <path>`（明確路徑，永不從同名檔推導）或 `--frame-size <N|WxH>` 時改逐格量測並回到幀尺寸與逐格結果，`--first-frame` 則只量直條的第一格。指標另含斜軸受光 `crossAxisLightPermille`，且 `STYLE_HIGHLIGHT_COUNT.maxPixels` 會依畫布面積縮放，大畫布允許等比的高光像素數。
+- `style audit <paths...>` 比對 2 到 256 張貼圖組與基準（`--baseline`，或預設第一張）。回報個別貼圖尺寸、每對的遮罩重疊率與色票重疊率（千分率），以及整組最小值。尺寸不符報 `STYLE_FAMILY_SIZE_DRIFT`，遮罩重疊率低於 800‰ 報 `STYLE_FAMILY_SILHOUETTE_DRIFT`，色票重疊率低於 500‰ 報 `STYLE_FAMILY_PALETTE_DRIFT`。輸出順序與輸入一致。`--mode distinct` 改為偵測重複輪廓：回報每對輪廓 IoU 千分率，達 `--max-overlap`（1–1000，預設 950）以上者報 `STYLE_DUPLICATE_SILHOUETTE`；`--first-frame` 只比對動畫直條的第一個正方形格。
+- `preview contact-sheet` 依序排布輸入圖檔：每格包含一張以最近鄰整數放大的圖片及下方標籤帶。標籤帶高 8 像素（隨圖片放大）並使用原創 5x7 點陣字型（每字元寬 6 像素含間距）；檔名去副檔名，過長則截斷加省略號，缺字以 `?` 替代並計入 `labelFallbacks`。底色可選 `dark`（`#373737`，文字 `#C6C6C6`）或 `light`（對調）。`pairMode: sequential` 將相鄰兩圖並排於同一格。單頁尺寸上限 1024x1024，超額時按輸入順序自動分頁，多頁輸出需在路徑中提供 `{page}`（否則回 `INVALID_ARGUMENT`）。單圖照排單格；零輸入回 `INVALID_ARGUMENT`。`contact-sheet` 是放在輸入位置的模式關鍵字，不接受輸入路徑；可與 `--scale <N>` 併用（最近鄰整數 1–16，套用於每一格與標籤帶），這是唯一可搭配 `--scale` 的模式，`--ascii`、`--palette-map`、`--nine-slice` 仍與之衝突（`ARGUMENT_CONFLICT`）。
 - 風格檔以嚴格模式讀取：未知欄位、列舉外的值，或不是 `#RRGGBB` 的顏色都是 `STYLE_INVALID`，並帶欄位路徑（例如 `palettes.stone.base: expected #RRGGBB, got "#12345"`）。讀不到或解析失敗的檔案、版本高於支援範圍的 `formatVersion`（`STYLE_UNSUPPORTED_VERSION`）、`extends` 循環（`STYLE_INHERITANCE_CYCLE`）、`id` 撞到內建預設名稱，以及查不到的內建 id（`STYLE_NOT_FOUND`），都會帶上檔案路徑、欄位路徑與解析鏈。
 
 ---
@@ -219,14 +221,17 @@ style audit <paths...> [--style <id|path>] [--baseline <path>] [--json]
 
 | 指令 | 輸入 | 輸出 | 說明 |
 |---|---|---|---|
-| `pixelize <image>` | PNG、JPEG、WebP | PNG 和／或 `.mcpx` | 確定性的 11 階段「點陣圖轉像素畫」管線。 |
+| `pixelize <image>` | PNG、JPEG、WebP | PNG 和／或 `.mcpx` | 確定性的 11 階段「點陣圖轉像素畫」管線，另有容差去背與明確色數上限選項。 |
 
 ```text
-pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>] <file flags>
+pixelize <image> --size <N|WxH> [--preset <item|block|gui|particle|generic>]
+                  [--key-background <auto|#RRGGBB>] [--key-tolerance <0..64>] [--colors <N>] <file flags>
 ```
 
 - 必須指定目標 `--size`（Minecraft 常見的正方形尺寸 16、32、64、128，或自訂 `WxH`）。
 - 預設集（preset）決定該用途的色彩預算、清理啟發，以及會啟用哪些管線階段。`item` 預設會啟用 crop、background、subject、edge、cluster；其餘預設維持既有輸出，位元不變。輸入是單一張點陣圖（不接受 `.mcpx`）；五個階段都在這一個圖層上執行。
+- `--key-background <auto|#RRGGBB>` 以容差方式去背，取代預設集的背景規則：`auto` 取樣不透明外圈，`#RRGGBB` 指定去背色，`--key-tolerance <0..64>`（預設 16，Chebyshev 距離）調整匹配寬度。符合容差的去背像素會轉為透明。
+- `--colors <N>` 以明確量化預算（1–4096）覆寫預設集的色數預算；省略時沿用預設集預算。此選項只影響最終量化可保留的顏色數，不改變清理啟發。
 
 ---
 
@@ -284,8 +289,9 @@ gui-scale <input> --size <N|WxH> [--mcmeta <path>]
 | `animate unpack <sheet>` | PNG 精靈圖集 | 影格目錄（`.mcpx`，`--format png` 時每格一張 PNG） | 將動畫圖集切成單張影格。 |
 | `animate reorder` | 影格目錄 | 影格目錄 | 依索引清單重新排列動畫影格。 |
 | `animate resize` | 影格目錄 | 影格目錄 | 縮放動畫組內的所有影格。 |
-| `animate validate` | 影格目錄（加 `.mcmeta`） | 僅報告 | 依 `.mcmeta` 驗證影格尺寸、播放序列索引與每步時間；重複或部分的播放序列合法。 |
-| `animate preview` | 影格目錄 | 報告、ASCII 預覽或 APNG，`--output` 另寫出圖集 PNG | 預覽動畫序列，或匯出可播放的 APNG。 |
+| `animate validate` | 影格目錄、或圖集 PNG 加 `--mcmeta`、或 `--mcmetas` 時間表 | 僅報告 | 依 `.mcmeta` 驗證影格尺寸、播放序列索引與每步時間；`--deltas` 回報相鄰格變化與接縫，`--mcmetas` 回報共享 LCM 週期；重複或部分的播放序列合法。 |
+| `animate build` | 明確 `.grid` 清單（`--grids`）或影格目錄（`--frames-dir`） | 垂直圖集 PNG、其 `.mcmeta`，與選填 APNG（`--output-apng`） | 一條龍建置完整動畫素材：打包影格、產生時間軸文件，並可選寫出可播放 APNG 預覽。 |
+| `animate preview` | 影格目錄，或圖集 PNG 加 `--mcmeta`（`--format apng` 寫出可播放 APNG） | 報告、ASCII 預覽，或 APNG 位元組；`--output` 另寫出圖集 PNG | 預覽動畫序列；圖集加 `.mcmeta` 可直接渲染為 APNG。 |
 | `mcmeta animation` | PNG 精靈圖集（單行或單列，不接受 `.mcpx`） | `.mcmeta` 文字（不接受 `.json`） | 依 PNG 尺寸產生 `animation` 區段，或以時間軸預設展開 `frames`。只讀取 PNG。 |
 | `mcmeta gui` | PNG 設計圖 | `.mcmeta` 文字（不接受 `.json`） | 依設計尺寸產生 `gui.scaling`。只讀取 PNG。 |
 
@@ -301,15 +307,24 @@ animate reorder  --frames-dir <dir> --order <i,j,...> --output-dir <dir> <file f
 animate resize   --frames-dir <dir> --frame-size <N|WxH> [--resize-mode <nearest|box|pixel-aware>]
                  --output-dir <dir> <file flags>
 animate validate --frames-dir <dir> [--mcmeta <path>] [--profile <name>] [--json]
+animate validate <sheet.png> --mcmeta <path> [--deltas] [--profile <name>] [--json]
+animate validate --mcmetas <a.mcmeta>;<b.mcmeta> [--profile <name>] [--json]
 animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--columns <N>]
                  [--output <png>] [--ascii] [--format <sheet|apng>] [--scale <N>]
                  [--mcmeta <path>] [--profile <name>] [--json]
+animate preview  <sheet.png> --mcmeta <path> --format apng [--frame-size <N|WxH>] [--scale <N>]
+                 [--output <png>] [--profile <name>] [--json]
+animate build    (--grids <path...> | --frames-dir <dir>) --output <sheet.png> --output-mcmeta <path.mcmeta>
+                 [--output-apng <path.apng>] [--frametime <N>] [--interpolate] [--preset <name>]
+                 [--hold-ticks <N>] [--frames <list>] [--scale <N|1..16>] [--force] [--mkdir] [--profile <name>] [--json]
 ```
 
 - `animate sweep` 輸出一張垂直圖集：第 0 格是原圖，之後每一格把反光帶往下一個位置推進。`--angle` 只接受 45、90、135、180，其餘角度直接拒絕；條帶座標在 135 度是 `x - y`、45 度是 `x + y`、90 度是 `x`、180 度是 `y`，兩個對角角度每格前進兩個座標單位，水平與垂直每格前進一個。`--width` 是條帶寬度像素數（1 到 8），`--color` 是一個不透明的 `#RRGGBB`，`--frames` 是含第 0 格的總格數（1 到 64）。只有完全不透明的來源像素會被覆蓋，所以整張圖集的輪廓、透明度平面與 alpha 0 底下的隱藏色維持逐位元組相同。`--style` 指定內建預設 id 或 `.style.json` 檔案（預設 `vanilla`）以取得動畫預設值，單一旗標只覆蓋其中一項。`--output-mcmeta` 另外寫出同伴文件，其中的 `frames` 依解析後風格的時間軸預設展開。`--output` 與 `--stdout` 至少要有一個。
 - `mcmeta animation` 的 `--preset` 用具名時間軸展開 `frames`，取代手寫清單：`hold-and-sweep` 讓第 0 格停留 `--hold-ticks`（預設 100）拍再往前播，`ping-pong` 去程與回程不重複兩端，`pulse` 在去程與回程於兩端各停一拍。`--preset` 與 `--frames` 互斥（`ARGUMENT_CONFLICT`）；單格或兩格的圖集展開時不會重複端點；清單中的裸索引維持原樣，由 `--frametime` 決定它們的停留時間。
 - `animate unpack --format png` 在 `--output-dir` 下每格寫出一張 PNG；預設仍是 `.mcpx`，其他值一律 `INVALID_ARGUMENT`。檔名沿用既有的補零規則（`frame_0.png` 到 `frame_9.png`）。`animate preview --output <png>` 依報告描述的同一種版面寫出圖集圖片；不帶 `--output` 時不寫任何檔案，報告內容完全不變。
-- `animate preview --format apng` 寫出可播放的 APNG，取代靜態圖集。它不需要 `--layout` 或 `--columns`，也不打包靜態圖集；預設的圖集格式與 `--ascii` 仍要求 `--layout`，而 `--ascii` 搭配 `--format apng` 是 `ARGUMENT_CONFLICT`。不帶 `--output` 時 APNG 位元組寫到 stdout；預設的 `--format sheet`、`--ascii` 以及所有既有報告欄位與位元組維持不變。`--scale <N>` 是 1 到 16 的整數（預設 1），以最近鄰取樣套用，縮放後的邊長仍須符合既有的 4096 像素畫布上限。明確的 `--mcmeta <path>` 提供 `animation.frametime`（以 Minecraft tick 為單位，依每秒 20 tick 換算成精確分數）、`frames` 播放順序與 `interpolate`；不帶時每一格依檔案順序各播一個 tick。啟用插值時，N tick 的項目先播自己的影格一個 tick，接著是 N-1 張朝下一項目整數線性混合的影格，每張各一個 tick，因此該項目仍然正好播 N tick。每個 `apng[]` 項目在 `timeTicks` 保留原本的 tick 數，並以 `delayNum`／`delayDen` 回報實際輸出的延遲。APNG 報告新增 `format`、`scale`、`apngWidth`、`apngHeight`、`apngFrameCount`，以及每張輸出影格一筆 `apng[]`，包含來源索引、可選的混合目標、混合步驟、tick 數與約分後的延遲；不含圖集版面或圖集尺寸欄位。不使用時間戳或外部編碼器，因此相同輸入在 Bun 與 Node 上都產生逐位元組相同的 APNG。
+- `animate preview --format apng` 寫出可播放的 APNG，取代靜態圖集。它不需要 `--layout` 或 `--columns`，也不打包靜態圖集；預設的圖集格式與 `--ascii` 仍要求 `--layout`，而 `--ascii` 搭配 `--format apng` 是 `ARGUMENT_CONFLICT`。不帶 `--output` 時 APNG 位元組寫到 stdout；預設的 `--format sheet`、`--ascii` 以及所有既有報告欄位與位元組維持不變。`--scale <N>` 是 1 到 16 的整數（預設 1），以最近鄰取樣套用，縮放後的邊長仍須符合既有的 4096 像素畫布上限。明確的 `--mcmeta <path>` 提供 `animation.frametime`（以 Minecraft tick 為單位，依每秒 20 tick 換算成精確分數）、`frames` 播放順序與 `interpolate`；不帶時每一格依檔案順序各播一個 tick。圖集形式 `animate preview <sheet.png> --mcmeta <path> --format apng` 直接以圖集加文件渲染 APNG，`--frame-size` 可省略，省略時從 `.mcmeta` 或正方形除法推斷。啟用插值時，N tick 的項目先播自己的影格一個 tick，接著是 N-1 張朝下一項目整數線性混合的影格，每張各一個 tick，因此該項目仍然正好播 N tick。每個 `apng[]` 項目在 `timeTicks` 保留原本的 tick 數，並以 `delayNum`／`delayDen` 回報實際輸出的延遲。APNG 報告新增 `format`、`scale`、`apngWidth`、`apngHeight`、`apngFrameCount`，以及每張輸出影格一筆 `apng[]`，包含來源索引、可選的混合目標、混合步驟、tick 數與約分後的延遲；不含圖集版面或圖集尺寸欄位。不使用時間戳或外部編碼器，因此相同輸入在 Bun 與 Node 上都產生逐位元組相同的 APNG。
+- `animate build` 恰好接受一種影格來源——`--grids <path...>`（依序的 `.grid` 檔案，可重複或一次給空格清單）或 `--frames-dir <dir>`（`.grid`/`.png`/`.mcpx` 依自然順序），並要求明確的 `--output <sheet.png>` 與 `--output-mcmeta <path.mcmeta>`；兩來源併用是衝突。它打包垂直圖集、產生時間軸文件（`--frametime`、`--frames`、`--preset`/`--hold-ticks`、`--interpolate`），並可用 `--output-apng` 加 `--scale` 1–16 寫出可播放 APNG。`--force` 覆寫既有目標、`--mkdir` 建立缺失父目錄；`--stdout` 與 `--output-dir` 會被拒絕，因為 build 只寫檔案。
+- `animate validate` 接受影格目錄、圖集 PNG 加明確 `--mcmeta`（永不從同名檔推導），或 `--mcmetas <a>;<b>;...` 時間表。`--deltas` 增加 `frameDeltas`（相鄰格變化像素數）、`seamDelta`（最後一格回到第 0 格）與低變化警告。`--mcmetas` 回報共享週期 `lcmTicks`/`lcmMs`，並逐時間表回報 `cycleTicks`/`cycleMs`/`loopClosed`/`cycles`，以精確整數 LCM 計算，可核對多條時間表是否有共同週期。
 
 ---
 
@@ -327,15 +342,19 @@ animate preview  --frames-dir <dir> [--layout <vertical|horizontal|grid>] [--col
 analyze       <image> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>] [--json]
 inspect       <input> --mode <structure|view> [--crop <scope>] [--scale <N>] [--json]
 validate      <asset> [--profile <p>] [--minecraft-version <v>] [--resource-pack-version <n>]
-                      [--mcmeta <path>] [--json]
+                      [--mcmeta <path>] [--min-colors <N>] [--max-colors <N>] [--json]
 validate-pack <path>  [--minecraft-version <v>] [--resource-pack-version <n>]
                       [--vanilla <path>] [--dependency <path>]... [--json]
 compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
+compare       <before> <after> --mode reference [--background-key <auto|#RRGGBB>] [--background-key-tolerance <0..64>]
+                       [--image <overlay|side-by-side>] [--output <path>] [--stdout] [--scale <N>] [--force] [--mkdir] [--json]
 ```
 
 - 驗證的狀態碼：通過為 0；驗證檢查失敗為 3（`VALIDATION_FAILED`）；呼叫語法錯誤為 2；檔案系統錯誤為 4。
 - 版本指定：`--minecraft-version` 接受 release 版本 `1.19.3` 到 `26.3`（例如 `1.19.3`、`1.21.4`、`26.3`；每個 release 對應其資源包格式）；`--resource-pack-version` 接受 `N` 或 `N.M`（例如 `84`、`97.1`），會正規化為 `major.minor`。兩個旗標互斥，都不給則維持引擎預設。
 - 版本回顯：人類可讀報告印出 `target: minecraft <v> / resource-pack <f>`、`target: resource-pack <f>` 或 `target: default (engine defaults)`；`--json` 攜帶 `version: { minecraftVersion?, resourcePackVersion? }`，皆為正規化後的 dotted 字串。
+- 色數預算：`--min-colors <N>`／`--max-colors <N>`（正整數；兩者皆給且 min 大於 max 是參數錯誤）為 `validate` 加上不透明顏色檢查，低於下限報 `COLOR_BUDGET_UNDER`、高於上限報 `COLOR_BUDGET_OVER`，皆讓判決失敗；省略任一邊沿用凍結判決。
+- 動畫週期：給 `--mcmeta` 時，`animation` 區段回報 `cycleTicks`、`cycleMs`（每 tick 50 ms）與 `loopClosed`；播放序列最後格與第一格不同時報 `ANIMATION_LOOP_NOT_CLOSED`（警告，本身不讓判決失敗）。
 - 無旗標時的解析：不帶版本旗標的 `validate-pack` 會讀取根目錄 `pack.mcmeta`，依序取 `pack.max_format`、`pack.min_format`、舊制 `pack.pack_format`（整數、`[major, minor]` 陣列或 dotted 字串，皆正規化為 `major.minor`）；解析出的目標印為 `pack.mcmeta resource-pack <f>`。`supported_formats` 不參與目標選擇；沒有可用值時只警告一次（`PACK_VERSION_UNDETERMINED`），不套用任何預設。
 - `pack.mcmeta` 結構：`validate-pack` 把解析出的根目錄 `pack.mcmeta` 拿去對遊戲行為。`PACK_MCMETA_INVALID`（錯誤，會讓掃描失敗）處理遊戲拒絕載入的寫法：缺少 `pack` 區段或 `pack.description`、`min_format`／`max_format` 只寫一半、負值或上下顛倒的範圍、與宣告範圍不一致的 `supported_formats`（含 `min_format` 在 65 之後仍保留該欄位）、落在宣告 major 之外的舊制 `pack_format`、字元超出 `[-_a-zA-Z0-9.]` 的 overlay 目錄名，以及違反舊格式規則的 overlay `formats` 欄位（任一條目低於 65 時每條都要寫，無人低於 65 時一律不得寫）。`PACK_MCMETA_SUSPICIOUS`（警告，本身不會讓掃描失敗）處理載入正常但疑似失誤的寫法：pack 根目錄沒有的 overlay 目錄、完全沒寫版本欄位的 overlay 條目、落在宣告範圍外的掃描目標。遊戲接受的值一律不報：超過已知版本的 `max_format`，以及語法不涵蓋的寫法——掃描只報它能證明的缺陷，不能證明的就安靜。
 - overlay 覆蓋率：符合掃描目標版本的 overlay 依宣告順序疊加在基礎資源包上，後面的項目優先；範圍不符的項目不參與掃描。宣告的目錄不存在時只警告。
@@ -348,7 +367,7 @@ compare       <before> <after> [--output <path>] [--stdout] [--scale <N>] [--for
 - 原版貼圖覆蓋：提供 `--vanilla` 且原版樹存在同路徑貼圖時，覆蓋原版的貼圖不再觸發 `PACK_ORPHAN_TEXTURE`；未提供 `--vanilla` 時維持原樣，且原版樹中不存在的新自訂貼圖仍會收到警告。
 - 模板模型與貼圖變數：被 `blockstates` 或 `items` 定義直接當作最終模型使用、且整條父模型鏈都無法解析的貼圖變數，仍會回報 `PACK_BROKEN_REFERENCE` 錯誤；只當作父模型使用、且子模型有在 `textures` 中提供該變數的模板模型，不產生任何 finding；未被任何定義或子模型使用且變數未解析的模型，以及單檔 `model validate`／`model inspect` 無從得知子模型時，回報 `PACK_UNRESOLVED_VARIABLE` 警告（狀態碼 0，不影響掃描判定結果）。提供 `--vanilla` 時，原版 `blockstates` 或 `items` 定義引用的被覆蓋模型亦視為最終模型。
 - 圖集執行期貼圖：模型引用的貼圖若無對應檔案，但可由資源包內或原版 atlas 的 `paletted_permutations` 項目在執行期產生時，不再回報 `PACK_MISSING_TEXTURE`；沒有任何 atlas 能產生時維持原有的錯誤代碼與嚴重性層級；缺少 atlas 資訊時則維持現行行為。
-- `inspect` 為唯讀，不接受檔案旗標（`INVALID_ARGUMENT`）：`--mode structure`（預設）回報圖層（id、名稱、索引、原始 alpha 邊界、面積、可見性、不透明度、混合模式、原始 RGBA 色彩用量，含 alpha 為 0 下隱藏的色彩，截斷至穩定的前 16 色）、區域（id、名稱、索引、邊界，只報面積）與重疊（圖層方框交集加實際區域遮罩交集）；`--mode view` 以 `--crop <scope>`（選取範圍表示式；空匹配為 `EMPTY_SELECTION`）與 `--scale <N>`（整數 1–16，最近鄰；預設 1）算繪合成像素，在 `--json` 下回傳六鍵 metadata（`mode`、`sourceDimensions`、`crop`、`scale`、`outputDimensions`、`colorFormat`）加 `pngBase64`。長邊自動縮放（縮放前長邊低於 128 時往 128 補整數倍，上限 16）只適用於 `apply_asset_operations` `feedback` 圖，不適用 `inspect view`。輸出任一邊超過 1024px 時以 `RESOURCE_LIMIT_EXCEEDED` 拒絕並提示改用較小的 crop，不會靜默縮小。頂層 `inspect` 與 `palette inspect`（調色盤特徵）是不同入口，不要混淆。
+- `inspect` 為唯讀，不接受檔案旗標（`INVALID_ARGUMENT`）：`--mode structure`（預設）回報圖層（id、名稱、索引、原始 alpha 邊界、面積、可見性、不透明度、混合模式、原始 RGBA 色彩用量，含 alpha 為 0 下隱藏的色彩，截斷至穩定的前 16 色）、區域（id、名稱、索引、邊界，只報面積）與重疊（圖層方框交集加實際區域遮罩交集）；`--mode view` 以 `--crop <scope>`（選取範圍表示式；空匹配為 `EMPTY_SELECTION`）與 `--scale <N>`（整數 1–16，最近鄰；預設 1）算繪合成像素，在 `--json` 下回傳六鍵 metadata（`mode`、`sourceDimensions`、`crop`、`scale`、`outputDimensions`、`colorFormat`）加 `pngBase64`。長邊自動縮放（縮放前長邊低於 128 時往 128 補整數倍，上限 16）只適用於 `apply_asset_operations` `feedback` 圖，不適用 `inspect view`。輸出任一邊超過 1024px 時以 `RESOURCE_LIMIT_EXCEEDED` 拒絕並提示改用較小的 crop，不會靜默縮小。`--mode symmetry` 回報不透明遮罩對 `--axis <anti-diagonal|diagonal|vertical|horizontal|radial>`（預設 `vertical`）的對稱千分率；`--first-frame` 只量動畫直條的第一個正方形格，`--axis`／`--first-frame` 在 symmetry 模式以外會被拒絕。頂層 `inspect` 與 `palette inspect`（調色盤特徵）是不同入口，不要混淆。
 
 ---
 
@@ -492,9 +511,17 @@ model export-bbmodel <file> [--output <file> | --stdout] [--texture <key=path>..
 mc-asset completion <bash|zsh|fish> [--json]
 ```
 
-在 stdout 印出指定 shell 的確定性、無依賴補全腳本。可從 shell 設定檔載入（`source <(mc-asset completion bash)`），把 zsh 輸出以 `_mc-asset` 之名放到 `fpath`，或將 fish 輸出存成 `~/.config/fish/completions/mc-asset.fish`。腳本涵蓋其他 32 個頂層指令加上 `completion` 本身，並建議 `--json`、`--profile`、`--material`、`--preset`、`--minecraft-version`、`--force`、`--mkdir`、`--output` 與 `--output-dir`。腳本不含機器專屬狀態，因此同一個 shell 永遠產生逐位元組相同的輸出。
+在 stdout 印出指定 shell 的確定性、無依賴補全腳本。可從 shell 設定檔載入（`source <(mc-asset completion bash)`），把 zsh 輸出以 `_mc-asset` 之名放到 `fpath`，或將 fish 輸出存成 `~/.config/fish/completions/mc-asset.fish`。腳本涵蓋其他 33 個頂層指令加上 `completion` 本身，並建議 `--json`、`--profile`、`--material`、`--preset`、`--minecraft-version`、`--force`、`--mkdir`、`--output` 與 `--output-dir`。腳本不含機器專屬狀態，因此同一個 shell 永遠產生逐位元組相同的輸出。
 
 使用 `--json` 時，stdout 攜帶標準成功信封 `{"success":true,"result":{"shell":"bash","script":"..."}}`，而不是可直接 source 的腳本。不支援的 shell 回報 `INVALID_ARGUMENT`（狀態碼 2）：純文字輸出記錄 `error [INVALID_ARGUMENT] ...`，`--json` 則輸出含 `error.code` 與 `error.details.shell` 的標準錯誤信封。失敗時不輸出任何腳本位元組。
+
+### 13. Agent skills skills install
+
+```text
+skills install --target <claude|agents|agent|opencode|gemini|all> [--scope <project|user>] [--dir <path>] [--force] [--json]
+```
+
+把內建的 `mc-asset` 與 `minecraft-pixel-art` skills 複製到目標 agent 的 skills 目錄。目標對應 `.claude/skills`、`.agents/skills`、`.agent/skills`、`.opencode/skills` 與 `.gemini/skills`；`all` 安裝到全部五處。`--scope project`（預設）相對 `--dir` 或目前工作目錄，`--scope user` 相對家目錄。已存在的 skill 目錄以 `OUTPUT_EXISTS` 拒絕，除非加 `--force` 覆寫。不帶子指令的 `skills` 印出說明。這些 skills 隨 npm 套件與 Homebrew 公式發行，因此用已安裝的 binary 也能執行 `skills install`。結果會列出每個已安裝 skill 與目標目錄。
 
 ### 12. 本機預覽工作台（`studio`）
 
@@ -660,6 +687,10 @@ mc-asset studio <path> [--port <n>] [--open] [--allow-write]
 | `MODEL_UNSUPPORTED_VERSION` | 5 | 目標版本無法表示所要求的特性，或 `model export` 使用 `binding.item` 時沒有明確的 46.0 以上資源包版本。 | 傳入支援該特性的 `--minecraft-version` 或 `--resource-pack-version`。 |
 | `UNSUPPORTED_MINECRAFT_TEXTURE_FORMAT` | 5 | 使用 `minecraft:*` 素材設定檔，但輸出路徑不是 `.png`。 | Minecraft 材質一律輸出 `.png`。 |
 
+### 動畫建置、預覽與驗證說明
+
+動畫建置、圖集直出 APNG、`--deltas` 與 `--mcmetas` 的完整說明見 §6。
+
 ## 產生 mcmeta 設定
 
 從 PNG 產生動畫或 GUI 縮放設定：
@@ -669,7 +700,7 @@ mc-asset mcmeta animation sheet.png --frame-size 16 --frametime 2 --frames '[0,{
 mc-asset mcmeta gui panel.png --type nine_slice --border 4 --stretch-inner --resource-pack-version 42 --stdout
 ```
 
-動畫必須指定 `--frame-size <N|WxH>`，影格只支援單排或單列，尺寸必須整除 PNG；不接受網格。`frametime` 預設 1，`frames` 接受索引或 `{index,time}` 物件，可重複或只播放部分影格；省略時依序播放全部影格。時間必須是正整數，索引不得越界；`--interpolate` 啟用插值。`--preset <hold-and-sweep|ping-pong|pulse>` 以具名時間軸展開播放順序，取代手寫 `frames`，並在兩端或首格停留 `--hold-ticks`，不能與 `--frames` 同時使用。GUI 必須指定 `--type <stretch|tile|nine_slice>`，tile 與 nine_slice 以 PNG 尺寸作設計尺寸。nine_slice 必須指定 `--border <N|json>`，四邊 left、top、right、bottom 為非負整數，中央必須保留正面積；只有 nine_slice 接受 `--stretch-inner`。
+動畫影格只支援單排或單列，尺寸必須整除 PNG；不接受網格。`--frame-size <N|WxH>` 可省略：PNG 高度能被寬度整除時自動推斷正方形格大小，其餘形狀仍須明確指定。`frametime` 預設 1，`frames` 接受索引或 `{index,time}` 物件，可重複或只播放部分影格；省略時依序播放全部影格。時間必須是正整數，索引不得越界；`--interpolate` 啟用插值。`--preset <hold-and-sweep|ping-pong|pulse>` 以具名時間軸展開播放順序，取代手寫 `frames`，並在兩端或首格停留 `--hold-ticks`，不能與 `--frames` 同時使用。GUI 必須指定 `--type <stretch|tile|nine_slice>`，tile 與 nine_slice 以 PNG 尺寸作設計尺寸。nine_slice 必須指定 `--border <N|json>`，四邊 left、top、right、bottom 為非負整數，中央必須保留正面積；只有 nine_slice 接受 `--stretch-inner`。
 
 CLI 必須明確選擇 `--output <path.mcmeta>` 或 `--stdout` 其中之一，不猜同名路徑。已存在的目標需要 `--force`，它會整檔替換，不保留其他區段；`--mkdir` 允許建立缺少的父目錄。來源 PNG 與無關的同名設定不變，輸入別名與符號連結會被拒絕。輸出只含指定區段，以固定鍵順序的緊湊 JSON 加一個結尾換行產生。
 
@@ -690,3 +721,5 @@ mc-asset compare before.png after.png --stdout --json > diff.png
 診斷 PNG 用洋紅色（`255,0,255,255`）標示可見差異，用青色（`0,255,255,255`）標示只有原始差異的像素，未變像素為透明（`0,0,0,0`）。這張圖是診斷標記，不是修改後的素材。`--scale` 接受 1 到 16 的整數，預設 1，只以 nearest 放大標記圖，不改報告統計。影像含放大後的長邊不得超過 1024 像素，超限回報 `RESOURCE_LIMIT_EXCEEDED`，不會自動縮圖。只回報告時沿用既有 PNG 解碼器限制。
 
 兩個來源都不會改寫。明確輸出路徑必須以 `.png` 結尾；來源別名、符號連結目標或父目錄都會被拒絕。覆寫既有目標需要 `--force`，建立缺少的父目錄需要 `--mkdir`；這兩個旗標都需要檔案輸出路徑。所有輸出都會先通過預檢，才寫入檔案或送出 stdout 影像位元組。
+
+加 `--mode reference` 後兩張 PNG 可不同尺寸：參考圖以最近取樣對齊到候選圖網格，在對齊網格上比較不透明輪廓。報告帶 `mode: "reference"`、兩邊原始尺寸、對齊後 `width`/`height`、`totalPixels`、`intersectionPixels`、`unionPixels`、`referenceOnlyPixels`、`candidateOnlyPixels` 與 `silhouetteIouPermille`（`floor(intersection * 1000 / union)`，union 為空時為 0）。`--background-key <auto|#RRGGBB>` 先把參考底色去背再取輪廓（`auto` 取樣不透明外圈；`--background-key-tolerance <0..64>` 預設 16，為 Chebyshev 容差），省略時直接用 alpha。`--image <overlay|side-by-side>` 寫出視覺診斷（`overlay` 以一色標示僅參考圖像素、另一色標示僅候選圖像素；`side-by-side` 並排參考與候選圖），同樣遵守 `--output`／`--stdout`／`--scale`／`--force`／`--mkdir` 規則與 1024 像素邊上限；不帶 `--image` 時僅回報。

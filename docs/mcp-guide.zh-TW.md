@@ -134,7 +134,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 
 ### pixelize_asset
 
-讓參考點陣圖跑過確定性的像素化管線。輸入必須是 PNG、JPEG 或 WebP，不能是 `.mcpx`。呼叫必須帶 `size`（`16`、`32`、`64`、`128` 或 `WxH`），省略會回報 `INVALID_ARGUMENT`。`preset` 為選用。
+讓參考點陣圖跑過確定性的像素化管線。輸入必須是 PNG、JPEG 或 WebP，不能是 `.mcpx`。呼叫必須帶 `size`（`16`、`32`、`64`、`128` 或 `WxH`），省略會回報 `INVALID_ARGUMENT`。`preset` 為選用。可選 `keyBackground`（`auto` 取樣不透明外圈，或 `#RRGGBB`）與 `keyTolerance`（0–64，Chebyshev，預設 16）以容差去背；可選 `colors`（1–4096）覆寫預設集色數預算；省略時沿用預設集行為。
 
 呼叫：
 
@@ -246,7 +246,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 
 ### validate_asset
 
-回傳附發現項目的唯讀判定，絕不寫入。`path` 是 PNG，選用的 `mcmetaPath` 會原樣使用（不會自行推導同名的相鄰檔案）。`fail` 判定是正常結果，不是錯誤。
+回傳附發現項目的唯讀判定，絕不寫入。`path` 是 PNG，選用的 `mcmetaPath` 會原樣使用（不會自行推導同名的相鄰檔案）。`fail` 判定是正常結果，不是錯誤。可選 `minColors`／`maxColors`（正整數）加上不透明色數預算檢查（`COLOR_BUDGET_UNDER`／`COLOR_BUDGET_OVER`），省略任一邊沿用凍結判決。有動畫 mcmeta 時回報 `cycleTicks`、`cycleMs` 與 `loopClosed`，未閉合序列報 `ANIMATION_LOOP_NOT_CLOSED` 警告。
 
 呼叫：
 
@@ -326,7 +326,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 
 ### cleanup_asset
 
-偵測點陣圖或 `.mcpx` 的像素缺陷，並可選擇修復。不帶 `fix` 類別時是純偵測：`modifiedPixels` 為 0，不改變任何像素。`fix` 類別若缺少渲染通道授權，會回報 `INVALID_ARGUMENT`。
+偵測點陣圖或 `.mcpx` 的像素缺陷，並可選擇修復。不帶 `fix` 類別時是純偵測：`modifiedPixels` 為 0，不改變任何像素。`fix` 類別若缺少渲染通道授權，會回報 `INVALID_ARGUMENT`。`reportOnly: true` 為純偵測模式：只回偵測／修復計數，不寫圖片或檔案，並與 `fix`、`outputPngPath`、`outputMcpxPath`、`force`、`mkdir` 衝突。
 
 呼叫：
 
@@ -420,7 +420,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 {"mode":"ascii","profile":"generic","width":4,"height":4,"ascii":["[palette]",". = #00000000","R = #FF0000FF","G = #00FF00FF","","[grid]",".RR.","RGGR","RGGR",".RR."],"palette":{".":"#00000000","R":"#FF0000FF","G":"#00FF00FF"},"warnings":[]}
 ```
 
-`contact-sheet` 依序排布 `inputPaths`（不可與 `inputPath` 同時給予），每格包含以最近鄰整數放大的圖片及下方標籤帶。標籤帶高 8 像素（隨圖片放大）並使用原創 5x7 點陣字型，底色可選 `dark` 或 `light`（`pairMode: sequential` 將兩圖並排於同一格）。單頁上限 1024x1024，超額時自動分頁，多頁輸出需在路徑包含 `{page}`。
+`contact-sheet` 依序排布 `inputPaths`（不可與 `inputPath` 同時給予），每格包含以最近鄰整數放大的圖片及下方標籤帶。標籤帶高 8 像素（隨圖片放大）並使用原創 5x7 點陣字型，底色可選 `dark` 或 `light`（`pairMode: sequential` 將兩圖並排於同一格）。單頁上限 1024x1024，超額時自動分頁，多頁輸出需在路徑包含 `{page}`。`imageScale`（1–16，最近鄰）可與 `contact-sheet` 併用，放大所有格子與標籤帶；其他模式會拒絕 `imageScale`。
 
 ### scale_gui_asset
 
@@ -440,7 +440,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 
 ### animate_asset
 
-用一種 `mode` 處理動畫 sprite sheet：`pack` 從影格目錄建 sheet，`unpack`／`reorder`／`resize` 把影格寫到明確的輸出目錄，`validate`／`preview` 為唯讀。沒有給輸出路徑時，打包好的 sheet 以 `pngBase64` 內嵌。
+用一種 `mode` 處理動畫 sprite sheet：`pack` 從影格目錄建 sheet，`unpack`／`reorder`／`resize` 把影格寫到明確的輸出目錄，`validate`／`preview` 為唯讀。沒有給輸出路徑時，打包好的 sheet 以 `pngBase64` 內嵌。`build` 為一條龍形式：恰好給 `grids`（`.grid` 依序）或 `framesDir` 其一，外加明確 `outputPngPath`、`outputMcmetaPath` 與選填 `outputApngPath`，時間軸欄位為 `frametime`、`buildTimeline`、`preset`、`holdTicks`、`buildInterpolate` 與 `buildScale`（1–16）。`preview` 給圖集 `inputPath`、明確 `mcmetaPath` 與 `format: "apng"` 時，直接以圖集加文件渲染可播放 APNG（格大小從 mcmeta 或正方形除法推斷）。`validate` 可加 `deltas: true`（逐格 `frameDeltas`、`seamDelta` 與低變化警告）或 `mcmetas`（多條 `.mcmeta` 路徑，共享 `lcmTicks`／`lcmMs` 週期與逐條 `cycles`）。
 
 呼叫：
 
@@ -482,7 +482,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 
 ### inspect_asset
 
-針對 `.mcpx` 來源或點陣圖的唯讀檢查——點陣圖會讀成單一 base 圖層——絕不寫入。呼叫帶 `inputPath` 加 `mode`（`structure`／`view`）；`crop` 與 `scale` 只有 `view` 能用，`structure` 帶任一個都是 `INVALID_ARGUMENT`。
+針對 `.mcpx` 來源或點陣圖的唯讀檢查——點陣圖會讀成單一 base 圖層——絕不寫入。呼叫帶 `inputPath` 加 `mode`（`structure`／`view`／`symmetry`）；`crop` 與 `scale` 只有 `view` 能用，`structure` 帶任一個都是 `INVALID_ARGUMENT`。`symmetry` 回報不透明遮罩對 `axis`（`anti-diagonal`／`diagonal`／`vertical`／`horizontal`／`radial`，預設 `vertical`）的對稱千分率；`firstFrame: true` 只量動畫直條的第一格正方形格，`axis` 與 `firstFrame` 在 symmetry 以外會被拒絕。
 
 呼叫：
 
@@ -676,7 +676,7 @@ mc-asset mcmeta animation sheet.png --frame-size 16 --frametime 2 --frames '[0,{
 mc-asset mcmeta gui panel.png --type nine_slice --border 4 --stretch-inner --resource-pack-version 42 --stdout
 ```
 
-動畫必須指定 `--frame-size <N|WxH>`，影格只支援單排或單列，尺寸必須整除 PNG；不接受網格。`frametime` 預設 1，`frames` 接受索引或 `{index,time}` 物件，可重複或只播放部分影格；省略時依序播放全部影格。時間必須是正整數，索引不得越界；`--interpolate` 啟用插值。GUI 必須指定 `--type <stretch|tile|nine_slice>`，tile 與 nine_slice 以 PNG 尺寸作設計尺寸。nine_slice 必須指定 `--border <N|json>`，四邊 left、top、right、bottom 為非負整數，中央必須保留正面積；只有 nine_slice 接受 `--stretch-inner`。
+動畫影格只支援單排或單列，尺寸必須整除 PNG；不接受網格。`--frame-size <N|WxH>` 可省略：PNG 高度能被寬度整除時自動推斷正方形格大小，其餘形狀仍須明確指定。`frametime` 預設 1，`frames` 接受索引或 `{index,time}` 物件，可重複或只播放部分影格；省略時依序播放全部影格。時間必須是正整數，索引不得越界；`--interpolate` 啟用插值。GUI 必須指定 `--type <stretch|tile|nine_slice>`，tile 與 nine_slice 以 PNG 尺寸作設計尺寸。nine_slice 必須指定 `--border <N|json>`，四邊 left、top、right、bottom 為非負整數，中央必須保留正面積；只有 nine_slice 接受 `--stretch-inner`。
 
 CLI 必須明確選擇 `--output <path.mcmeta>` 或 `--stdout` 其中之一，不猜同名路徑。已存在的目標需要 `--force`，它會整檔替換，不保留其他區段；`--mkdir` 允許建立缺少的父目錄。來源 PNG 與無關的同名設定不變，輸入別名與符號連結會被拒絕。輸出只含指定區段，以固定鍵順序的緊湊 JSON 加一個結尾換行產生。
 
@@ -708,7 +708,7 @@ mc-asset compare before.png after.png --stdout --json > diff.png
 
 ### compare_assets
 
-以 `beforePath`、`afterPath` 指定兩張同尺寸 PNG。`image` 為 `none`（預設，只回報告）或 `diff`；`scale` 是 1 到 16 的整數，預設 1。只有 `image: "diff"` 可使用 `outputPath`，將影像寫到明確的 `.png` 路徑，並可搭配 `force`、`mkdir`。diff 模式未給 `outputPath` 時，回傳 JSON 報告與標準 `image/png` 影像區塊，不在文字重複 Base64。`force`、`mkdir` 都需要 `outputPath`。
+以 `beforePath`、`afterPath` 指定兩張同尺寸 PNG。`image` 為 `none`（預設，只回報告）、`diff`、`overlay` 或 `side-by-side`；`scale` 是 1 到 16 的整數，預設 1。只有視覺模式 `image`（`diff`／`overlay`／`side-by-side`）可使用 `outputPath`，將影像寫到明確的 `.png` 路徑，並可搭配 `force`、`mkdir`。視覺模式未給 `outputPath` 時，回傳 JSON 報告與標準 `image/png` 影像區塊，不在文字重複 Base64。`force`、`mkdir` 都需要 `outputPath`。`mode: "reference"` 允許兩張 PNG 不同尺寸：參考圖以最近取樣對齊到候選圖網格，報告另有 `silhouetteIouPermille`（含 `intersectionPixels`、`unionPixels`、`referenceOnlyPixels`、`candidateOnlyPixels`）；`backgroundKey`（`auto` 或 `#RRGGBB`）與 `backgroundKeyTolerance`（0–64，預設 16）先去參考底色，`image: "overlay"`／`"side-by-side"` 選擇 reference 視覺版面。
 
 報告、標示色、原圖座標差異框、放大後 1024 像素限制、來源保護與錯誤，皆遵守上面的 PNG 比較規則。來源檔案不會改寫。
 
@@ -740,7 +740,7 @@ mc-asset compare before.png after.png --stdout --json > diff.png
 {"mode":"lint","inputPath":"assets/pack/textures/item/ruby_sword.png","style":"vanilla","category":"sword"}
 ```
 
-結果帶 `path`、`style`、`category`、`metrics`（與 `analyze_asset` 的 `styleMetrics` 同一組欄位）、`findings`、`skipped` 與 `verdict`（`pass`、`warnings`、`fail`）。每筆 finding 帶 `code`、`level`、`measured`、`threshold`、`message` 與 `suggestion`；除 `STYLE_COLOR_BUDGET` 外都是 warning。沒有可比較對象的指標只在 `skipped` 說明原因，`category` 會套用該類別的門檻覆寫，動畫直條只量第一格（`firstFrameOnly: true`）。`analyze_asset` 也會在 `styleMetrics` 回報同一組量測，其餘欄位不變。
+結果帶 `path`、`style`、`category`、`metrics`（與 `analyze_asset` 的 `styleMetrics` 同一組欄位，含 `crossAxisLightPermille`，且 `STYLE_HIGHLIGHT_COUNT` 預算以 `maxPixels` 依畫布面積縮放）、`findings`、`skipped` 與 `verdict`（`pass`、`warnings`、`fail`）。每筆 finding 帶 `code`、`level`、`measured`、`threshold`、`message` 與 `suggestion`；除 `STYLE_COLOR_BUDGET` 外都是 warning。沒有可比較對象的指標只在 `skipped` 說明原因，`category` 會套用該類別的門檻覆寫。給 `mcmetaPath`（明確路徑，永不推導）或 `frameSize`（`N` 或 `WxH`）時逐格量測動畫直條，`firstFrame: true` 只量第一格，兩者皆無時只量第一格（`firstFrameOnly: true`）。`analyze_asset` 也會在 `styleMetrics` 回報同一組量測，其餘欄位不變。
 
 `audit` 比對 2 到 256 張貼圖組與基準（`baselinePath`，或預設第一張）：
 
@@ -748,7 +748,7 @@ mc-asset compare before.png after.png --stdout --json > diff.png
 {"mode":"audit","inputPaths":["a.png","b.png","c.png"],"baselinePath":"a.png"}
 ```
 
-回報個別貼圖尺寸、每對的遮罩重疊率與色票重疊率（千分率），以及整組最小值。尺寸不符報 `STYLE_FAMILY_SIZE_DRIFT`，遮罩重疊率低於 800‰ 報 `STYLE_FAMILY_SILHOUETTE_DRIFT`，色票重疊率低於 500‰ 報 `STYLE_FAMILY_PALETTE_DRIFT`。
+回報個別貼圖尺寸、每對的遮罩重疊率與色票重疊率（千分率），以及整組最小值。尺寸不符報 `STYLE_FAMILY_SIZE_DRIFT`，遮罩重疊率低於 800‰ 報 `STYLE_FAMILY_SILHOUETTE_DRIFT`，色票重疊率低於 500‰ 報 `STYLE_FAMILY_PALETTE_DRIFT`。`auditMode: "distinct"` 改為回報每對輪廓 IoU 千分率，達 `maxOverlap`（1–1000，預設 950）以上報 `STYLE_DUPLICATE_SILHOUETTE`；`firstFrame: true` 只比對動畫直條的第一格正方形格。
 
 ### pack_asset
 
