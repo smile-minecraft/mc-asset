@@ -1,14 +1,72 @@
 /**
- * The resource-pack asset symbol extraction layer: a deterministic reading of
- * a built or on-disk pack into one normalized symbol list, ready for a later
- * code generation target to consume.
+ * The resource-pack asset symbol extraction and code generation layer.
  *
- * Nothing here writes a Java, Kotlin, or Rust template: this module only
- * names what the pack declares. `extractAssetSymbols` is the pure pass over
- * already-read files, `readPackAssetFiles` walks a pack root, and
+ * The extraction half is a deterministic reading of a built or on-disk pack
+ * into one normalized symbol list: `extractAssetSymbols` is the pure pass
+ * over already-read files, `readPackAssetFiles` walks a pack root, and
  * `extractPackAssetSymbols` runs both.
+ *
+ * The generation half turns that list into compile-time constants for Java,
+ * Kotlin, or Rust: `generateCodegenFiles` renders the files without touching
+ * a disk, and `writeCodegenOutput` writes them under one output directory.
  */
 
+export { generateCodegenFiles, writeCodegenOutput } from "./emit.ts";
+export {
+	createIdentifierAllocator,
+	escapeIdentifier,
+	type IdentifierAllocator,
+	identifierBody,
+	scrubIdentifier,
+} from "./emit-identifier.ts";
+export {
+	type JavaSourceOptions,
+	renderJavaSource,
+} from "./emit-java.ts";
+export {
+	type KotlinSourceOptions,
+	renderKotlinSource,
+} from "./emit-kotlin.ts";
+export {
+	buildEmitSections,
+	type EmitBuild,
+	type EmitConstant,
+	type EmitCounts,
+	type EmitSection,
+	type EmitSectionId,
+	type EmitValue,
+} from "./emit-model.ts";
+export {
+	type RustSourceOptions,
+	renderRustSource,
+} from "./emit-rust.ts";
+export {
+	codePointHexLiteral,
+	codePointLabel,
+	commentText,
+	decimalText,
+	fitsInt32,
+	floatLiteral,
+	intLiteral,
+	javaStringLiteral,
+	kotlinStringLiteral,
+	lineCount,
+	rustStringLiteral,
+	SourceBuilder,
+	utf8ByteLength,
+} from "./emit-text.ts";
+export {
+	CODEGEN_TARGETS,
+	type CodegenCounts,
+	type CodegenFile,
+	type CodegenOptions,
+	type CodegenPlan,
+	type CodegenSummary,
+	type CodegenTarget,
+	type CodegenWriteEntry,
+	type CodegenWriteOptions,
+	type CodegenWriteReport,
+} from "./emit-types.ts";
 export {
 	type AssetDirectory,
 	type AssetPathClassification,
@@ -30,6 +88,12 @@ export {
 	type PackDirectoryRead,
 	readPackAssetFiles,
 } from "./read.ts";
+export {
+	JAVA_KEYWORDS,
+	KOTLIN_KEYWORDS,
+	RUST_KEYWORDS,
+	targetKeywords,
+} from "./target-keywords.ts";
 export {
 	type BaseSymbol,
 	type BitmapFontCodePoint,
