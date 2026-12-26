@@ -2,7 +2,7 @@ import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { McAssetError } from "../core/errors.ts";
-import { canonicalKey, isInside, lexicalKey } from "./safe-output.ts";
+import { canonicalRealpath, isInside } from "./safe-output.ts";
 
 export const OPTIMIZE_DIR_LIMITS = {
 	maxPngFiles: 4096,
@@ -36,31 +36,36 @@ export interface OptimizeDirSeams {
 
 /**
  * Ensures source directory and output directory do not alias or contain each other.
+ *
+ * Both sides go through `canonicalRealpath`: the realpath of the nearest
+ * existing ancestor plus the remaining segments, NFC-normalized and keeping the
+ * case the filesystem reports. Nothing folds case, because a volume that
+ * distinguishes `Assets/` from `assets/` keeps them as two directories — while
+ * a volume that folds case still reports one real path for both spellings, so
+ * the alias is still refused there.
  */
 export async function assertDisjointDirectories(
 	sourceDir: string,
 	outputDir: string,
 ): Promise<void> {
-	const srcCanon = await canonicalKey(sourceDir);
-	const dstCanon = await canonicalKey(outputDir);
-	const srcLex = lexicalKey(sourceDir);
-	const dstLex = lexicalKey(outputDir);
+	const srcCanon = await canonicalRealpath(sourceDir);
+	const dstCanon = await canonicalRealpath(outputDir);
 
-	if (srcCanon === dstCanon || srcLex === dstLex) {
+	if (srcCanon === dstCanon) {
 		throw new McAssetError(
 			"ARGUMENT_CONFLICT",
 			`Source and output directories resolve to the same path: ${outputDir}.`,
 			{ source: sourceDir, output: outputDir },
 		);
 	}
-	if (isInside(srcCanon, dstCanon) || isInside(srcLex, dstLex)) {
+	if (isInside(srcCanon, dstCanon)) {
 		throw new McAssetError(
 			"ARGUMENT_CONFLICT",
 			`Output directory is inside the source directory: ${outputDir}.`,
 			{ source: sourceDir, output: outputDir },
 		);
 	}
-	if (isInside(dstCanon, srcCanon) || isInside(dstLex, srcLex)) {
+	if (isInside(dstCanon, srcCanon)) {
 		throw new McAssetError(
 			"ARGUMENT_CONFLICT",
 			`Source directory is inside the output directory: ${sourceDir}.`,
