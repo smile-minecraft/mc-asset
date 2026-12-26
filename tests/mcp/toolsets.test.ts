@@ -67,7 +67,7 @@ describe("mcp toolsets", () => {
 		);
 	}, 30_000);
 
-	test("bun CLI --toolsets all keeps the full 31-tool surface", async () => {
+	test("bun CLI --toolsets all keeps the full 32-tool surface", async () => {
 		const transport = new StdioClientTransport({
 			command: "bun",
 			args: ["src/cli/index.ts", "mcp", "--toolsets", "all"],
@@ -75,7 +75,7 @@ describe("mcp toolsets", () => {
 		client = new Client({ name: "mc-asset-toolsets-probe", version: "0.0.0" });
 		await client.connect(transport);
 		const listed = await client.listTools();
-		expect(listed.tools).toHaveLength(31);
+		expect(listed.tools).toHaveLength(32);
 		expect(MCP_TOOLSETS).toHaveLength(4);
 	}, 30_000);
 });

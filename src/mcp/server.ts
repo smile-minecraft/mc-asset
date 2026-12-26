@@ -9,6 +9,7 @@ import {
 	handleApplyAssetOperations,
 	handleBuildAsset,
 	handleCleanupAsset,
+	handleCodegenAsset,
 	handleCompareAssets,
 	handleCreateVariants,
 	handleEntityAsset,
@@ -411,6 +412,17 @@ export function createMcpServer(toolsets?: ToolsetValues): McpServer {
 				annotations: TOOL_ANNOTATIONS.equipment_asset,
 			},
 			handleEquipmentAsset,
+		);
+	});
+	register("codegen_asset", () => {
+		server.registerTool(
+			"codegen_asset",
+			{
+				description: toolDescription("codegen_asset"),
+				inputSchema: TOOL_INPUT_SCHEMAS.codegen_asset,
+				annotations: TOOL_ANNOTATIONS.codegen_asset,
+			},
+			handleCodegenAsset,
 		);
 	});
 	return server;

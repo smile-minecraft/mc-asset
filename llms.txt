@@ -24,10 +24,10 @@ Source:
 - [Releases](https://github.com/smile-minecraft/mc-asset/releases): tagged releases with the tarball and its `.sha256`.
 
 Capabilities:
-- 31 MCP tools: `analyze_asset`, `pixelize_asset`, `render_pixel_asset`, `apply_asset_operations`, `recolor_asset`, `create_variants`, `validate_asset`, `import_asset`, `build_asset`, `transform_asset`, `scale_gui_asset`, `quantize_asset`, `cleanup_asset`, `palette_asset`, `material_asset`, `tile_asset`, `generate_asset`, `preview_asset`, `animate_asset`, `validate_pack_asset`, `inspect_asset`, `optimize_asset`, `model_asset`, `mcmeta_asset`, `compare_assets`, `style_asset`, `pack_asset`, `entity_asset`, `equipment_asset`, `font_asset`, `particle_asset`.
+- 32 MCP tools: `analyze_asset`, `pixelize_asset`, `render_pixel_asset`, `apply_asset_operations`, `recolor_asset`, `create_variants`, `validate_asset`, `import_asset`, `build_asset`, `transform_asset`, `scale_gui_asset`, `quantize_asset`, `cleanup_asset`, `palette_asset`, `material_asset`, `tile_asset`, `generate_asset`, `preview_asset`, `animate_asset`, `validate_pack_asset`, `inspect_asset`, `optimize_asset`, `model_asset`, `mcmeta_asset`, `compare_assets`, `style_asset`, `pack_asset`, `entity_asset`, `equipment_asset`, `font_asset`, `particle_asset`, `codegen_asset`.
 - 26 typed batch variants including 10 pixel operations (`setPixel`, `drawLine`, `drawRect`, `fillRect`, `floodFill`, `clearPixel`, `ellipse`, `polygonFill`, `strokeMask`, `outline`); the rest are layer, region, `stampRect`, and `regionFromSelection`.
 - 13 CLI command groups:
-  - Intake, Authoring & Source Build: `import`, `render`, `build`, `pack init`, `pack build`, `pack dev`, `pack catalog`, `pack extract`, `pack check`, `pack package`, `pack migrate`, `pack fix`.
+  - Intake, Authoring & Source Build: `import`, `render`, `build`, `pack init`, `pack build`, `pack dev`, `pack catalog`, `pack extract`, `pack check`, `pack package`, `pack migrate`, `pack fix`, `codegen`.
   - Spatial & Geometric Transformations: `transform`.
   - Palette, Quantization & Cleanup: `quantize`, `cleanup`, `palette extract`, `palette inspect`, `material list`, `material show`, `recolor`, `variant`, `style list`, `style show`, `style export-palette`, `style create`, `style lint`, `style audit`.
   - Pixel Art Pipeline: `pixelize`.

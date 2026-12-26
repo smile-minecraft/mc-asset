@@ -11,7 +11,7 @@
 
 ---
 
-`mc-asset mcp` 会启动 stdio MCP 服务器：stdout 只输出 MCP JSON-RPC，诊断信息走 stderr，stdin 关闭时进程退出。已冻结的接口（31 个工具名称、各自的输入，以及读写契约）记录在 `docs/mcp-surface.zh-CN.md`，输入字段则冻结在 `src/mcp/schema.ts`。本指南涵盖注册方式、每个工具一份捕获（图片字节在注明处截短显示，不作原样引用）、错误模型与限制。
+`mc-asset mcp` 会启动 stdio MCP 服务器：stdout 只输出 MCP JSON-RPC，诊断信息走 stderr，stdin 关闭时进程退出。已冻结的接口（32 个工具名称、各自的输入，以及读写契约）记录在 `docs/mcp-surface.zh-CN.md`，输入字段则冻结在 `src/mcp/schema.ts`。本指南涵盖注册方式、每个工具一份捕获（图片字节在注明处截短显示，不作原样引用）、错误模型与限制。
 
 服务器直接挂在 Core 上，所以每个工具都跑与 CLI 命令相同的引擎。像素级的创作，通过 ASCII Grid 文档、批处理操作数组，或内联返回的可编辑 `.mcpx` 源码来完成；刻意不提供 `set_pixel` 工具。
 
@@ -112,7 +112,7 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | [`optimize_asset`](#optimize_asset) | [`model_asset`](#model_asset) | [`mcmeta_asset`](#mcmeta_asset) |
 | [`compare_assets`](#compare_assets) | [`style_asset`](#style_asset) | [`pack_asset`](#pack_asset) |
 | [`entity_asset`](#entity_asset) | [`equipment_asset`](#equipment_asset) | [`font_asset`](#font_asset) |
-| [`particle_asset`](#particle_asset) | | |
+| [`particle_asset`](#particle_asset) | [`codegen_asset`](#codegen_asset) | |
 
 ### analyze_asset
 
@@ -842,3 +842,33 @@ mc-asset compare before.png after.png --stdout --json > diff.png
 ```
 
 项目文件、配方目录、lock 文件、点开头路径段与 `__MACOSX` 条目绝不打包；zip 根目录为 `pack.mcmeta`；条目按 UTF-8 字节序排序并使用固定时间戳。相同输出目录重复运行保证产生逐字节相同的 zip。
+
+## 生成资源包常量（codegen）
+
+读取资源包 `assets/<namespace>/` 下的定义，输出一个编译期常量的源码文件，目标语言为 Java、Kotlin 或 Rust：
+
+```sh
+mc-asset codegen ./pack --target java --out ./gen --package com.example.pack --mkdir
+mc-asset codegen ./pack --target rust --out ./gen --module pack_assets --mkdir --json
+```
+
+符号扫描会读出 CustomModelData 数值与具名 item dispatch 标签、item model 资源位置、bitmap 字体 id 与字符码位，以及音效事件。同一份资源包与同一组选项一定产生相同字节——没有时间戳、没有机器路径、没有随机性——所以重新生成并提交结果是安全的。指定的包、模块与类名决定输出的类型：`--package` 与 `--class-name` 用于 Java 与 Kotlin（默认 `mcasset.generated` 与 `PackAssets`），`--module` 用于 Rust（默认 `mc_assets`，同时也是文件名主干）。
+
+资源包根目录只会被读取，唯一写入的是生成的源码文件。目标文件已存在时整次运行以 `OUTPUT_EXISTS` 拒绝，除非给出 `--force`；上级目录缺失时需要 `--mkdir`（否则为 `FILESYSTEM_ERROR`）。若打包过的资源包在根目录或同层目录留下了 `manifest.json`，报告会以 `manifestPath` 指出它。
+
+### codegen_asset
+
+`packDir` 只读，`outputDir` 接收生成的档案，`target` 为 `java`、`kotlin` 或 `rust`。`packageName` 与 `className` 用于 Java 与 Kotlin，`moduleName` 用于 Rust；`force` 取代已存在的目标，`mkdir` 创建缺失的上级目录。报告包含解析后的命名、写出的文件、常量计数，以及读取资源包时的诊断，因此格式错误的定义会被回报而不是默默丢掉。
+
+调用：
+
+```json
+{"packDir":"pack","target":"java","outputDir":"gen","packageName":"com.example.pack","className":"PackIds","mkdir":true}
+```
+
+产出一个文件 `gen/com/example/pack/PackIds.java`：
+
+```json
+{"command":"codegen","packDir":"pack","outDir":"gen","target":"java","packageName":"com.example.pack","moduleName":null,"className":"PackIds","files":[{"relativePath":"com/example/pack/PackIds.java","bytes":1429}],"fileCount":1,"totalBytes":1429,"constants":{"constants":8,"customModelData":1,"customModelDataLabels":0,"itemModels":1,"bitmapFonts":1,"fontCodePoints":2,"fontCodePointTexts":2,"soundEvents":1},"symbols":{"files":4,"symbols":4,"customModelData":1,"itemModels":1,"bitmapFonts":1,"fontCodePoints":2,"soundEvents":1,"collisions":0,"errors":0,"warnings":0},"diagnostics":[],"manifestPath":null}
+```
+

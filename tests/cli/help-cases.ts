@@ -58,6 +58,7 @@ const EXPECTED_GROUPS: Readonly<Record<string, string>> = {
 	font: "Entity & resources",
 	entity: "Entity & resources",
 	equipment: "Entity & resources",
+	codegen: "Entity & resources",
 	animate: "Animation",
 	mcmeta: "Animation",
 	inspect: "Validation",
@@ -124,6 +125,11 @@ const EXAMPLES: ReadonlyArray<{ path: readonly string[]; example: string }> = [
 	{
 		path: ["validate-pack"],
 		example: "mc-asset validate-pack ./pack --minecraft-version 26.3 --json",
+	},
+	{
+		path: ["codegen"],
+		example:
+			"mc-asset codegen ./pack --target java --out ./gen --package com.example.pack",
 	},
 ];
 
@@ -193,7 +199,7 @@ export const HELP_CASES: HelpCase[] = [
 			for (const [name, heading] of Object.entries(EXPECTED_GROUPS)) {
 				check.equal(groups.get(name), heading, `${name} group`);
 			}
-			check.equal(groups.size, 35, "32 commands, completion, skills, and help");
+			check.equal(groups.size, 36, "33 commands, completion, skills, and help");
 		},
 	},
 	{

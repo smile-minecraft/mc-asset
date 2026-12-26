@@ -22,8 +22,8 @@ export const modelOptimizeCases = [
 	{
 		name: "additive tool names",
 		async run() {
-			assert.equal(MCP_TOOL_NAMES.length, 31);
-			assert.deepEqual(MCP_TOOL_NAMES.slice(-10), [
+			assert.equal(MCP_TOOL_NAMES.length, 32);
+			assert.deepEqual(MCP_TOOL_NAMES.slice(-11), [
 				"optimize_asset",
 				"model_asset",
 				"mcmeta_asset",
@@ -34,6 +34,7 @@ export const modelOptimizeCases = [
 				"font_asset",
 				"entity_asset",
 				"equipment_asset",
+				"codegen_asset",
 			]);
 		},
 	},

@@ -23,7 +23,7 @@ export const annotationCases = [
 	{
 		name: "every frozen tool name has a complete annotation entry",
 		async run() {
-			assert.equal(MCP_TOOL_NAMES.length, 31);
+			assert.equal(MCP_TOOL_NAMES.length, 32);
 			assert.deepEqual(
 				Object.keys(TOOL_ANNOTATIONS).sort(),
 				[...MCP_TOOL_NAMES].sort(),
@@ -96,7 +96,7 @@ export const annotationCases = [
 				}
 
 				const listed = await client.listTools();
-				assert.equal(listed.tools.length, 31);
+				assert.equal(listed.tools.length, 32);
 				for (const tool of listed.tools) {
 					const expected = TOOL_ANNOTATIONS[tool.name as McpToolName];
 					assert.ok(expected, `unexpected tool ${tool.name}`);

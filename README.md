@@ -510,7 +510,7 @@ assets in the game.
 
 ## MCP Server
 
-`mc-asset mcp` starts a stdio MCP server on the same core as the CLI, so a tool call and the matching command return the same result. It exposes 31 tools, listed below.
+`mc-asset mcp` starts a stdio MCP server on the same core as the CLI, so a tool call and the matching command return the same result. It exposes 32 tools, listed below.
 
 Use `mc-asset mcp --toolsets <list>` to load only selected groups and reduce the `tools/list` context cost. The flag is repeatable and comma-separated (for example, `--toolsets core,pack`); the groups are `core`, `textures`, `models`, and `pack`, while `all` (the default) loads everything. Tool names, schemas, and behavior are unchanged; the initialize instructions report the loaded groups. An unknown or empty group is `INVALID_ARGUMENT` (exit 2) before the server starts. See [`docs/mcp-surface.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-surface.md#toolsets) for the exact partition.
 
@@ -548,7 +548,8 @@ Use `mc-asset mcp --toolsets <list>` to load only selected groups and reduce the
 | `particle_asset` | Build particle definitions and frame textures. |
 | `compare_assets` | Compares same-size PNGs; reports raw RGBA and visible differences, bounds, and optional diagnostic diff image. |
 | `style_asset` | Style presets, custom style authoring, palette exports, linting, and texture family audits. |
-| `pack_asset` | Resource pack projects: scaffolding (`init`), recipe batch builds (`build`), texture cataloging (`catalog`), asset extraction (`extract`), whole-pack check with prioritized fixes (`check`), and reproducible zip packaging (`package`). |
+| `pack_asset` | Resource pack projects: scaffolding (`init`), recipe batch builds (`build`), texture cataloging (`catalog`), asset extraction (`extract`), whole-pack check with prioritized fixes (`check`), and reproducible zip packaging (`package`), which also writes a `manifest.json` beside the archive recording its SHA-1. |
+| `codegen_asset` | Reads a pack's `assets/<namespace>/` definitions and writes one source file of compile-time constants for Java, Kotlin, or Rust; the pack is only read. |
 
 `inspect_asset` has two modes: `structure` reports layers, regions, color usage, and overlaps; `view` returns the composited canvas as a PNG image block (`type: "image"`, `mimeType: "image/png"`), with optional `crop` and `scale` (1–16). A view wider than 1024px is refused with a crop hint instead of being downscaled. `apply_asset_operations` takes an optional `feedback` object ([Recipe 7](#recipe-7-batch-edits-with-visual-feedback-build--apply_asset_operations)); without it the result is unchanged. [`docs/mcp-guide.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-guide.md) has one captured call per tool.
 
@@ -654,12 +655,13 @@ Add to `opencode.json` or `opencode.jsonc`:
 | | `pack build` | Builds a pack project from its recipes (`--project`, `--recipe`, `--dry-run`). |
 | | `pack dev [dir]` | Watches a pack project, rebuilds changed sources, and optionally mirrors to a pack directory (`--sync-to`). |
 | | `pack catalog\|extract` | Catalogs vanilla textures with mask families, or extracts `assets/` from a client jar. |
-| | `pack check\|package` | Runs combined pack + style check with fix list, or packages a built pack into a reproducible `.zip`. |
+| | `pack check\|package` | Runs combined pack + style check with fix list, or packages a built pack into a reproducible `.zip` and a `manifest.json` beside it recording the archive SHA-1. |
 | | `pack migrate <dir>` | Migrates a resource pack to a newer release: legacy `overrides` to `items/`, `pack.mcmeta`, and `equipment/`. |
 | | `pack fix <dir>` | Applies deterministic safe repairs to a resource pack (`--metadata`, `--naming`, `--optimize`, `--dry-run`). |
 | | `entity inspect\|template\|validate\|preview` | Inspect box-UV layouts, make templates, validate textures and preview four views. |
 | | `equipment <id>` | Generate equipment definitions and supported templates. |
 | | `font <spec>` / `particle <frames>` | Build bitmap fonts or particle definitions and textures. |
+| | `codegen <packDir>` | Generates compile-time constants for a pack's assets as Java, Kotlin, or Rust source (`--target`, `--out`, `--package`, `--module`, `--class-name`). |
 | **Agent Interface** | `mcp` | Starts the stdio MCP server; `--toolsets <list>` selects the `core`, `textures`, `models`, or `pack` groups (repeatable, comma-separated, default `all`). |
 | | `mcp config <client>` | Prints a ready-to-paste MCP client config snippet (`claude-code`, `claude-desktop`, `cursor`, `opencode`). |
 | | `completion <shell>` | Prints a shell completion script (`bash`, `zsh`, or `fish`). |
