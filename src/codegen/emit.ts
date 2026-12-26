@@ -52,6 +52,20 @@ const SECTION_TYPE_NAME_SET: ReadonlySet<string> = new Set(
 	Object.values(SECTION_TYPE_NAMES),
 );
 
+/**
+ * Type names the generated source refers to by their short name, per target.
+ * An outer type that takes one of them shadows the type inside its own body:
+ * Java writes `java.lang.String` in full, so only the `java` package root can
+ * shadow it, while Kotlin names `kotlin.String` and the `Int` and `Double`
+ * literals by their short name. `resolveClassName` moves those aside too.
+ */
+const SHADOWED_TYPE_NAME_SETS: Readonly<
+	Partial<Record<CodegenTarget, ReadonlySet<string>>>
+> = {
+	java: new Set(["java"]),
+	kotlin: new Set(["kotlin", "Int", "Double"]),
+};
+
 /** Resolve a Java or Kotlin package into its scrubbed segments. */
 function packageSegments(
 	value: string | undefined,
@@ -81,9 +95,11 @@ function resolveClassName(
 		return DEFAULT_CLASS_NAME;
 	}
 	const escaped = escapeIdentifier(target, source);
-	if (SECTION_TYPE_NAME_SET.has(escaped)) {
-		// A nested type already owns this name: a trailing underscore keeps the
-		// outer declaration legal and the generated source compilable.
+	const shadows = SHADOWED_TYPE_NAME_SETS[target]?.has(escaped) ?? false;
+	if (SECTION_TYPE_NAME_SET.has(escaped) || shadows) {
+		// A nested type already owns this name, or the outer type would shadow a
+		// type the generated source names: a trailing underscore keeps the outer
+		// declaration legal and the generated source compilable.
 		return `${escaped}_`;
 	}
 	return escaped;

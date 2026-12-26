@@ -51,11 +51,11 @@ const GEAR_LEGGINGS_REL =
  * or by taking the actual values from the failing assertion.
  */
 const EXPECTED_TREE_SHA256 =
-	"99304ed5a22f02bc3d3e6e94e443b59359ff68a4fbf7fde3b77bffb100048a28";
+	"0ec2a6cf549358a0b6c37791ff43044bbc671242b7103449bb55d5bee66e0c1f";
 
 /** Frozen SHA-256 of the lock document. Bumps with the version; see above. */
 const EXPECTED_LOCK_SHA256 =
-	"6650191b3424a67a4cf5307cdd11dc6d4c9c969d7d65bb5d4ea30f2ac68562eb";
+	"f288b4be45acf32f3e0a038bbdf2aea7f6d67acd2119bafd03b22736db5e2abd";
 
 /** Every output the demo recipe plans, by lock kind. */
 const EXPECTED_LOCK_KINDS: Readonly<Record<string, string>> = {

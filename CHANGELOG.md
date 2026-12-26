@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
 ### Added
 
 - Asset-to-Code Bridge (`codegen` CLI and `codegen_asset` MCP tool): `mc-asset codegen <packDir> --target <java|kotlin|rust> --out <dir>` (and the 32nd MCP tool `codegen_asset` in the `pack` toolset) deterministically extracts CustomModelData (legacy `models/` overrides and 1.21.4+ `items/` `range_dispatch`/`select`), Item Models, Bitmap Font glyph code points, and `sounds.json` sound events from a resource pack and generates compile-time constant source files for Java, Kotlin, or Rust with per-target keyword escaping, collision disambiguation, Unicode escaping, and empty-pack safety.
@@ -284,7 +286,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Output-target safety: NFC and case-fold identity checks across platforms, `O_EXCL` temp files that never clean up foreign files, full preflight before writing multiple targets, and per-file atomic failure reporting.
 
-[Unreleased]: https://github.com/smile-minecraft/mc-asset/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/smile-minecraft/mc-asset/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/smile-minecraft/mc-asset/compare/v0.4.0...v0.5.0
