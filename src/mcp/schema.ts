@@ -3,13 +3,14 @@ import { ISOMETRIC_DIRECTIONS } from "../model/geometry/index.ts";
 import { PREVIEW_DISPLAY_SLOTS } from "../model/preview/display.ts";
 
 /**
- * Frozen MCP tool surface: thirty-one tools for agent authoring — the
+ * Frozen MCP tool surface: thirty-two tools for agent authoring — the
  * intake and inspection pair, raster transforms, palette and quantization,
  * the deterministic pixelize pipeline, procedural generation, tiling and
  * preview, animation sheets, single-asset and whole-pack validation, model,
  * entity, `.mcmeta` and equipment authoring, style presets and palette
  * export, resource-pack project authoring, particle definition generation,
- * icon fonts, and PNG comparison. `MCP_TOOL_NAMES` below is the registry
+ * icon fonts, PNG comparison, and compile-time constant code generation.
+ * `MCP_TOOL_NAMES` below is the registry
  * this count is checked against.
  * The product document once listed `edit_asset` for the batch-edit slot, and
  * §90 wins, so the frozen name is `apply_asset_operations`. The input
@@ -49,6 +50,7 @@ export const MCP_TOOL_NAMES = [
 	"font_asset",
 	"entity_asset",
 	"equipment_asset",
+	"codegen_asset",
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
@@ -911,6 +913,54 @@ export const equipmentAssetInput = {
 	mkdir: z.boolean().optional().describe("Create missing parent directories."),
 };
 
+export const codegenAssetInput = {
+	packDir: z
+		.string()
+		.min(1)
+		.describe(
+			"Resource pack root holding assets/<namespace>/; it is only read, never written.",
+		),
+	target: z
+		.enum(["java", "kotlin", "rust"])
+		.describe(
+			"Target language of the generated constants file: java, kotlin, or rust.",
+		),
+	outputDir: z
+		.string()
+		.min(1)
+		.describe(
+			"Directory receiving the generated source file. Its parent must already exist unless mkdir is true.",
+		),
+	packageName: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			"java and kotlin only: package name of the generated type; defaults to mcasset.generated.",
+		),
+	moduleName: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			"rust only: module name, which is also the file stem; defaults to mc_assets.",
+		),
+	className: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			"java and kotlin only: top-level type name; defaults to PackAssets.",
+		),
+	force: z
+		.boolean()
+		.optional()
+		.describe(
+			"Replace an existing generated file; without it an occupied path refuses the run.",
+		),
+	mkdir: z.boolean().optional().describe("Create missing parent directories."),
+};
+
 export const NEW_MCP_TOOL_NAMES = ["optimize_asset", "model_asset"] as const;
 export type OptimizeAssetInput = z.infer<
 	z.ZodObject<typeof optimizeAssetInput>
@@ -926,12 +976,14 @@ export type FontAssetInput = z.infer<
 export type EquipmentAssetInput = z.infer<
 	z.ZodObject<typeof TOOL_INPUT_SCHEMAS.equipment_asset>
 >;
+export type CodegenAssetInput = z.infer<z.ZodObject<typeof codegenAssetInput>>;
 
 export const TOOL_INPUT_SCHEMAS = {
 	optimize_asset: optimizeAssetInput,
 	model_asset: modelAssetInput,
 	entity_asset: entityAssetInput,
 	equipment_asset: equipmentAssetInput,
+	codegen_asset: codegenAssetInput,
 	mcmeta_asset: mcmetaAssetInput,
 	particle_asset: particleAssetInput,
 	compare_assets: compareAssetsInput,

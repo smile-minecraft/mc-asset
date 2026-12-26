@@ -13,7 +13,7 @@
 
 `mc-asset mcp` starts a stdio MCP server: stdout carries only MCP JSON-RPC,
 diagnostics go to stderr, and the process ends when stdin closes. The frozen
-surface — 31 tool names, their inputs, and the read/write contract — lives
+surface — 32 tool names, their inputs, and the read/write contract — lives
 in `docs/mcp-surface.md`; the input fields are frozen in `src/mcp/schema.ts`.
 This guide covers registration, one capture per tool (image bytes are
 abbreviated where noted, never verbatim), the error model, and the limits.
@@ -126,7 +126,7 @@ The captures below use the MCP client SDK. Earlier examples use a demo working d
 | [`optimize_asset`](#optimize_asset) | [`model_asset`](#model_asset) | [`mcmeta_asset`](#mcmeta_asset) |
 | [`compare_assets`](#compare_assets) | [`style_asset`](#style_asset) | [`pack_asset`](#pack_asset) |
 | [`entity_asset`](#entity_asset) | [`equipment_asset`](#equipment_asset) | [`font_asset`](#font_asset) |
-| [`particle_asset`](#particle_asset) | | |
+| [`particle_asset`](#particle_asset) | [`codegen_asset`](#codegen_asset) | |
 
 ### analyze_asset
 
@@ -1165,4 +1165,50 @@ The report and diagnostic colors, original-coordinate bounds, 1024-pixel scaled-
 
 ```json
 {"beforePath":"before.png","afterPath":"after.png","image":"diff","scale":4}
+```
+
+## Generate pack constants (codegen)
+
+Read a pack's `assets/<namespace>/` definitions and write one source file of
+compile-time constants for Java, Kotlin, or Rust:
+
+```sh
+mc-asset codegen ./pack --target java --out ./gen --package com.example.pack --mkdir
+mc-asset codegen ./pack --target rust --out ./gen --module pack_assets --mkdir --json
+```
+
+The symbol pass reads CustomModelData values and named item-dispatch labels,
+item model resource locations, bitmap font ids and glyph code points, and sound
+events. The same pack and options always produce the same bytes — no timestamp,
+no machine path, no randomness — so regenerating and committing the result is
+safe. The configured package, module, and class names shape the emitted type:
+`--package` and `--class-name` for Java and Kotlin (defaults
+`mcasset.generated` and `PackAssets`), `--module` for Rust (default
+`mc_assets`, which is also the file stem).
+
+The pack root is only read; the generated source file is the only write. An
+occupied target refuses the whole run with `OUTPUT_EXISTS` unless `--force`
+is given, and a missing parent directory needs `--mkdir` (`FILESYSTEM_ERROR`
+otherwise). When a packaged pack left a `manifest.json` inside the pack root or
+in the directory beside it, the report names it as `manifestPath`.
+
+### codegen_asset
+
+`packDir` is read, `outputDir` receives the generated file, and `target` is
+`java`, `kotlin`, or `rust`. `packageName` and `className` apply to Java
+and Kotlin, `moduleName` to Rust; `force` replaces an occupied target and
+`mkdir` creates missing parent directories. The report carries the resolved
+names, the written files, the constant counts, and the diagnostics of the pack
+read, so a malformed definition is reported instead of silently dropped.
+
+Call:
+
+```json
+{"packDir":"pack","target":"java","outputDir":"gen","packageName":"com.example.pack","className":"PackIds","mkdir":true}
+```
+
+One file lands at `gen/com/example/pack/PackIds.java`:
+
+```json
+{"command":"codegen","packDir":"pack","outDir":"gen","target":"java","packageName":"com.example.pack","moduleName":null,"className":"PackIds","files":[{"relativePath":"com/example/pack/PackIds.java","bytes":1429}],"fileCount":1,"totalBytes":1429,"constants":{"constants":8,"customModelData":1,"customModelDataLabels":0,"itemModels":1,"bitmapFonts":1,"fontCodePoints":2,"fontCodePointTexts":2,"soundEvents":1},"symbols":{"files":4,"symbols":4,"customModelData":1,"itemModels":1,"bitmapFonts":1,"fontCodePoints":2,"soundEvents":1,"collisions":0,"errors":0,"warnings":0},"diagnostics":[],"manifestPath":null}
 ```

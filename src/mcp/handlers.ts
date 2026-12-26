@@ -29,6 +29,7 @@ import {
 	restoreUnselectedPixels,
 	snapshotLayerBytes,
 } from "../cli/canvas-input.ts";
+import { generateCodegenOutput } from "../cli/cmd-codegen.ts";
 import { runFontRequest } from "../cli/cmd-font.ts";
 import { generateParticleAsset } from "../cli/cmd-particle.ts";
 import { resolveStyleFamilyRamps } from "../cli/cmd-recolor.ts";
@@ -197,6 +198,7 @@ import {
 	pngImageBlock,
 } from "./image-block.ts";
 import type {
+	CodegenAssetInput,
 	CompareAssetsInput,
 	FontAssetInput,
 	McmetaAssetInput,
@@ -4086,6 +4088,32 @@ export async function handlePackAsset(
 			"pack_asset mode must be init, build, catalog, extract, check, or package.",
 			{ mode: args.mode },
 		);
+	} catch (error) {
+		return errorResult(error);
+	}
+}
+
+/**
+ * Compile-time constants for a resource pack: read the pack's asset
+ * definitions and write one java, kotlin, or rust source file. The CLI and
+ * the tool share one request core, so both runtimes write identical bytes;
+ * the pack is only read, and the generated source file is the only write.
+ */
+export async function handleCodegenAsset(
+	args: CodegenAssetInput,
+): Promise<McpTextResult> {
+	try {
+		const report = await generateCodegenOutput({
+			packDir: args.packDir,
+			outDir: args.outputDir,
+			target: args.target,
+			packageName: args.packageName,
+			moduleName: args.moduleName,
+			className: args.className,
+			force: args.force === true,
+			mkdir: args.mkdir === true,
+		});
+		return textResult({ ...report });
 	} catch (error) {
 		return errorResult(error);
 	}

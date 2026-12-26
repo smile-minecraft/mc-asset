@@ -112,7 +112,7 @@ describe("MCP tool description coverage", () => {
 		expect(appearsAsWord(tool.description, "flat")).toBe(true);
 	});
 
-	test("README lists 31 tools and no longer claims twenty-five", () => {
+	test("README lists 32 tools and no longer claims twenty-five", () => {
 		const readmePath = fileURLToPath(
 			new URL("../../README.md", import.meta.url),
 		);
@@ -123,6 +123,6 @@ describe("MCP tool description coverage", () => {
 		const rows = section
 			.split("\n")
 			.filter((line) => /^\|\s*`[a-z_]+`\s*\|/.test(line));
-		expect(rows).toHaveLength(31);
+		expect(rows).toHaveLength(32);
 	});
 });

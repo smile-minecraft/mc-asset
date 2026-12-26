@@ -85,9 +85,9 @@ const writeSideConflicts: { name: string; args: Record<string, unknown> }[] = [
 
 export const cleanupReportMcpCases = [
 	{
-		name: "cleanup_asset schema exposes optional boolean reportOnly and keeps 31 tool names",
+		name: "cleanup_asset schema exposes optional boolean reportOnly and keeps 32 tool names",
 		async run() {
-			assert.equal(MCP_TOOL_NAMES.length, 31);
+			assert.equal(MCP_TOOL_NAMES.length, 32);
 			assert.ok(
 				(MCP_TOOL_NAMES as readonly string[]).includes("cleanup_asset"),
 			);

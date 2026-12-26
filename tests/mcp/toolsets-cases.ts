@@ -57,7 +57,7 @@ const EXPECTED: Record<McpToolset, readonly string[]> = {
 		"particle_asset",
 		"font_asset",
 	],
-	pack: ["pack_asset", "validate_pack_asset"],
+	pack: ["pack_asset", "validate_pack_asset", "codegen_asset"],
 };
 
 async function listedThroughServer(values: ToolsetValues): Promise<{
@@ -120,13 +120,13 @@ export const toolsetCases: Array<{
 	run(): void | Promise<void>;
 }> = [
 	{
-		name: "four groups partition the frozen 31 tools exactly once",
+		name: "four groups partition the frozen 32 tools exactly once",
 		run() {
 			assert.deepEqual(
 				[...MCP_TOOLSETS],
 				["core", "textures", "models", "pack"],
 			);
-			assert.equal(MCP_TOOL_NAMES.length, 31);
+			assert.equal(MCP_TOOL_NAMES.length, 32);
 			for (const group of MCP_TOOLSETS) {
 				assert.deepEqual(
 					[...MCP_TOOLSET_TOOLS[group]],
@@ -137,8 +137,8 @@ export const toolsetCases: Array<{
 			const partitioned = MCP_TOOLSETS.flatMap((group) => [
 				...MCP_TOOLSET_TOOLS[group],
 			]);
-			assert.equal(partitioned.length, 31, "every group member counted once");
-			assert.equal(new Set(partitioned).size, 31, "no duplicate membership");
+			assert.equal(partitioned.length, 32, "every group member counted once");
+			assert.equal(new Set(partitioned).size, 32, "no duplicate membership");
 			assert.deepEqual([...partitioned].sort(), [...MCP_TOOL_NAMES].sort());
 			assert.deepEqual(
 				Object.keys(MCP_TOOL_TO_TOOLSET).sort(),
@@ -168,7 +168,7 @@ export const toolsetCases: Array<{
 				["core", "all"],
 			] as ToolsetValues[]) {
 				const names = resolveToolsets(values);
-				assert.equal(names.size, 31, "all tools selected");
+				assert.equal(names.size, 32, "all tools selected");
 				assert.deepEqual([...names].sort(), [...MCP_TOOL_NAMES].sort());
 				assert.deepEqual(selectedToolsets(values), [...MCP_TOOLSETS]);
 				assert.equal(

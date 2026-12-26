@@ -7,7 +7,7 @@ export interface McpToolDefinition {
 }
 
 /**
- * Frozen tool surface: the thirty-one names in `MCP_TOOL_NAMES`, each with
+ * Frozen tool surface: the thirty-two names in `MCP_TOOL_NAMES`, each with
  * its final description and input schema. Descriptions state the read/write
  * contract so agents pick batch or grid paths instead of per-pixel calls.
  */
@@ -197,5 +197,11 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 		description:
 			"Generate an equipment definition (assets/<namespace>/models/equipment/<id>.json at pack format 42.0, assets/<namespace>/equipment/<id>.json from 46.0) plus one 64x32 armor or elytra texture template per layer entry at assets/<namespace>/textures/entity/equipment/<layer type>/<texture>.png. Layer types are checked against the target version's client enum, entries may be dyeable or use the player texture, and only humanoid, humanoid_leggings and wings have a verified texture layout (template false writes the definition alone). Every target is checked before the first write, an occupied path refuses the whole batch unless force is true, and without outputDir the definition text and each template embed instead.",
 		inputSchema: TOOL_INPUT_SCHEMAS.equipment_asset,
+	},
+	{
+		name: "codegen_asset",
+		description:
+			"Read a resource pack's assets/<namespace>/ definitions and write one source file of compile-time constants for java, kotlin, or rust. The symbol pass extracts CustomModelData values and named item-dispatch labels, item models, bitmap font ids and glyph code points, and sound events, then renders the target class or module deterministically: the same pack always produces the same bytes, with no timestamp and no machine path. packageName and className shape the java and kotlin type (defaults mcasset.generated and PackAssets); moduleName shapes the rust module and file stem (default mc_assets). An occupied target file refuses the whole run unless force is true, missing parent directories require mkdir, and the result reports what was generated plus the diagnostics of the pack read. Reads the pack; writes only the generated file.",
+		inputSchema: TOOL_INPUT_SCHEMAS.codegen_asset,
 	},
 ];

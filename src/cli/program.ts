@@ -15,6 +15,7 @@ import {
 import { type AnimateOptions, runAnimate } from "./cmd-animate.ts";
 import { type BuildOptions, runBuild } from "./cmd-build.ts";
 import { type CleanupOptions, runCleanup } from "./cmd-cleanup.ts";
+import { type CodegenCliOptions, runCodegen } from "./cmd-codegen.ts";
 import { type CompareCliOptions, runCompare } from "./cmd-compare.ts";
 import { runCompletion } from "./cmd-completion.ts";
 import {
@@ -367,6 +368,7 @@ const HELP_GROUP_BY_COMMAND: Readonly<Partial<Record<string, string>>> = {
 	font: HELP_GROUPS.ENTITY_RESOURCES,
 	entity: HELP_GROUPS.ENTITY_RESOURCES,
 	equipment: HELP_GROUPS.ENTITY_RESOURCES,
+	codegen: HELP_GROUPS.ENTITY_RESOURCES,
 };
 
 export function buildProgram(streams: OutputStreams = realStreams()): Command {
@@ -2505,6 +2507,58 @@ Examples:
 				const globals = command.optsWithGlobals<{ json?: boolean }>();
 				process.exitCode = await runEquipment(
 					id,
+					options,
+					globals.json === true,
+					streams,
+				);
+			},
+		);
+
+	program
+		.command("codegen <packDir>")
+		.description(
+			"Generate compile-time constants for a resource pack's assets as Java, Kotlin, or Rust source.",
+		)
+		.addHelpText(
+			"after",
+			`
+Examples:
+  mc-asset codegen ./pack --target java --out ./gen --package com.example.pack
+  mc-asset codegen ./pack --target rust --out ./gen --module pack_assets --mkdir
+  mc-asset codegen ./pack --target kotlin --out ./gen --class-name PackIds --force --json
+The pack root is only read; the generated source file is the only write.
+An existing target file is refused (OUTPUT_EXISTS) unless --force is given,
+and a missing parent directory needs --mkdir.`,
+		)
+		.requiredOption(
+			"--target <target>",
+			"Target language: java, kotlin, or rust.",
+			singleUseOption("--target"),
+		)
+		.requiredOption(
+			"--out <dir>",
+			"Directory receiving the generated source file.",
+			singleUseOption("--out"),
+		)
+		.option(
+			"--package <name>",
+			"Java and Kotlin package name (default: mcasset.generated).",
+		)
+		.option(
+			"--module <name>",
+			"Rust module name, which is also the file stem (default: mc_assets).",
+		)
+		.option(
+			"--class-name <name>",
+			"Java and Kotlin top-level type name (default: PackAssets).",
+		)
+		.option("--force", "Replace an existing generated file.")
+		.option("--mkdir", "Create missing parent directories.")
+		.action(
+			async (packDir: string, options: CodegenCliOptions, command: Command) => {
+				const globals = command.optsWithGlobals<{ json?: boolean }>();
+				process.exitCode = await runCodegen(
+					packDir,
 					options,
 					globals.json === true,
 					streams,

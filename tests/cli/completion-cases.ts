@@ -44,6 +44,7 @@ const TOP_LEVEL_COMMANDS = [
 	"font",
 	"entity",
 	"equipment",
+	"codegen",
 	"studio",
 ] as const;
 
@@ -104,12 +105,12 @@ function expectInvalidShell(
 
 export const COMPLETION_CASES: CompletionCase[] = [
 	{
-		name: "completion command list covers all 32 top-level commands",
+		name: "completion command list covers all 33 top-level commands",
 		run: (check) => {
-			check.equal(TOP_LEVEL_COMMANDS.length, 32, "pre-existing surface size");
+			check.equal(TOP_LEVEL_COMMANDS.length, 33, "pre-existing surface size");
 			check.equal(
 				COMPLETION_COMMANDS.length,
-				34,
+				35,
 				"existing commands plus completion and skills",
 			);
 			for (const shell of COMPLETION_SHELLS) {

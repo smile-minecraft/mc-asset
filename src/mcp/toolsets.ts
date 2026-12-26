@@ -50,7 +50,7 @@ export const MCP_TOOLSET_TOOLS: Readonly<
 		"particle_asset",
 		"font_asset",
 	],
-	pack: ["pack_asset", "validate_pack_asset"],
+	pack: ["pack_asset", "validate_pack_asset", "codegen_asset"],
 };
 
 /** Reverse lookup, derived from the same partition as the group lists. */

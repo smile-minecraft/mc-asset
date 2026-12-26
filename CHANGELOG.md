@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Asset-to-Code Bridge (`codegen` CLI and `codegen_asset` MCP tool): `mc-asset codegen <packDir> --target <java|kotlin|rust> --out <dir>` (and the 32nd MCP tool `codegen_asset` in the `pack` toolset) deterministically extracts CustomModelData (legacy `models/` overrides and 1.21.4+ `items/` `range_dispatch`/`select`), Item Models, Bitmap Font glyph code points, and `sounds.json` sound events from a resource pack and generates compile-time constant source files for Java, Kotlin, or Rust with per-target keyword escaping, collision disambiguation, Unicode escaping, and empty-pack safety.
+- Standardized resource-pack manifest (`manifest.json`) with SHA-1: `pack package` now writes a deterministic sidecar `manifest.json` beside the output archive recording `schemaVersion`, `zipPath`, `zipAbsolutePath`, lowercase 40-char hexadecimal `sha1` of the zip bytes, `sizeBytes`, `fileCount`, `packFormat`, `namespaces`, and asset symbol counts (never bundled inside the zip), and returns `sha1` and `manifestPath` in its report.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

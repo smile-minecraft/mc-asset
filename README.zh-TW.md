@@ -498,7 +498,7 @@ mc-asset validate-pack "$PACK"
 
 ## MCP 伺服器
 
-`mc-asset mcp` 會啟動一個 stdio MCP 伺服器，底層和 CLI 共用同一個核心，因此 AI 助手呼叫工具和在終端機執行指令會得到相同結果。伺服器共提供 31 個工具，清單如下。
+`mc-asset mcp` 會啟動一個 stdio MCP 伺服器，底層和 CLI 共用同一個核心，因此 AI 助手呼叫工具和在終端機執行指令會得到相同結果。伺服器共提供 32 個工具，清單如下。
 
 可用 `mc-asset mcp --toolsets <list>` 只載入選定的工具群組，降低 `tools/list` 的上下文成本。旗標可重複並用逗號分隔（例如 `--toolsets core,pack`）；群組為 `core`、`textures`、`models` 與 `pack`，預設的 `all` 載入全部。工具名稱、輸入規格與行為不變，initialize 指示會回報載入的群組；未知或空的群組會在伺服器啟動前回報 `INVALID_ARGUMENT`（狀態碼 2）。確切分組見 [`docs/mcp-surface.zh-TW.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-surface.zh-TW.md#工具群組)。
 
@@ -536,7 +536,8 @@ mc-asset validate-pack "$PACK"
 | `particle_asset` | 建立粒子定義與影格貼圖。 |
 | `compare_assets` | 比對兩張同尺寸 PNG；回報原始 RGBA 與可見差異像素數、差異範圍框，並可輸出診斷標記圖。 |
 | `style_asset` | 風格預設、自訂風格撰寫、調色盤匯出、風格檢查與家族稽核。 |
-| `pack_asset` | 資源包專案管理：建立骨架（`init`）、配方批次建置（`build`）、貼圖盤點（`catalog`）、素材抽出（`extract`）、排序修正清單（`check`）與可重現 zip 打包（`package`）。 |
+| `pack_asset` | 資源包專案管理：建立骨架（`init`）、配方批次建置（`build`）、貼圖盤點（`catalog`）、素材抽出（`extract`）、排序修正清單（`check`）與可重現 zip 打包（`package`，同時在旁寫出含 SHA-1 的 `manifest.json`）。 |
+| `codegen_asset` | 讀取資源包 `assets/<namespace>/` 定義並產出 Java、Kotlin 或 Rust 的編譯期強型別常數檔（僅唯讀資源包）。 |
 
 `inspect_asset` 有兩種模式：`structure` 回報圖層、區域、顏色用量與重疊；`view` 把合成後的畫布以標準 PNG image block（`type: "image"`）回傳，可選 `crop` 與 `scale`（1–16），文字回傳中不會重複一份 PNG 位元組。邊長超過 1024px 的 view 會被拒絕並提示改用裁切，不會自動縮小。`apply_asset_operations` 可以帶選填的 `feedback` 物件（見[實務 7](#實務-7批次編輯與視覺回饋build-與-apply_asset_operations)）；不帶時結果完全不變。[`docs/mcp-guide.zh-TW.md`](https://github.com/smile-minecraft/mc-asset/blob/main/docs/mcp-guide.zh-TW.md) 收錄了每個工具實際呼叫的輸入與回傳範例。
 
@@ -642,12 +643,13 @@ claude mcp add mc-asset -- npx -y mc-asset mcp
 | | `pack build` | 依配方建置資源包專案（`--project`、`--recipe`、`--dry-run`）。 |
 | | `pack dev [dir]` | 監看資源包專案並在來源變動時增量重建，可選擇同步到資源包目錄（`--sync-to`）。 |
 | | `pack catalog\|extract` | 盤點原版貼圖與遮罩家族，或從 client jar 擷取 `assets/`。 |
-| | `pack check\|package` | 執行整合驗證與風格檢查並產出修復清單，或將資源包打包成可重現 `.zip`。 |
+| | `pack check\|package` | 執行整合驗證與風格檢查並產出修復清單，或將資源包打包成可重現 `.zip` 並在旁寫出含 SHA-1 的 `manifest.json`。 |
 | | `pack migrate <dir>` | 跨版本升級資源包：將舊式 `overrides` 轉為 `items/`、重設 `pack.mcmeta` 並搬移 `equipment/`。 |
 | | `pack fix <dir>` | 套用可證明安全的資源包修復（`--metadata`、`--naming`、`--optimize`、`--dry-run`）。 |
 | | `entity inspect\|template\|validate\|preview` | 查看 box-UV 配置、製作模板、驗證貼圖並預覽四個視角。 |
 | | `equipment <id>` | 產生裝備定義與支援的模板。 |
 | | `font <spec>` / `particle <frames>` | 建立點陣字型或粒子定義與貼圖。 |
+| | `codegen <packDir>` | 依資源包資產產生 Java、Kotlin 或 Rust 編譯期常數檔（`--target`、`--out`、`--package`、`--module`、`--class-name`）。 |
 | **AI 助手介面** | `mcp` | 啟動 stdio MCP 伺服器；`--toolsets <list>` 選擇 `core`、`textures`、`models` 或 `pack` 群組（可重複、逗號分隔，預設 `all`）。 |
 | | `mcp config <client>` | 輸出可直接貼上的 MCP 用戶端設定片段（`claude-code`、`claude-desktop`、`cursor`、`opencode`）。 |
 | | `completion <shell>` | 輸出 shell 自動補全腳本（`bash`、`zsh` 或 `fish`）。 |

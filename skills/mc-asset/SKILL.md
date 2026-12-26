@@ -26,7 +26,8 @@ To create and ship an entire resource pack project from scratch:
 5. **Batch Build**: `mc-asset pack build --project <file>` (three-stage safe build with lockfile)
 6. **Check & Audit**: `mc-asset pack check` (ordered fix list) and `mc-asset style audit`
 7. **Contact Sheet**: `mc-asset preview contact-sheet --inputs <paths...> --output <file.png>`
-8. **Package**: `mc-asset pack package --output <file.zip>` (deterministic zip delivery)
+8. **Package**: `mc-asset pack package --output <file.zip>` (deterministic zip delivery plus sidecar `manifest.json` with lowercase SHA-1 for server injection)
+9. **Codegen**: `mc-asset codegen <packDir> --target <java|kotlin|rust> --out <dir>` (compile-time constants for CustomModelData, Item Models, Bitmap Font code points, and sound events)
 
 See `references/pack-workflow.md` for the complete 8-step guide, full recipe
 examples, and failure recovery.

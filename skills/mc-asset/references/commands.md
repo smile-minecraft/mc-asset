@@ -34,7 +34,8 @@ this table is the working summary.
 | `equipment <id>` | `equipment_asset` | Equipment definition and supported armor or wings texture templates |
 | `font <spec>` | `font_asset` | Bitmap icon atlases, font definition and character table |
 | `particle <frames>` | `particle_asset` | Particle definition and frame textures |
-| `pack init\|build\|catalog\|extract\|check\|package` | `pack_asset` (`mode`) | complete resource pack project authoring, batch recipe builds, cataloging, health check, and zip packaging |
+| `pack init\|build\|catalog\|extract\|check\|package` | `pack_asset` (`mode`) | complete resource pack project authoring, batch recipe builds, cataloging, health check, and reproducible zip packaging (writes sidecar `manifest.json` with SHA-1) |
+| `codegen <packDir> --target <java\|kotlin\|rust> --out <dir>` | `codegen_asset` | generate deterministic Java, Kotlin, or Rust compile-time constants from a resource pack's CustomModelData, Item Models, Bitmap Font code points, and sound events |
 | `style list\|show\|export-palette\|create\|lint\|audit` | `style_asset` (`mode`) | style presets, custom style authoring, palette export, style checking, and family silhouette audits; `lint --mcmeta` measures every frame, `audit --mode distinct` flags duplicate silhouettes |
 | `mcmeta animation\|gui` | `mcmeta_asset` | timeline / GUI scaling documents; `--frame-size` may be omitted for square frames |
 

@@ -49,6 +49,7 @@ const WRITING_TOOLS = [
 	"entity_asset",
 	"equipment_asset",
 	"particle_asset",
+	"codegen_asset",
 ] as const;
 
 const READ_ONLY_TOOLS = [
@@ -107,7 +108,7 @@ export const outputPolicyCases = [
 	{
 		name: "every writing tool exposes force and mkdir; read-only tools do not",
 		async run() {
-			assert.equal(MCP_TOOL_NAMES.length, 31);
+			assert.equal(MCP_TOOL_NAMES.length, 32);
 			assert.deepEqual(
 				[...WRITING_TOOLS, ...READ_ONLY_TOOLS].sort(),
 				[...MCP_TOOL_NAMES].sort(),
