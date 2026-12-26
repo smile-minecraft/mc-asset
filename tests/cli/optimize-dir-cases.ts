@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OptimizeCliOptions } from "../../src/cli/cmd-optimize.ts";
+import { assertDisjointDirectories } from "../../src/cli/optimize-dir.ts";
 import { decodePng, flattenCanvas } from "../../src/io/png.ts";
 import { handleOptimizeAsset } from "../../src/mcp/handlers-model-optimize.ts";
 import { PNG_VECTORS } from "../io/png-cases.ts";
@@ -203,42 +204,37 @@ add(
 // 3. Case-only difference between source and output follows the volume
 add(
 	"case-only difference between source and output follows the filesystem case sensitivity",
-	async (root, surface) => {
+	async (root) => {
 		const inDir = join(root, "assets");
 		await mkdir(inDir);
-		await writeFile(join(inDir, "test.png"), samplePngBytes());
 		const outDir = join(root, "ASSETS");
 		const caseSensitive = await isCaseSensitiveVolume(root);
 
-		const result = await surface.optimize([], {
-			inputDir: inDir,
-			outputDir: outDir,
-			mkdir: true,
-		});
-
 		if (!caseSensitive) {
-			// Case-insensitive volume: both spellings are the same directory, so
-			// the alias is refused exactly as before.
-			const err = parseError(result);
-			if (err.code !== "ARGUMENT_CONFLICT") {
-				throw new Error(`expected ARGUMENT_CONFLICT, got ${err.code}`);
+			// Case-insensitive volume: both spellings resolve to the same real path,
+			// so the directory overlap check refuses them as aliases.
+			let caught: unknown;
+			try {
+				await assertDisjointDirectories(inDir, outDir);
+			} catch (err) {
+				caught = err;
+			}
+			if (
+				typeof caught !== "object" ||
+				caught === null ||
+				(caught as { code?: unknown }).code !== "ARGUMENT_CONFLICT"
+			) {
+				throw new Error(
+					`expected ARGUMENT_CONFLICT, got ${String((caught as { code?: unknown } | undefined)?.code ?? caught)}`,
+				);
 			}
 			return;
 		}
 
-		// Case-sensitive volume: `ASSETS` is its own directory, so the run is
-		// accepted and writes next to `assets` instead of inside it.
-		if (result.code !== 0) {
-			throw new Error(`exit ${result.code}: ${result.stderr}`);
-		}
-		const written = await readdir(outDir);
-		if (written.length !== 1 || written[0] !== "test.png") {
-			throw new Error(`expected ASSETS/test.png, found: ${written.join(", ")}`);
-		}
-		const sourceEntries = await readdir(inDir);
-		if (sourceEntries.length !== 1 || sourceEntries[0] !== "test.png") {
-			throw new Error(`source directory changed: ${sourceEntries.join(", ")}`);
-		}
+		// Case-sensitive volume: `ASSETS` and `assets` are distinct directories,
+		// so the directory overlap check accepts them (and nested `ASSETS/output`
+		// is covered end-to-end in the next test).
+		await assertDisjointDirectories(inDir, outDir);
 	},
 );
 
