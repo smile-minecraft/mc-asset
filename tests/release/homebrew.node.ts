@@ -13,7 +13,7 @@ function readFormula(): string {
 }
 
 const EXPECTED_FORMULA_SHA256 =
-	"1d3d33eebd6b07813ad755d09131c93b46098ee7918aa202cea825eafbcfadd9";
+	"2f7b4f30f5bd9a4fd7e4c7087dd3b229cf067a81f16b8ef22ad11934161196ba";
 
 function extractFormulaSha256(text: string): string | null {
 	const match = text.match(/^\s*sha256\s+"([0-9a-f]{64})"/m);
@@ -33,9 +33,9 @@ describe("homebrew formula (static contract, no build required)", () => {
 		);
 		assert.ok(
 			text.includes(
-				"https://github.com/smile-minecraft/mc-asset/releases/download/v0.7.0/mc-asset-0.7.0.tar.gz",
+				"https://github.com/smile-minecraft/mc-asset/releases/download/v0.8.0/mc-asset-0.8.0.tar.gz",
 			),
-			"formula url must pin the v0.7.0 tag tarball",
+			"formula url must pin the v0.8.0 tag tarball",
 		);
 		assert.match(
 			text,
@@ -52,12 +52,12 @@ describe("homebrew formula (static contract, no build required)", () => {
 		);
 	});
 
-	it("formula pins the published v0.7.0 asset digest, no pending marker", () => {
+	it("formula pins the published v0.8.0 asset digest, no pending marker", () => {
 		const text = readFormula();
 		assert.strictEqual(
 			extractFormulaSha256(text),
 			EXPECTED_FORMULA_SHA256,
-			"formula sha256 field must equal the published v0.7.0 asset digest",
+			"formula sha256 field must equal the published v0.8.0 asset digest",
 		);
 		assert.ok(
 			!text.includes("PENDING_TAG_RECHECK"),
@@ -104,6 +104,12 @@ describe("homebrew formula (static contract, no build required)", () => {
 				"cb9baaa86c5c362508beadcf794672d92612a4dca423f2fbb78a7a49df186d63",
 			),
 			"formula must not carry the previous v0.6.0 asset digest",
+		);
+		assert.ok(
+			!text.includes(
+				"1d3d33eebd6b07813ad755d09131c93b46098ee7918aa202cea825eafbcfadd9",
+			),
+			"formula must not carry the previous v0.7.0 asset digest",
 		);
 	});
 

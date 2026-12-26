@@ -1,12 +1,12 @@
-# v0.7.0 published asset: sha256 below matches the GitHub Release
-# tarball `mc-asset-0.7.0.tar.gz` (digest verified against the published
+# v0.8.0 published asset: sha256 below matches the GitHub Release
+# tarball `mc-asset-0.8.0.tar.gz` (digest verified against the published
 # asset and its `.sha256` companion). Re-verify with
-# `shasum -a 256 mc-asset-0.7.0.tar.gz` before any tap update.
+# `shasum -a 256 mc-asset-0.8.0.tar.gz` before any tap update.
 class McAsset < Formula
   desc "Pixel-native Minecraft asset toolchain"
   homepage "https://github.com/smile-minecraft/mc-asset"
-  url "https://github.com/smile-minecraft/mc-asset/releases/download/v0.7.0/mc-asset-0.7.0.tar.gz"
-  sha256 "1d3d33eebd6b07813ad755d09131c93b46098ee7918aa202cea825eafbcfadd9"
+  url "https://github.com/smile-minecraft/mc-asset/releases/download/v0.8.0/mc-asset-0.8.0.tar.gz"
+  sha256 "2f7b4f30f5bd9a4fd7e4c7087dd3b229cf067a81f16b8ef22ad11934161196ba"
   license "MIT"
 
   depends_on "node"
