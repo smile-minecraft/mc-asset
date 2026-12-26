@@ -333,11 +333,6 @@ export async function renderModelPreview(
 			? {}
 			: { minecraftVersion: options.minecraftVersion }),
 		...(options.context === undefined ? {} : { context: options.context }),
-		// A model file may write `"parent": "item/generated"`; Minecraft reads
-		// that as `minecraft:item/generated`. Only the preview follows the
-		// default namespace into the builtin template table, so the inspect and
-		// validate reports keep their existing result for that spelling.
-		builtinParentAliases: newPreviewOptions,
 	});
 	const inspection = inspectionResult.report;
 	const builtinTerminus = inspectionResult.builtinTerminus;

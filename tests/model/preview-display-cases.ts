@@ -1740,21 +1740,33 @@ export const DISPLAY_PREVIEW_CASES: ModelCase[] = [
 				"the generated gui_light is applied",
 			);
 
-			// The alias is a preview rule: inspect and validate keep reporting
-			// the namespace-less parent exactly as before.
+			// Bare builtin parents default to the `minecraft:` namespace across
+			// inspect, validate, and preview alike.
 			const inspection = await inspectModel(childOf("item/generated"), {
 				path: PREVIEW_PATH,
 				context,
 			});
-			check.equal(
-				inspection.parent?.status,
-				"unresolved",
-				"inspect still reports the namespace-less parent as unresolved",
+			const namedInspection = await inspectModel(
+				childOf("minecraft:item/generated"),
+				{
+					path: PREVIEW_PATH,
+					context,
+				},
 			);
 			check.equal(
-				inspection.coverage.status,
-				"partial",
-				"inspect still lists the unread parent in coverage",
+				inspection.parent?.status,
+				"builtin",
+				"inspect resolves the namespace-less builtin parent as builtin",
+			);
+			check.equal(
+				inspection.parent?.target,
+				"minecraft:item/generated",
+				"inspect normalizes the builtin target to minecraft:item/generated",
+			);
+			check.deepEqual(
+				inspection.coverage,
+				namedInspection.coverage,
+				"inspect coverage matches the explicit minecraft: parent",
 			);
 		},
 	},
@@ -2671,24 +2683,29 @@ export const DISPLAY_PREVIEW_CASES: ModelCase[] = [
 				image: { width: 192, height: 64 },
 				panels,
 			};
-			// The expected report bytes are the output of 77c78fd for the same
-			// two inputs. The namespace-less parent must stay unresolved there,
-			// so `#missing` is `external` in the report and it is not treated as
-			// an undefined variable of a builtin template.
+			// The expected PNG bytes match 77c78fd byte-for-byte. Because bare
+			// `parent: "item/generated"` now resolves to builtin
+			// `minecraft:item/generated`, the parent chain is complete and
+			// `#missing` is reported as `undefined-variable` rather than `external`.
 			const legacyReport = JSON.stringify({
 				...base,
 				range: { min: [0, 0, 0], max: [16, 16, 16], pixelsPerUnit: 3 },
 				coverage: {
 					status: "partial",
 					skipped: [
-						{ kind: "texture", reason: "external", target: "#missing" },
+						{
+							kind: "texture",
+							reason: "undefined-variable",
+							target: "#missing",
+						},
 					],
 				},
 				warnings: [
 					{
-						code: "MODEL_PREVIEW_TEXTURE_UNRESOLVED",
+						code: "MODEL_PREVIEW_TEXTURE_MISSING",
 						level: "warning",
-						message: "Texture #missing could not be resolved (external).",
+						message:
+							"Texture #missing could not be resolved (undefined-variable).",
 						target: "#missing",
 					},
 				],

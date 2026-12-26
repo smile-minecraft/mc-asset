@@ -496,6 +496,122 @@ for (const id of [
 	});
 }
 
+// A parent written without a namespace is a `minecraft:` id, the default
+// namespace every resource location gets (`ResourceLocation.parse`), so the
+// builtin registry and the file layers answer for the bare spelling exactly as
+// they do for the explicit one.
+for (const template of [
+	"builtin/entity",
+	"builtin/generated",
+	"item/generated",
+	"item/handheld",
+	"item/handheld_rod",
+]) {
+	INSPECT_CASES.push({
+		name: `parent chain: bare ${template} is the builtin minecraft:${template}`,
+		async run(check) {
+			const reads: string[] = [];
+			const resolution = {
+				hasVanilla: false,
+				layers: [memoryLayer("current", {}, reads)],
+			};
+			const bare = await inspect({ parent: template }, resolution);
+			const named = await inspect(
+				{ parent: `minecraft:${template}` },
+				resolution,
+			);
+			check.equal(bare.parent?.status, "builtin");
+			check.equal(bare.parent?.source, "builtin");
+			check.equal(bare.parent?.value, template);
+			check.equal(bare.parent?.target, `minecraft:${template}`);
+			check.deepEqual(bare.findings, []);
+			check.equal(bare.coverage.status, "complete");
+			check.deepEqual(reads, []);
+			const { parent: bareParent, ...bareRest } = bare;
+			const { parent: namedParent, ...namedRest } = named;
+			check.equal(
+				JSON.stringify(bareRest),
+				JSON.stringify(namedRest),
+				`${template}: every field except the parent spelling matches the explicit namespace`,
+			);
+			check.deepEqual(
+				{ ...bareParent, value: `minecraft:${template}` },
+				namedParent,
+				`${template}: the parent report matches the explicit namespace`,
+			);
+		},
+	});
+}
+INSPECT_CASES.push(
+	{
+		name: "parent chain: bare parent reads the vanilla file like the explicit namespace",
+		async run(check) {
+			const rel = "assets/minecraft/models/block/cube_all.json";
+			const resolution = {
+				hasVanilla: true,
+				layers: [
+					memoryLayer(
+						"vanilla",
+						{ [rel]: { textures: { all: "minecraft:block/stone" } } },
+						[],
+					),
+				],
+			};
+			const bare = await inspect({ parent: "block/cube_all" }, resolution);
+			const named = await inspect(
+				{ parent: "minecraft:block/cube_all" },
+				resolution,
+			);
+			check.equal(bare.parent?.status, "resolved");
+			check.equal(bare.parent?.source, "vanilla");
+			check.equal(bare.parent?.target, rel);
+			check.deepEqual(
+				bare.parentChain,
+				[{ id: "block/cube_all", source: "vanilla", target: rel }],
+				"the report records the parent id as the document spells it",
+			);
+			check.equal(
+				JSON.stringify({
+					...bare,
+					parent: named.parent,
+					parentChain: named.parentChain,
+					inheritedTextures: named.inheritedTextures,
+				}),
+				JSON.stringify(named),
+				"resolution, properties and elements match the explicit namespace",
+			);
+		},
+	},
+	{
+		name: "report: a bare builtin parent validates without findings",
+		async run(check) {
+			const options = {
+				path,
+				modelId: "demo:item/child",
+				packFormat: "84.0",
+				context: context(),
+			};
+			const bare = await validateModel(
+				JSON.stringify({ parent: "item/generated" }),
+				options,
+			);
+			const named = await validateModel(
+				JSON.stringify({ parent: "minecraft:item/generated" }),
+				options,
+			);
+			check.equal(bare.mode, "validate");
+			check.equal(bare.verdict, "pass");
+			check.deepEqual(bare.findings, []);
+			check.deepEqual(bare.coverage, { status: "complete", skipped: [] });
+			check.equal(
+				JSON.stringify(bare),
+				JSON.stringify(named),
+				"the validate report matches the explicit namespace byte for byte",
+			);
+		},
+	},
+);
+
 // 自身文字加上最多 32 份父文件，共 33 份；跨模型的 64 份彙總上限不在單檔案例斷言。
 for (const count of [32, 33]) {
 	INSPECT_CASES.push({
