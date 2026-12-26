@@ -3,12 +3,19 @@ import { dirname, join, relative, resolve } from "node:path";
 import { atomicWriteFile } from "../cli/filesystem.ts";
 import { McAssetError } from "../core/errors.ts";
 import { writeZip, type ZipWriteEntry } from "../io/zip-write.ts";
+import {
+	buildPackManifest,
+	computeSha1Hex,
+	PACK_MANIFEST_FILE_NAME,
+	serializePackManifest,
+} from "./manifest.ts";
 
 /**
  * Reproducible pack delivery: the output directory becomes a zip whose
  * root is pack.mcmeta. Project documents, recipe directories, lock files,
  * dot segments, and __MACOSX entries never ship; everything else sorts
- * by UTF-8 byte order with fixed timestamps.
+ * by UTF-8 byte order with fixed timestamps. A manifest beside the zip
+ * records the zip's path, its SHA-1, and its asset summary.
  */
 
 export interface PackPackageInput {
@@ -16,12 +23,21 @@ export interface PackPackageInput {
 	readonly outputPath: string;
 	readonly force?: boolean | undefined;
 	readonly mkdir?: boolean | undefined;
+	/**
+	 * Where the manifest goes: unset or `true` writes `manifest.json` beside
+	 * the zip, a path writes it there, and `false` writes no manifest.
+	 */
+	readonly manifestPath?: string | boolean | undefined;
 }
 
 export interface PackPackageReport {
 	readonly outputPath: string;
 	readonly fileCount: number;
 	readonly totalBytes: number;
+	/** Lowercase hexadecimal SHA-1 of the zip bytes that were written. */
+	readonly sha1: string;
+	/** Absolute path of the manifest, when one was written. */
+	readonly manifestPath?: string | undefined;
 }
 
 const EXCLUDED_BASENAMES = new Set([
@@ -29,6 +45,8 @@ const EXCLUDED_BASENAMES = new Set([
 	"mc-asset.lock.json",
 	"recipes",
 	"__MACOSX",
+	// A manifest is a sidecar of the zip, never one of its entries.
+	PACK_MANIFEST_FILE_NAME,
 ]);
 
 function shouldExclude(name: string): boolean {
@@ -107,15 +125,67 @@ export async function packageResourcePack(
 	}
 
 	const zipBytes = writeZip(entries);
+	const zipAbsolutePath = resolve(input.outputPath);
+	const manifestPath = resolveManifestPath(input, zipAbsolutePath);
+	if (manifestPath !== undefined) {
+		const manifestDir = dirname(manifestPath);
+		if (!existsSync(manifestDir) && input.mkdir !== true) {
+			throw new McAssetError(
+				"FILESYSTEM_ERROR",
+				`Parent directory is missing: ${manifestDir}. Pass --mkdir to create it.`,
+				{ path: manifestDir },
+			);
+		}
+	}
 
-	await atomicWriteFile(resolve(input.outputPath), zipBytes, {
+	await atomicWriteFile(zipAbsolutePath, zipBytes, {
 		force: input.force === true,
 		mkdir: input.mkdir === true,
 	});
+
+	const sha1 = computeSha1Hex(zipBytes);
+	if (manifestPath !== undefined) {
+		const manifest = buildPackManifest({
+			zipBytes,
+			zipPath: zipAbsolutePath,
+			manifestPath,
+			files: entries.map((entry) => ({
+				path: entry.name,
+				data: entry.data,
+			})),
+		});
+		await atomicWriteFile(manifestPath, serializePackManifest(manifest), {
+			// The manifest is a sidecar of the zip this call just wrote: it is
+			// replaced, never refused, so packaging into one directory again
+			// keeps the manifest in step with the newest zip. The zip itself
+			// still honours `force`.
+			force: true,
+			mkdir: input.mkdir === true,
+		});
+	}
 
 	return {
 		outputPath: input.outputPath,
 		fileCount: entries.length,
 		totalBytes: zipBytes.length,
+		sha1,
+		manifestPath,
 	};
+}
+
+/**
+ * The manifest path of one package run: `manifest.json` beside the zip by
+ * default, a caller path when one is given, and nothing at all for `false`.
+ */
+function resolveManifestPath(
+	input: PackPackageInput,
+	zipAbsolutePath: string,
+): string | undefined {
+	if (input.manifestPath === false) {
+		return undefined;
+	}
+	if (typeof input.manifestPath === "string" && input.manifestPath !== "") {
+		return resolve(input.manifestPath);
+	}
+	return join(dirname(zipAbsolutePath), PACK_MANIFEST_FILE_NAME);
 }

@@ -56,6 +56,22 @@ export {
 	serializeLockText,
 } from "./lock.ts";
 export {
+	buildPackManifest,
+	computeSha1Hex,
+	PACK_MANIFEST_FILE_NAME,
+	PACK_MANIFEST_SCHEMA_VERSION,
+	type PackManifest,
+	type PackManifestAssets,
+	type PackManifestBuildInput,
+	type PackManifestFile,
+	type PackManifestPackFormat,
+	type PackManifestPackFormatRange,
+	type PackManifestProblem,
+	type PackManifestValidation,
+	serializePackManifest,
+	validatePackManifest,
+} from "./manifest.ts";
+export {
 	executePackMigration,
 	type PackMigrateRequest,
 	type PackMigrationChange,
