@@ -5,12 +5,14 @@ Minecraft Java Edition resource packs with `mc-asset`.
 
 ---
 
-## The 8-Step Pack Lifecycle
+## The 9-Step Pack Lifecycle
 
 ```text
 1. Initialize ──> 2. Pick Style ──> 3. Catalog & Reference ──> 4. Author Recipes
                                                                      │
 8. Package <── 7. Contact Sheet <── 6. Check & Audit <── 5. Build <──┘
+     │
+     └──> 9. Codegen
 ```
 
 ---
@@ -449,3 +451,43 @@ mc-asset pack package \
 - **Root is `pack.mcmeta`**: Never nests an extra parent directory.
 - **Zero Artifact Leaks**: `.DS_Store`, `Thumbs.db`, `.git`, `__MACOSX`, `mc-asset.pack.json`, `mc-asset.lock.json`, and `recipes/` are strictly excluded.
 - **Byte Reproducibility**: Files are sorted by UTF-8 byte order and written with fixed DOS timestamps (0x0021, 0x0000) using Deflate level 6. Packaging the same directory twice produces bit-identical zip files across Bun and Node.
+
+---
+
+## 9. Generate Typed Constants
+
+Turn the pack's definitions into one deterministic compile-time constants file
+for your plugin or mod: CustomModelData values and case labels, modern item
+model ids, bitmap font ids with their glyph code points, and sound event keys.
+
+### CLI
+
+```sh
+mc-asset codegen ./AurelianPack/pack --target java --out ./generated --mkdir
+```
+
+`--target` is `java`, `kotlin`, or `rust`. Java and Kotlin take `--package`
+(default `mcasset.generated`) and `--class-name` (default `PackAssets`); Rust
+takes `--module` (default `mc_assets`, which is also the file stem). The MCP
+twin is `codegen_asset`, which spells the same knobs `outputDir`,
+`packageName`, `className`, and `moduleName`.
+
+### Success Outcome
+- **One source file**: `mcasset/generated/PackAssets.java` (or `.kt`) for
+  Java and Kotlin, `mc_assets.rs` for Rust, written atomically under `--out`.
+- **Deterministic bytes**: the same pack and the same options always produce
+  the same file, with no timestamp and no machine path.
+- **Stable names**: a reserved word gains a trailing underscore; so does an
+  outer class name that collides with a nested block name, and string
+  constants are declared `java.lang.String` / `kotlin.String` so they cannot be
+  shadowed.
+- **Delivery check**: when `manifest.json` sits inside or beside the pack, the
+  report names it in `manifestPath`.
+
+### Common Errors & Recovery
+- `OUTPUT_EXISTS` → add `--force` to replace the generated file.
+- `FILESYSTEM_ERROR` → a missing parent directory (`--mkdir`), or a symbolic
+  link where the output directory, a directory below it, or the target file
+  should be.
+- `INVALID_ARGUMENT` → a target outside `java` / `kotlin` / `rust`, an empty
+  output directory, or a relative path that would leave it.

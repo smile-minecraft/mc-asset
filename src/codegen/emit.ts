@@ -9,14 +9,14 @@
  * exists and `force` is not set.
  */
 
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWriteFile } from "../cli/filesystem.ts";
 import { McAssetError } from "../core/errors.ts";
 import { escapeIdentifier, scrubIdentifier } from "./emit-identifier.ts";
 import { renderJavaSource } from "./emit-java.ts";
 import { renderKotlinSource } from "./emit-kotlin.ts";
-import { buildEmitSections } from "./emit-model.ts";
+import { buildEmitSections, SECTION_TYPE_NAMES } from "./emit-model.ts";
 import { renderRustSource } from "./emit-rust.ts";
 import { lineCount, utf8ByteLength } from "./emit-text.ts";
 import {
@@ -42,6 +42,15 @@ const DEFAULT_MODULE_NAME = "mc_assets";
 
 /** Top-level Java or Kotlin type when the caller names none. */
 const DEFAULT_CLASS_NAME = "PackAssets";
+
+/**
+ * The nested type names Java and Kotlin declare inside the outer type. An
+ * outer name equal to one of them would declare a nested type of the same
+ * name inside its own body, so `resolveClassName` moves the outer one aside.
+ */
+const SECTION_TYPE_NAME_SET: ReadonlySet<string> = new Set(
+	Object.values(SECTION_TYPE_NAMES),
+);
 
 /** Resolve a Java or Kotlin package into its scrubbed segments. */
 function packageSegments(
@@ -71,7 +80,13 @@ function resolveClassName(
 	if (scrubIdentifier(source).length === 0) {
 		return DEFAULT_CLASS_NAME;
 	}
-	return escapeIdentifier(target, source);
+	const escaped = escapeIdentifier(target, source);
+	if (SECTION_TYPE_NAME_SET.has(escaped)) {
+		// A nested type already owns this name: a trailing underscore keeps the
+		// outer declaration legal and the generated source compilable.
+		return `${escaped}_`;
+	}
+	return escaped;
 }
 
 /**
@@ -177,7 +192,13 @@ function relativeSegments(relativePath: string): string[] {
 		relativePath.length === 0 ||
 		relativePath.startsWith("/") ||
 		segments.some(
-			(segment) => segment.length === 0 || segment === "." || segment === "..",
+			(segment) =>
+				segment.length === 0 ||
+				segment === "." ||
+				segment === ".." ||
+				// A backslash is a separator on Windows, so a segment that holds
+				// one could climb out of the output directory there.
+				segment.includes("\\"),
 		);
 	if (invalid) {
 		throw new McAssetError(
@@ -199,13 +220,43 @@ async function pathExists(path: string): Promise<boolean> {
 }
 
 /**
+ * Whether a path is a symbolic link, whether or not its target exists.
+ * `lstat` reads the link itself, so a dangling link counts as a link here.
+ */
+async function isSymlink(path: string): Promise<boolean> {
+	try {
+		const stats = await lstat(path);
+		return stats.isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Refuse a path a symbolic link would redirect. The output tree is checked
+ * from the directory the caller named downwards; every entry the write would
+ * create or replace must be a real one.
+ */
+async function refuseSymlink(path: string, label: string): Promise<void> {
+	if (await isSymlink(path)) {
+		throw new McAssetError(
+			"FILESYSTEM_ERROR",
+			`Refusing to write through a symbolic link: ${label}.`,
+			{ path: label },
+		);
+	}
+}
+
+/**
  * Write a generated file set under one output directory, one atomic write per
  * file.
  *
- * The whole set is checked first: if any target file exists and `force` is
- * not set, nothing is written at all. Parent directories are created only
- * when `mkdir` is set, and every file lands through the shared atomic writer
- * so a failed run leaves no temporary residue.
+ * The whole set is checked first: if any target file, the output directory,
+ * or a directory below it is a symbolic link, the run is refused with
+ * `FILESYSTEM_ERROR`; if any target file exists and `force` is not set,
+ * nothing is written at all. Parent directories are created only when `mkdir`
+ * is set, and every file lands through the shared atomic writer so a failed
+ * run leaves no temporary residue.
  */
 export async function writeCodegenOutput(
 	outDir: string,
@@ -217,10 +268,27 @@ export async function writeCodegenOutput(
 	}
 	const force = options.force === true;
 	const mkdir = options.mkdir === true;
-	const targets = files.map((file) => ({
-		file,
-		path: join(outDir, ...relativeSegments(file.relativePath)),
-	}));
+	const targets = files.map((file) => {
+		const segments = relativeSegments(file.relativePath);
+		return { file, segments, path: join(outDir, ...segments) };
+	});
+	// Neither the output directory, nor any directory a target needs below it,
+	// nor a target file itself may be a symbolic link: the write would land
+	// wherever the link points instead of inside the tree the caller named.
+	const directories: string[] = [outDir];
+	for (const target of targets) {
+		let directory = outDir;
+		for (const segment of target.segments.slice(0, -1)) {
+			directory = join(directory, segment);
+			directories.push(directory);
+		}
+	}
+	for (const directory of new Set(directories)) {
+		await refuseSymlink(directory, directory);
+	}
+	for (const target of targets) {
+		await refuseSymlink(target.path, target.file.relativePath);
+	}
 	if (!force) {
 		for (const target of targets) {
 			if (await pathExists(target.path)) {

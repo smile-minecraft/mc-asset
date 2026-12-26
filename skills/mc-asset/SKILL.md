@@ -29,7 +29,7 @@ To create and ship an entire resource pack project from scratch:
 8. **Package**: `mc-asset pack package --output <file.zip>` (deterministic zip delivery plus sidecar `manifest.json` with lowercase SHA-1 for server injection)
 9. **Codegen**: `mc-asset codegen <packDir> --target <java|kotlin|rust> --out <dir>` (compile-time constants for CustomModelData, Item Models, Bitmap Font code points, and sound events)
 
-See `references/pack-workflow.md` for the complete 8-step guide, full recipe
+See `references/pack-workflow.md` for the complete 9-step guide, full recipe
 examples, and failure recovery.
 
 ## Getting the tool
@@ -146,6 +146,7 @@ with `bun src/cli/index.ts`, or use `node bin/mc-asset.js` after `bun run build`
 | Family silhouette audit | `style audit textures/item/*_sword.png` |
 | Contact sheet overview | `preview contact-sheet --inputs textures/item/*.png --output overview-{page}.png` |
 | Package pack zip | `pack package --project ./MyPack/mc-asset.pack.json --output MyPack.zip` |
+| Generate typed constants | `codegen ./MyPack/pack --target java --out ./gen --mkdir` |
 
 `references/commands.md` explains each one, its MCP twin, and the gotchas.
 

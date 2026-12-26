@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Asset-to-Code Bridge (`codegen` CLI and `codegen_asset` MCP tool): `mc-asset codegen <packDir> --target <java|kotlin|rust> --out <dir>` (and the 32nd MCP tool `codegen_asset` in the `pack` toolset) deterministically extracts CustomModelData (legacy `models/` overrides and 1.21.4+ `items/` `range_dispatch`/`select`), Item Models, Bitmap Font glyph code points, and `sounds.json` sound events from a resource pack and generates compile-time constant source files for Java, Kotlin, or Rust with per-target keyword escaping, collision disambiguation, Unicode escaping, and empty-pack safety.
 - Standardized resource-pack manifest (`manifest.json`) with SHA-1: `pack package` now writes a deterministic sidecar `manifest.json` beside the output archive recording `schemaVersion`, `zipPath`, `zipAbsolutePath`, lowercase 40-char hexadecimal `sha1` of the zip bytes, `sizeBytes`, `fileCount`, `packFormat`, `namespaces`, and asset symbol counts (never bundled inside the zip), and returns `sha1` and `manifestPath` in its report.
 
+### Fixed
+
+- `optimize --input-dir` now decides whether the source and output directories overlap with case-preserving real paths, so `Assets/` and `assets/` stay two separate directories on a case-sensitive filesystem instead of being refused as aliases or as nesting. A filesystem that folds case still resolves both spellings to one real path, so the same-directory and nested-directory refusals are unchanged there.
+- Model parent references that omit the namespace (for example `parent: "item/generated"` or `parent: "block/cube_all"`) now default to the `minecraft:` namespace across `inspect`, `validate`, and `preview`, matching Minecraft's resource location rules while keeping explicit `minecraft:` outputs byte-identical.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
@@ -40,8 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `optimize --input-dir` now decides whether the source and output directories overlap with case-preserving real paths, so `Assets/` and `assets/` stay two separate directories on a case-sensitive filesystem instead of being refused as aliases or as nesting. A filesystem that folds case still resolves both spellings to one real path, so the same-directory and nested-directory refusals are unchanged there.
-- Model parent references that omit the namespace (for example `parent: "item/generated"` or `parent: "block/cube_all"`) now default to the `minecraft:` namespace across `inspect`, `validate`, and `preview`, matching Minecraft's resource location rules while keeping explicit `minecraft:` outputs byte-identical.
 - `studio` run from a source checkout no longer silently serves a stale browser client: at start it prints a one-line stderr warning with the `bun run build` fix when `dist/studio-client.js` is missing or older than any file under `src/studio/client/`, and it re-reads the bundle for every page load so a rebuild takes effect on reload without restarting the server. The published CLI, which embeds the client, is unchanged.
 - `pack migrate` now preserves existing JSON key order in `pack.mcmeta` when updating or replacing `pack_format`, `min_format`, and `max_format`, instead of moving `pack` or format fields to the end of their objects.
 - `studio` nine-slice preview now updates in place when nudging guides with arrow keys or dragging, keeping keyboard focus on the active guide, and uses safe vertical centering so the top guide stays reachable below the toolbar in shorter viewports such as `800×600`.

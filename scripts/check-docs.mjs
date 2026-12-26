@@ -33,10 +33,20 @@ const LOCALE_GATES = [
 	{ en: "README.md", tokens: ["--toolsets", "mcp config", 'type: "image"'] },
 	{
 		en: "docs/cli-surface.md",
-		tokens: ["--watch", "--toolsets", "mcp config", "completion"],
+		tokens: [
+			"--watch",
+			"--toolsets",
+			"mcp config",
+			"completion",
+			"codegen",
+			"manifest.json",
+		],
 	},
 	{ en: "docs/mcp-guide.md", tokens: ['type: "image"', "imageScale"] },
-	{ en: "docs/mcp-surface.md", tokens: ["--toolsets", 'type: "image"'] },
+	{
+		en: "docs/mcp-surface.md",
+		tokens: ["--toolsets", 'type: "image"', "codegen_asset", "manifest.json"],
+	},
 	{ en: "docs/mcpx-format.md", tokens: ["mcpx 1"] },
 ];
 

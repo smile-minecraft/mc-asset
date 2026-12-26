@@ -42,13 +42,21 @@ function sortKeys(value: unknown): unknown {
 	return value;
 }
 
+/** A Windows drive prefix, which makes a path absolute without a slash. */
+const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:/;
+
 /**
  * The relative path rule every document path obeys: slash-separated, not
- * absolute, no backslash, no empty segment, no `..` segment, and no
- * trailing slash. A path that passes stays inside the project root.
+ * absolute, no backslash, no Windows drive prefix, no empty segment, no
+ * `..` segment, and no trailing slash. A path that passes stays inside the
+ * project root.
  */
 export function isRelativeProjectPath(value: string): boolean {
-	if (value.startsWith("/") || value.includes("\\")) {
+	if (
+		value.startsWith("/") ||
+		value.includes("\\") ||
+		WINDOWS_DRIVE_PREFIX.test(value)
+	) {
 		return false;
 	}
 	return value

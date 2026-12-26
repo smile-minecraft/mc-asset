@@ -127,6 +127,24 @@ export async function packageResourcePack(
 	const zipBytes = writeZip(entries);
 	const zipAbsolutePath = resolve(input.outputPath);
 	const manifestPath = resolveManifestPath(input, zipAbsolutePath);
+	// The manifest is built before anything is written: every refusal it
+	// raises (a manifestPath that cannot express the zip's path) happens
+	// while nothing exists on disk, so a rejected run leaves no orphan zip.
+	const manifest =
+		manifestPath === undefined
+			? undefined
+			: {
+					path: manifestPath,
+					document: buildPackManifest({
+						zipBytes,
+						zipPath: zipAbsolutePath,
+						manifestPath,
+						files: entries.map((entry) => ({
+							path: entry.name,
+							data: entry.data,
+						})),
+					}),
+				};
 	if (manifestPath !== undefined) {
 		const manifestDir = dirname(manifestPath);
 		if (!existsSync(manifestDir) && input.mkdir !== true) {
@@ -144,24 +162,19 @@ export async function packageResourcePack(
 	});
 
 	const sha1 = computeSha1Hex(zipBytes);
-	if (manifestPath !== undefined) {
-		const manifest = buildPackManifest({
-			zipBytes,
-			zipPath: zipAbsolutePath,
-			manifestPath,
-			files: entries.map((entry) => ({
-				path: entry.name,
-				data: entry.data,
-			})),
-		});
-		await atomicWriteFile(manifestPath, serializePackManifest(manifest), {
-			// The manifest is a sidecar of the zip this call just wrote: it is
-			// replaced, never refused, so packaging into one directory again
-			// keeps the manifest in step with the newest zip. The zip itself
-			// still honours `force`.
-			force: true,
-			mkdir: input.mkdir === true,
-		});
+	if (manifest !== undefined) {
+		await atomicWriteFile(
+			manifest.path,
+			serializePackManifest(manifest.document),
+			{
+				// The manifest is a sidecar of the zip this call just wrote: it
+				// is replaced, never refused, so packaging into one directory
+				// again keeps the manifest in step with the newest zip. The zip
+				// itself still honours `force`.
+				force: true,
+				mkdir: input.mkdir === true,
+			},
+		);
 	}
 
 	return {

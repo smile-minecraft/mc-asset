@@ -54,6 +54,18 @@ export type EmitSectionId =
 	| "bitmapFonts"
 	| "soundEvents";
 
+/**
+ * Nested type name each block renders as in Java and in Kotlin. Both targets
+ * declare these inside the outer type, so the outer name shares their scope
+ * and a caller that names one of them reads this map to disambiguate.
+ */
+export const SECTION_TYPE_NAMES: Readonly<Record<EmitSectionId, string>> = {
+	customModelData: "CustomModelData",
+	itemModels: "ItemModels",
+	bitmapFonts: "BitmapFonts",
+	soundEvents: "SoundEvents",
+};
+
 /** One block of constants, in emission order. */
 export interface EmitSection {
 	readonly id: EmitSectionId;
