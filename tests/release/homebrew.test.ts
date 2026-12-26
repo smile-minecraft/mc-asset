@@ -21,7 +21,7 @@ function removeDir(dir: string): void {
 }
 
 const EXPECTED_FORMULA_SHA256 =
-	"1d3d33eebd6b07813ad755d09131c93b46098ee7918aa202cea825eafbcfadd9";
+	"2f7b4f30f5bd9a4fd7e4c7087dd3b229cf067a81f16b8ef22ad11934161196ba";
 
 function extractFormulaSha256(text: string): string | null {
 	const match = text.match(/^\s*sha256\s+"([0-9a-f]{64})"/m);
@@ -37,14 +37,14 @@ describe("homebrew formula (static)", () => {
 		const text = readFormula();
 		expect(text).toContain("class McAsset < Formula");
 		expect(text).toContain(
-			"https://github.com/smile-minecraft/mc-asset/releases/download/v0.7.0/mc-asset-0.7.0.tar.gz",
+			"https://github.com/smile-minecraft/mc-asset/releases/download/v0.8.0/mc-asset-0.8.0.tar.gz",
 		);
-		expect(text).toContain("v0.7.0");
+		expect(text).toContain("v0.8.0");
 		expect(text).toMatch(/sha256\s+"[0-9a-f]{64}"/);
 		expect(text).toMatch(/license\s+"MIT"/);
 	});
 
-	test("formula pins the published v0.7.0 asset digest, no pending marker", () => {
+	test("formula pins the published v0.8.0 asset digest, no pending marker", () => {
 		const text = readFormula();
 		expect(extractFormulaSha256(text)).toBe(EXPECTED_FORMULA_SHA256);
 		expect(text).not.toContain("PENDING_TAG_RECHECK");
@@ -68,6 +68,9 @@ describe("homebrew formula (static)", () => {
 		);
 		expect(text).not.toContain(
 			"cb9baaa86c5c362508beadcf794672d92612a4dca423f2fbb78a7a49df186d63",
+		);
+		expect(text).not.toContain(
+			"1d3d33eebd6b07813ad755d09131c93b46098ee7918aa202cea825eafbcfadd9",
 		);
 	});
 
