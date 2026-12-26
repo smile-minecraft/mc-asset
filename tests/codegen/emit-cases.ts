@@ -892,6 +892,39 @@ export const EMIT_CASES: readonly EmitCase[] = [
 		},
 	},
 	{
+		name: "moves a class name that would shadow a named type",
+		run(check) {
+			const index = indexOf([labelledSymbol("DEMO_CMD_WAND_LABEL", "charged")]);
+			const java = generateCodegenFiles(index, {
+				target: "java",
+				className: "java",
+			});
+			check.equal(java.className, "java_");
+			check.equal(java.files[0].relativePath, "mcasset/generated/java_.java");
+			check.ok(java.files[0].content.includes("public final class java_ {"));
+			for (const name of ["kotlin", "Int", "Double"]) {
+				const plan = generateCodegenFiles(index, {
+					target: "kotlin",
+					className: name,
+				});
+				check.equal(plan.className, `${name}_`);
+				check.equal(
+					plan.files[0].relativePath,
+					`mcasset/generated/${name}_.kt`,
+				);
+				check.ok(plan.files[0].content.includes(`object ${name}_ {`));
+			}
+			// The Kotlin names are only shadowed in Kotlin; Java keeps them.
+			check.equal(
+				generateCodegenFiles(index, {
+					target: "java",
+					className: "Int",
+				}).className,
+				"Int",
+			);
+		},
+	},
+	{
 		name: "refuses to write through a symbolic link",
 		run(check) {
 			return withTempDir(async (root) => {
