@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { parseZipArchive } from "../../src/io/zip-read.ts";
@@ -365,6 +372,66 @@ export const MANIFEST_CASES: readonly ManifestCase[] = [
 		},
 	},
 	{
+		name: "a rejected manifestPath leaves no zip behind",
+		async run() {
+			const dir = await mkdtemp(join(tmpdir(), "mc-asset-manifest-orphan-"));
+			try {
+				const projectPath = await stagePack(dir);
+				const zipPath = join(dir, "dist", "pack.zip");
+				const manifestPath = join(
+					dir,
+					"dist",
+					"reports",
+					PACK_MANIFEST_FILE_NAME,
+				);
+				// The manifest would sit below the zip, so it cannot express the
+				// zip's path. The refusal comes before the zip is written: no
+				// orphan archive and no created directory are left behind.
+				await assert.rejects(
+					() =>
+						packageResourcePack({
+							projectPath,
+							outputPath: zipPath,
+							manifestPath,
+							mkdir: true,
+						}),
+					(error: unknown) =>
+						(error as { code?: string }).code === "INVALID_ARGUMENT",
+				);
+				await assert.rejects(() => readFile(zipPath), "no orphan zip");
+				await assert.rejects(() => readFile(manifestPath), "no manifest");
+				await assert.rejects(
+					() => readdir(join(dir, "dist")),
+					"the output directory was never created",
+				);
+			} finally {
+				await rm(dir, { recursive: true, force: true });
+			}
+		},
+	},
+	{
+		name: "namespaces include one that holds only textures",
+		run() {
+			const manifest = buildPackManifest({
+				zipBytes: bytes("PK-fake-zip"),
+				zipPath: "/delivery/pack.zip",
+				manifestPath: `/delivery/${PACK_MANIFEST_FILE_NAME}`,
+				files: manifestFiles({
+					"pack.mcmeta": JSON.stringify({ pack: { pack_format: 34 } }),
+					"assets/borealis/textures/block/stone.png": "not-a-png",
+					"assets/aurelia/textures/item/twig.png": "not-a-png",
+				}),
+			});
+			assert.deepEqual(manifest.namespaces, ["aurelia", "borealis"]);
+			assert.equal(
+				manifest.assets.totalFiles,
+				0,
+				"no asset type the extractor reads",
+			);
+			assert.equal(validatePackManifest(manifest).ok, true);
+		},
+	},
+	{
 		name: "a manifest cannot describe a zip above its own directory",
 		async run() {
 			assert.throws(
@@ -411,6 +478,13 @@ export const MANIFEST_CASES: readonly ManifestCase[] = [
 					name: "a climbing zip path",
 					mutate: (document) => {
 						document.zipPath = "../pack.zip";
+					},
+					path: "zipPath",
+				},
+				{
+					name: "a Windows drive zip path",
+					mutate: (document) => {
+						document.zipPath = "C:/delivery/pack.zip";
 					},
 					path: "zipPath",
 				},
@@ -488,6 +562,13 @@ export const MANIFEST_CASES: readonly ManifestCase[] = [
 					name: "an empty namespace",
 					mutate: (document) => {
 						document.namespaces = [""];
+					},
+					path: "namespaces[0]",
+				},
+				{
+					name: "a namespace outside the resource location pattern",
+					mutate: (document) => {
+						document.namespaces = ["Aurelia", "aurelia"];
 					},
 					path: "namespaces[0]",
 				},

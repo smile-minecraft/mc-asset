@@ -98,9 +98,10 @@
 | `pack catalog` | 含 `assets/` 的原版資源樹 | 唯讀材質清單 | 列出材質的分類、尺寸、動畫旗標與遮罩家族。 |
 | `pack extract` | 呼叫端指定的用戶端 jar | 複製出的 `assets/` 檔案 | 只取出 `assets/` 底下項目到輸出目錄。 |
 | `pack check` | 專案檔（`mc-asset.pack.json`） | 附修正清單的唯讀判定 | 合併資源包驗證與風格檢查，並產生依序排好的修正清單。 |
-| `pack package` | 已建置的資源包目錄 | 可重現的 `.zip` | 將資源包目錄打包成逐位元組相同的 zip 檔。 |
+| `pack package` | 已建置的資源包目錄 | 可重現的 `.zip` 與側車 `manifest.json` | 將資源包目錄打包成逐位元組相同的 zip 檔，並在旁寫出附 SHA-1 與素材摘要的側車 `manifest.json`。 |
 | `pack migrate <dir>` | 資源包根目錄 | 遷移後的資源包檔案與手動處理清單 | 將舊式 overrides 轉成 `items/` 定義、重設 `pack.mcmeta` 目標格式，並搬移裝備定義。 |
 | `pack fix <dir>` | 資源包根目錄 | 修復後的檔案與手動處理清單 | 套用可證明安全的確定性修復：缺漏 metadata、大小寫參照修正、可選的無損 PNG 重新編碼。 |
+| `codegen <packDir>` | 資源包目錄（`assets/<namespace>/`） | Java、Kotlin 或 Rust 常數原始碼檔 | 將 CustomModelData、物品模型、點陣字型碼位與音效事件抽取成確定性的編譯期常數。 |
 
 ```text
 import <image> [--output <png>] [--source <mcpx>] [--stdout] [--operations <path|->] <file flags>
@@ -116,6 +117,7 @@ pack check [--project <file>] [--vanilla <path>] [--minecraft-version <v>] [--js
 pack package [--project <file>] --output <file.zip> [--force] [--mkdir]
 pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run] [--json]
 pack fix <dir> [--metadata] [--naming] [--optimize] [--minecraft-version <v>] [--dry-run] [--json]
+codegen <packDir> --target <java|kotlin|rust> --out <dir> [--package <name>] [--module <name>] [--class-name <name>] [--force] [--mkdir] [--json]
 ```
 
 - `pack init <dir>` 一次預檢後整批寫出骨架：專案根目錄的專案檔 `mc-asset.pack.json`、依目標版本產生的 `pack/pack.mcmeta`、64x64 的 `pack/pack.png` 佔位圖示，以及目錄 `recipes/`、`pack/assets/<ns>/textures/item`、`pack/assets/<ns>/textures/block`、`pack/assets/<ns>/models/item`，資源包格式 46.0 起再多了 `pack/assets/<ns>/items/`。`--namespace` 與 `--minecraft-version` 必填，其餘設定都有預設值（專案名取自目錄名、說明取自專案名、風格為 `vanilla`、輸出目錄為 `pack`、配方目錄為 `recipes`）。
@@ -137,7 +139,8 @@ pack fix <dir> [--metadata] [--naming] [--optimize] [--minecraft-version <v>] [-
 - `pack extract --jar <path> --output-dir <dir>` 只取出呼叫端指定 jar 內的 `assets/` 項目。絕對路徑、`..` 片段與加密項目回 `PACK_ARCHIVE_INVALID`，中央目錄損壞亦同；項目數與解壓位元組沿用既有資源預算。`--force` 允許覆寫，`--mkdir` 建立缺失的父目錄。
 - 專案文件的 `style` 若是 `.style.json` 路徑，`pack build` 與 `pack check` 都以專案文件所在目錄為基準解析；配方檔裡宣告的 `style` 以該配方檔所在目錄為基準；內建預設 id 不需要路徑。
 - `pack check [--project <file>]` 合併資源包驗證與個別貼圖風格量測。發現項目依代碼計數分組；修正清單由 error 排在最前，其次依出現次數降序、代碼位元組序排序。每筆條目含 code、level、count、最多三筆 samplePaths 與建議。整包驗證失敗或有色彩預算超額時判定為 fail，其餘 warning 維持原樣。專案 `style` 無法讀取或內容無效時，會回報一筆帶底層錯誤碼（`STYLE_INVALID`）的 error 項目並使判定失敗；`pack check` 不會改用 `vanilla`。
-- `pack package --output <file.zip>` 將已建置的資源包目錄打包為可重現的 zip 檔：專案檔、配方目錄、lock 檔、點開頭檔段與 `__MACOSX` 條目絕不納入；zip 根目錄為 `pack.mcmeta`；項目依 UTF-8 位元組序排序並使用固定時間戳記。相同輸出目錄重跑保證產生逐位元組相同的 zip。
+- `pack package --output <file.zip>` 將已建置的資源包目錄打包為可重現的 zip 檔：專案檔、配方目錄、lock 檔、`manifest.json`、點開頭檔段與 `__MACOSX` 條目絕不納入；zip 根目錄為 `pack.mcmeta`；項目依 UTF-8 位元組序排序並使用固定時間戳記。它同時在封存檔旁寫出確定性的側車 `manifest.json`，記錄 `schemaVersion`、`zipPath`、`zipAbsolutePath`、zip 位元組的小寫 40 碼十六進位 `sha1`、`sizeBytes`、`fileCount`、`packFormat`、`namespaces` 與 `assets` 符號計數；JSON 報告另外加上 `sha1` 與 `manifestPath`。相同輸出目錄重跑保證產生相同的 zip 位元組與 manifest SHA-1。
+- `codegen <packDir> --target <java|kotlin|rust> --out <dir>` 讀取 `assets/<namespace>/` 下的定義（舊式 `overrides` 與 1.21.4+ `items/` 分派中的 CustomModelData、物品模型、點陣字型字元碼位，以及 `sounds.json` 的音效事件），並在 `--out` 下原子寫出一個確定性的編譯期常數原始碼檔（Java 與 Kotlin 用 `--package`／`--class-name`，Rust 用 `--module`；`--force` 與 `--mkdir` 沿用標準輸出政策）。摘要回報 `target`、`outDir`、解析後的 `packageName`／`moduleName`／`className`、`files`、`fileCount`、`totalBytes`、`constants` 與 `symbols` 計數、`diagnostics`，以及 `manifestPath`（`<packDir>` 內或旁邊有 `manifest.json` 時）。
 - `pack migrate <dir> --to-version <version> [--from-version <version>] [--dry-run]` 就地升級資源包根目錄。省略 `--from-version` 時會從 `pack.mcmeta` 推斷；降版會在暫存任何內容前被拒絕。升級到資源包格式 46.0 時，`assets/<namespace>/models/item/**` 下的舊式 `overrides` 會轉成 `items/` 定義：`{"model": {"type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data", "entries": [...], "fallback": {...}}}`，其中每個 `entries` 項目是 `{"threshold": <整數>, "model": {"type": "minecraft:model", "model": "<id>"}}`，`fallback` 使用相同的 model 物件形狀。項目依 threshold 排序，重複的 `custom_model_data` 值以最後一筆 overrides 為準。與舊式的精確匹配不同，`range_dispatch` 會選取最後一個 threshold 小於或等於目前值的項目，因此落在兩個 threshold 之間的值會顯示較低的變體，只有低於第一個項目的值才會落到 `fallback`。遷移後的 `overrides` 會從來源模型移除，`models/equipment/` 定義搬到 `equipment/`；`models/item/**` 以外的模型上的 `overrides` 維持不動，列為手動工作。從格式 97.1 起，帶 `trim_overrides` 的裝備定義即使 item 與 equipment 路徑都沒有跨界，也會列為手動工作。`pack.mcmeta` 在格式 65.0 以下會重設為釘選的舊式 `pack_format`，65.0 起則改寫成 `min_format`／`max_format` 配對。每次寫入都是原子操作，未知的 JSON 欄位與未觸及數字的原始拼寫都會保留；讀不到的 JSON 檔會回報 `unreadable-json` 並跳過，不會中斷整批；已存在的定義、需要人為判斷的 predicate、自訂 shader，或無法辨識的素材目錄，都會列為 `manual-action` 並保持不動。`--dry-run` 印出相同的結構化計畫但不寫入；`--json` 會把它放進成功信封。
 - `pack fix <dir> [--metadata] [--naming] [--optimize] [--dry-run]` 只套用能證明安全的修復。`metadata` 會建立缺漏的根 `pack.mcmeta`，並要求 `--minecraft-version`（否則 `INVALID_ARGUMENT`）：格式 65.0 以下寫入單一整數 `pack_format`，65.0 起寫入 `min_format`／`max_format` 配對。`naming` 只在完全相符的小寫檔案存在、且原始拼寫不存在時，才把資源位置參照改成小寫；同名目錄不算檔案。`optimize` 只在像素不變且標準位元組嚴格更小時重新編碼 PNG，無法解碼的 PNG 會回報 `undecodable-png` 而不中斷整批。沒有指定類別旗標時，`metadata` 與 `naming` 會執行，`optimize` 不會。讀不到的 JSON 檔，或沒有小寫目標的大寫參照，會變成 `manual-action` 而不是猜測。每個變更的檔案都以原子寫入，無關檔案絕不觸碰；`--dry-run` 只回報計畫不寫入，`--json` 會把它放進成功信封。
 - 建置錯誤碼：`RECIPE_INVALID`（語法、欄位、變數未用、佔位符錯誤、不允許的命名空間或缺少 `override`；exit 2）、`RECIPE_UNSUPPORTED_VERSION`（配方檔版本過新；exit 5）、`RECIPE_OUTPUT_CONFLICT`（展開後輸出路徑重複；exit 2）、`RECIPE_VERSION_UNSUPPORTED`（目標格式不支援產物，如 46.0 前的物品定義；exit 2）、`RECIPE_SOURCE_MISSING`（來源檔或原版素材目錄不存在；exit 4）、`PACK_BUILD_CONFLICT`（產物分類衝突；exit 4）、`PACK_BROKEN_REFERENCE`（物品定義參照不存在模型；exit 3）、`PACK_LOCK_INVALID`（lock 檔損壞；exit 4）、`PACK_LOCK_UNSUPPORTED_VERSION`（lock 檔版本過新；exit 5）。資源預算上限（單次建置輸出最多 4096 檔、來源總計 256 MiB、解碼像素 16M）觸發 `RESOURCE_LIMIT_EXCEEDED`（exit 5）。

@@ -17,7 +17,10 @@ import type { PackAssetFile } from "../codegen/types.ts";
 import { McAssetError } from "../core/errors.ts";
 import { isJsonObject, isRelativeProjectPath } from "./document.ts";
 import { compareCodeUnits } from "./skeleton.ts";
-import { PACK_ROOT_METADATA_FILE_NAME } from "./types.ts";
+import {
+	PACK_NAMESPACE_PATTERN,
+	PACK_ROOT_METADATA_FILE_NAME,
+} from "./types.ts";
 
 /** Manifest schema version this module writes and accepts. */
 export const PACK_MANIFEST_SCHEMA_VERSION = 1;
@@ -30,6 +33,9 @@ const SHA1_HEX_PATTERN = /^[0-9a-f]{40}$/;
 
 /** Dotted pack format as `pack.mcmeta` may spell it: `N` or `N.M`. */
 const PACK_FORMAT_TEXT_PATTERN = /^\d+(\.\d+)?$/;
+
+/** An `assets/<namespace>/…` entry, whatever the asset type below it. */
+const ASSET_NAMESPACE_PATH = /^assets\/([^/]+)\//;
 
 /** Byte order mark some editors leave at the head of pack JSON. */
 const BYTE_ORDER_MARK = 0xfeff;
@@ -238,6 +244,23 @@ function packFormatFromMcmeta(
 
 const TEXT_DECODER = new TextDecoder("utf-8");
 
+/**
+ * Every namespace the pack holds an asset for: any `assets/<namespace>/…`
+ * entry, not only the asset types the symbol extractor reads, so a pack of
+ * plain textures still names its namespaces.
+ */
+function collectNamespaces(files: ReadonlyArray<PackManifestFile>): string[] {
+	const namespaces = new Set<string>();
+	for (const file of files) {
+		const match = ASSET_NAMESPACE_PATH.exec(file.path);
+		const namespace = match === null ? undefined : match[1];
+		if (namespace !== undefined) {
+			namespaces.add(namespace);
+		}
+	}
+	return [...namespaces].sort(compareCodeUnits);
+}
+
 /** The asset documents the extractor reads, decoded to text. */
 function collectAssetFiles(
 	files: ReadonlyArray<PackManifestFile>,
@@ -289,7 +312,7 @@ export function buildPackManifest(input: PackManifestBuildInput): PackManifest {
 		packFormat: packFormatFromMcmeta(
 			mcmeta === undefined ? undefined : TEXT_DECODER.decode(mcmeta.data),
 		),
-		namespaces: [...index.namespaces].sort(compareCodeUnits),
+		namespaces: collectNamespaces(input.files),
 		assets: {
 			totalFiles: index.counts.files,
 			customModelData: index.counts.customModelData,
@@ -406,11 +429,21 @@ function validateNamespacesField(value: unknown, reject: ProblemSink): void {
 			previous = undefined;
 			continue;
 		}
+		if (!PACK_NAMESPACE_PATTERN.test(namespace)) {
+			reject(
+				path,
+				`"${namespace}" is not a valid namespace (${PACK_NAMESPACE_PATTERN.source}).`,
+			);
+			previous = undefined;
+			continue;
+		}
 		if (previous !== undefined) {
 			const order = compareCodeUnits(previous, namespace);
 			if (order === 0) {
 				reject(path, `duplicate namespace "${namespace}".`);
 			} else if (order > 0) {
+				// Every valid namespace is ASCII, so code unit order and the
+				// UTF-8 byte order the message names agree.
 				reject(path, "namespaces must be sorted in UTF-8 byte order.");
 			}
 		}

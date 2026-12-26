@@ -4,7 +4,7 @@
  * below and never a runner-specific API.
  */
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -122,6 +122,25 @@ function customModelDataSymbol(
 	};
 }
 
+/** One CustomModelData branch that carries a case label, not a number. */
+function labelledSymbol(
+	identifier: string,
+	label: string,
+): CustomModelDataSymbol {
+	return {
+		kind: "custom-model-data",
+		namespace: "demo",
+		sourcePath: "assets/demo/items/synthetic.json",
+		resourceId: "demo:item/synthetic",
+		baseIdentifier: identifier,
+		identifier,
+		sourceFormat: "item-select",
+		value: null,
+		label,
+		targetModel: null,
+	};
+}
+
 /** An index that holds nothing but the CustomModelData symbols it is given. */
 function indexOf(
 	symbols: readonly CustomModelDataSymbol[],
@@ -204,7 +223,7 @@ public final class PackAssets {
         public static final int DEMO_CMD_WAND_7 = 7;
 
         // custom_model_data label "charged" -> demo:item/ruby_wand_charged
-        public static final String DEMO_CMD_WAND_LABEL_CHARGED = "charged";
+        public static final java.lang.String DEMO_CMD_WAND_LABEL_CHARGED = "charged";
     }
 
     /** Modern item model resource locations. */
@@ -212,9 +231,9 @@ public final class PackAssets {
         private ItemModels() {
         }
 
-        public static final String DEMO_ITEM_MODEL_RUBY = "demo:ruby";
+        public static final java.lang.String DEMO_ITEM_MODEL_RUBY = "demo:ruby";
 
-        public static final String DEMO_ITEM_MODEL_WAND = "demo:wand";
+        public static final java.lang.String DEMO_ITEM_MODEL_WAND = "demo:wand";
     }
 
     /** Bitmap font ids and glyph code points. */
@@ -222,22 +241,22 @@ public final class PackAssets {
         private BitmapFonts() {
         }
 
-        public static final String DEMO_FONT_ICONS = "demo:icons";
+        public static final java.lang.String DEMO_FONT_ICONS = "demo:icons";
 
         // U+0041
         public static final int DEMO_FONT_ICONS_CP_0041 = 0x0041;
 
-        public static final String DEMO_FONT_ICONS_CP_0041_TEXT = "A";
+        public static final java.lang.String DEMO_FONT_ICONS_CP_0041_TEXT = "A";
 
         // U+E001
         public static final int DEMO_FONT_ICONS_CP_E001 = 0xE001;
 
-        public static final String DEMO_FONT_ICONS_CP_E001_TEXT = "\uE001";
+        public static final java.lang.String DEMO_FONT_ICONS_CP_E001_TEXT = "\uE001";
 
         // U+1F525
         public static final int DEMO_FONT_ICONS_CP_1F525 = 0x1F525;
 
-        public static final String DEMO_FONT_ICONS_CP_1F525_TEXT = "\uD83D\uDD25";
+        public static final java.lang.String DEMO_FONT_ICONS_CP_1F525_TEXT = "\uD83D\uDD25";
     }
 
     /** Sound event keys. */
@@ -245,7 +264,7 @@ public final class PackAssets {
         private SoundEvents() {
         }
 
-        public static final String DEMO_SOUND_BLOCK_RUBY_BREAK = "demo:block.ruby.break";
+        public static final java.lang.String DEMO_SOUND_BLOCK_RUBY_BREAK = "demo:block.ruby.break";
     }
 }
 `;
@@ -269,42 +288,42 @@ object PackAssets {
         const val DEMO_CMD_WAND_7: Int = 7
 
         // custom_model_data label "charged" -> demo:item/ruby_wand_charged
-        const val DEMO_CMD_WAND_LABEL_CHARGED: String = "charged"
+        const val DEMO_CMD_WAND_LABEL_CHARGED: kotlin.String = "charged"
     }
 
     /** Modern item model resource locations. */
     object ItemModels {
 
-        const val DEMO_ITEM_MODEL_RUBY: String = "demo:ruby"
+        const val DEMO_ITEM_MODEL_RUBY: kotlin.String = "demo:ruby"
 
-        const val DEMO_ITEM_MODEL_WAND: String = "demo:wand"
+        const val DEMO_ITEM_MODEL_WAND: kotlin.String = "demo:wand"
     }
 
     /** Bitmap font ids and glyph code points. */
     object BitmapFonts {
 
-        const val DEMO_FONT_ICONS: String = "demo:icons"
+        const val DEMO_FONT_ICONS: kotlin.String = "demo:icons"
 
         // U+0041
         const val DEMO_FONT_ICONS_CP_0041: Int = 0x0041
 
-        const val DEMO_FONT_ICONS_CP_0041_TEXT: String = "A"
+        const val DEMO_FONT_ICONS_CP_0041_TEXT: kotlin.String = "A"
 
         // U+E001
         const val DEMO_FONT_ICONS_CP_E001: Int = 0xE001
 
-        const val DEMO_FONT_ICONS_CP_E001_TEXT: String = "\uE001"
+        const val DEMO_FONT_ICONS_CP_E001_TEXT: kotlin.String = "\uE001"
 
         // U+1F525
         const val DEMO_FONT_ICONS_CP_1F525: Int = 0x1F525
 
-        const val DEMO_FONT_ICONS_CP_1F525_TEXT: String = "\uD83D\uDD25"
+        const val DEMO_FONT_ICONS_CP_1F525_TEXT: kotlin.String = "\uD83D\uDD25"
     }
 
     /** Sound event keys. */
     object SoundEvents {
 
-        const val DEMO_SOUND_BLOCK_RUBY_BREAK: String = "demo:block.ruby.break"
+        const val DEMO_SOUND_BLOCK_RUBY_BREAK: kotlin.String = "demo:block.ruby.break"
     }
 }
 `;
@@ -392,7 +411,7 @@ export const EMIT_CASES: readonly EmitCase[] = [
 				"the Java file matches the snapshot",
 			);
 			check.equal(file.lines, 67);
-			check.equal(file.bytes, 2068);
+			check.equal(file.bytes, 2148);
 			check.equal(plan.packageName, "mcasset.generated");
 			check.equal(plan.className, "PackAssets");
 			check.equal(plan.moduleName, null);
@@ -416,7 +435,7 @@ export const EMIT_CASES: readonly EmitCase[] = [
 				"the Kotlin file matches the snapshot",
 			);
 			check.equal(file.lines, 57);
-			check.equal(file.bytes, 1635);
+			check.equal(file.bytes, 1691);
 			check.equal(plan.packageName, "mcasset.generated");
 			check.equal(plan.className, "PackAssets");
 			check.equal(plan.moduleName, null);
@@ -563,13 +582,13 @@ export const EMIT_CASES: readonly EmitCase[] = [
 			);
 			check.ok(
 				java.includes(
-					String.raw`public static final String DEMO_FONT_ICONS_CP_E001_TEXT = "\uE001";`,
+					String.raw`public static final java.lang.String DEMO_FONT_ICONS_CP_E001_TEXT = "\uE001";`,
 				),
 				"a BMP code point is written as one Java unicode escape",
 			);
 			check.ok(
 				java.includes(
-					String.raw`public static final String DEMO_FONT_ICONS_CP_1F525_TEXT = "\uD83D\uDD25";`,
+					String.raw`public static final java.lang.String DEMO_FONT_ICONS_CP_1F525_TEXT = "\uD83D\uDD25";`,
 				),
 				"a supplementary code point is written as a surrogate pair",
 			);
@@ -577,7 +596,7 @@ export const EMIT_CASES: readonly EmitCase[] = [
 			const kotlin = contentOf(index, "kotlin");
 			check.ok(
 				kotlin.includes(
-					String.raw`const val DEMO_FONT_ICONS_CP_1F525_TEXT: String = "\uD83D\uDD25"`,
+					String.raw`const val DEMO_FONT_ICONS_CP_1F525_TEXT: kotlin.String = "\uD83D\uDD25"`,
 				),
 			);
 
@@ -772,6 +791,161 @@ export const EMIT_CASES: readonly EmitCase[] = [
 			check.equal(allocator.allocate("DEMO_CMD_X"), "DEMO_CMD_X_3");
 			check.equal(allocator.allocate("class"), "class_");
 			check.equal(allocator.allocate("class"), "class__2");
+		},
+	},
+	{
+		name: "doubles a backslash in a Java comment",
+		run(check) {
+			// A label that spells a unicode escape must not reach javac as one:
+			// the compiler translates \\uXXXX before it lexes, comments included.
+			const index = indexOf([
+				labelledSymbol("DEMO_CMD_WAND_LABEL", String.raw`ok\uZZZZ`),
+			]);
+			const java = contentOf(index, "java");
+			check.ok(
+				java.includes(String.raw`// custom_model_data label "ok\\uZZZZ"`),
+				"the backslash of a label is doubled in the Java comment",
+			);
+			check.ok(
+				!/(?:^|[^\\])\\u/.test(java),
+				"no unpaired unicode escape survives in the Java source",
+			);
+			// The constant keeps the label bytes, and Kotlin leaves its own
+			// comment alone: only Java pre-processes escapes in comments.
+			check.ok(
+				java.includes(
+					String.raw`java.lang.String DEMO_CMD_WAND_LABEL = "ok\\uZZZZ";`,
+				),
+			);
+			const kotlin = contentOf(index, "kotlin");
+			check.ok(
+				kotlin.includes(String.raw`// custom_model_data label "ok\uZZZZ"`),
+				"Kotlin keeps the label as written",
+			);
+		},
+	},
+	{
+		name: "moves a class name that collides with a nested type",
+		run(check) {
+			const index = snapshotIndex();
+			const java = generateCodegenFiles(index, {
+				target: "java",
+				className: "CustomModelData",
+			});
+			check.equal(java.className, "CustomModelData_");
+			check.equal(
+				java.files[0].relativePath,
+				"mcasset/generated/CustomModelData_.java",
+			);
+			check.ok(
+				java.files[0].content.includes("public final class CustomModelData_ {"),
+			);
+			check.ok(
+				java.files[0].content.includes(
+					"public static final class CustomModelData {",
+				),
+			);
+			for (const nested of ["ItemModels", "BitmapFonts", "SoundEvents"]) {
+				const plan = generateCodegenFiles(index, {
+					target: "kotlin",
+					className: nested,
+				});
+				check.equal(plan.className, `${nested}_`);
+				check.ok(plan.files[0].content.includes(`object ${nested}_ {`));
+				check.ok(plan.files[0].content.includes(`    object ${nested} {`));
+			}
+			// Only the exact nested name collides; case decides.
+			check.equal(
+				generateCodegenFiles(index, {
+					target: "java",
+					className: "custommodeldata",
+				}).className,
+				"custommodeldata",
+			);
+		},
+	},
+	{
+		name: "names the string type fully so a class named String compiles",
+		run(check) {
+			const index = indexOf([labelledSymbol("DEMO_CMD_WAND_LABEL", "charged")]);
+			const java = generateCodegenFiles(index, {
+				target: "java",
+				className: "String",
+			});
+			check.equal(java.className, "String");
+			check.ok(java.files[0].content.includes("public final class String {"));
+			check.ok(
+				java.files[0].content.includes(
+					'public static final java.lang.String DEMO_CMD_WAND_LABEL = "charged";',
+				),
+			);
+			const kotlin = generateCodegenFiles(index, {
+				target: "kotlin",
+				className: "String",
+			});
+			check.ok(kotlin.files[0].content.includes("object String {"));
+			check.ok(
+				kotlin.files[0].content.includes(
+					'const val DEMO_CMD_WAND_LABEL: kotlin.String = "charged"',
+				),
+			);
+		},
+	},
+	{
+		name: "refuses to write through a symbolic link",
+		run(check) {
+			return withTempDir(async (root) => {
+				const plan = generateCodegenFiles(snapshotIndex(), {
+					target: "kotlin",
+				});
+				const outDir = join(root, "generated");
+				const elsewhere = join(root, "elsewhere");
+				await mkdir(outDir, { recursive: true });
+				await mkdir(elsewhere, { recursive: true });
+
+				// A link where the generated file's directory belongs.
+				await symlink(elsewhere, join(outDir, "mcasset"));
+				const throughDirectory = await rejection(() =>
+					writeCodegenOutput(outDir, plan.files, { mkdir: true }),
+				);
+				check.equal(errorCode(throughDirectory), "FILESYSTEM_ERROR");
+				await rm(join(outDir, "mcasset"), { force: true });
+
+				// A dangling link in place of the output directory itself.
+				const dangling = join(root, "dangling");
+				await symlink(join(root, "missing"), dangling);
+				const throughOutDir = await rejection(() =>
+					writeCodegenOutput(dangling, plan.files, { mkdir: true }),
+				);
+				check.equal(errorCode(throughOutDir), "FILESYSTEM_ERROR");
+
+				// A dangling link in place of the target file, even with force.
+				const targetDir = join(outDir, "mcasset", "generated");
+				await mkdir(targetDir, { recursive: true });
+				await symlink(
+					join(root, "absent.kt"),
+					join(targetDir, "PackAssets.kt"),
+				);
+				const throughFile = await rejection(() =>
+					writeCodegenOutput(outDir, plan.files, {
+						mkdir: true,
+						force: true,
+					}),
+				);
+				check.equal(errorCode(throughFile), "FILESYSTEM_ERROR");
+
+				// No file exists anywhere the links pointed.
+				const leaked = await rejection(() =>
+					readFile(join(elsewhere, "generated", "PackAssets.kt"), "utf-8"),
+				);
+				check.ok(leaked !== null, "the write never followed a link");
+				check.ok(
+					(await rejection(() =>
+						readFile(join(root, "absent.kt"), "utf-8"),
+					)) !== null,
+					"the dangling target is still dangling",
+				);
+			});
 		},
 	},
 ];

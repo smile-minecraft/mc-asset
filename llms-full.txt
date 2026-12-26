@@ -262,6 +262,17 @@ is no `set_pixel` tool on purpose.
   exact archive bytes. Rewriting an existing zip keeps the sidecar in step with
   the newest archive.
 - `pack_asset` in `build` mode executes recipe-driven asset builds for a resource pack project (§10.2). It requires `projectPath` (pointing to `mc-asset.pack.json`), and accepts optional `recipe` (a single recipe file; omitted reads every `*.recipe.json` in `recipeDir` in byte-sorted order) and optional `dryRun` (boolean). It executes the three-stage build: memory-only parse and planning, output classification against `mc-asset.lock.json` and disk state (`new`, `own-clean`, `own-modified`, `foreign`), and atomic writes followed by updating `mc-asset.lock.json`. If any planned output is `own-modified` or `foreign`, the call is refused with `PACK_BUILD_CONFLICT` and `details.conflicts`, writing nothing. Lockfile errors raise `PACK_LOCK_INVALID` or `PACK_LOCK_UNSUPPORTED_VERSION`, recipe errors raise `RECIPE_INVALID`, `RECIPE_UNSUPPORTED_VERSION`, `RECIPE_OUTPUT_CONFLICT`, `RECIPE_VERSION_UNSUPPORTED`, or `RECIPE_SOURCE_MISSING`. Build errors also raise `PACK_LOCK_INVALID` / `PACK_LOCK_UNSUPPORTED_VERSION` (lockfile), and `model` / `itemDefinition` steps generate model (`models/item/<item>.json`) and item definition (`items/<item>.json`) documents following the templates in §5.4 with `kind: model` / `kind: itemDefinition` lock entries; item definitions require resource-pack format 46.0 or higher, missing models raise `PACK_BROKEN_REFERENCE`, and a `minecraft` namespace without `override: true` is `RECIPE_INVALID`. With `dryRun: true`, planning and classification run without writing files or updating the lockfile. The result reports `mode: "build"`, `recipeId`, `outputs` array of planned paths and classifications, `completed` list, and `dryRun`.
+- `codegen_asset` reads the same `assets/<namespace>/` definitions as the
+  `codegen` CLI command and writes one deterministic compile-time constants
+  source file for the requested `target` (`java`, `kotlin`, or `rust`) into
+  `outputDir`, honouring `force` and `mkdir`. Java and Kotlin take optional
+  `packageName` and `className`; Rust takes an optional `moduleName`. An outer
+  name that matches a nested block type (`CustomModelData`, `ItemModels`,
+  `BitmapFonts`, `SoundEvents`) gains a trailing underscore, and string
+  constants are declared as `java.lang.String` / `kotlin.String` so a class
+  named `String` cannot shadow them. The result reports the written file,
+  `fileCount`, `totalBytes`, the `constants` and `symbols` counts, the
+  pack-read `diagnostics`, and `manifestPath` when the pack carries one.
 - `apply_asset_operations` takes an array of operation objects, each
   with a `type` (the Core batch vocabulary: the nine pixel operations
   `setPixel`, `clearPixel`, `drawLine`, `drawRect`, `fillRect`,

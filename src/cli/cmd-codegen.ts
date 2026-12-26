@@ -22,6 +22,7 @@ import {
 	writeCodegenOutput,
 } from "../codegen/index.ts";
 import { McAssetError } from "../core/errors.ts";
+import { PACK_MANIFEST_FILE_NAME } from "../pack/manifest.ts";
 import { emitCommandFailure } from "./artifacts.ts";
 import {
 	emitEnvelope,
@@ -30,9 +31,6 @@ import {
 	routeStreams,
 } from "./channels.ts";
 import { successEnvelope } from "./envelope.ts";
-
-/** The delivery manifest a packaged pack leaves beside its zip. */
-const PACK_MANIFEST_FILE_NAME = "manifest.json";
 
 export interface CodegenCliOptions {
 	target?: string | undefined;
