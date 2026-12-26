@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OptimizeCliOptions } from "../../src/cli/cmd-optimize.ts";
+import { assertDisjointDirectories } from "../../src/cli/optimize-dir.ts";
 import { decodePng, flattenCanvas } from "../../src/io/png.ts";
 import { handleOptimizeAsset } from "../../src/mcp/handlers-model-optimize.ts";
 import { PNG_VECTORS } from "../io/png-cases.ts";
@@ -110,6 +111,22 @@ function samplePngBytes(): Uint8Array {
 	return Buffer.from(PNG_VECTORS.V_PATTERN_2X2, "base64");
 }
 
+/**
+ * Probes the volume that holds `dir` for case-sensitive name matching: a probe
+ * file has to be invisible under a different spelling of its own name. Returns
+ * false where the filesystem folds case (macOS APFS and Windows defaults), so
+ * `assets` and `ASSETS` are one directory there.
+ */
+async function isCaseSensitiveVolume(dir: string): Promise<boolean> {
+	const probe = join(dir, "case-probe.tmp");
+	await writeFile(probe, "probe");
+	try {
+		return !(await pathExists(join(dir, "CASE-PROBE.TMP")));
+	} finally {
+		await rm(probe, { force: true });
+	}
+}
+
 // 1. Nested directories with identical base filenames
 add(
 	"directory scan preserves nested paths with identical filenames",
@@ -184,21 +201,71 @@ add(
 	},
 );
 
-// 3. Case-folding alias between source and output rejected
+// 3. Case-only difference between source and output follows the volume
 add(
-	"case folding alias between source and output directory is rejected",
+	"case-only difference between source and output follows the filesystem case sensitivity",
+	async (root) => {
+		const inDir = join(root, "assets");
+		await mkdir(inDir);
+		const outDir = join(root, "ASSETS");
+		const caseSensitive = await isCaseSensitiveVolume(root);
+
+		if (!caseSensitive) {
+			// Case-insensitive volume: both spellings resolve to the same real path,
+			// so the directory overlap check refuses them as aliases.
+			let caught: unknown;
+			try {
+				await assertDisjointDirectories(inDir, outDir);
+			} catch (err) {
+				caught = err;
+			}
+			if (
+				typeof caught !== "object" ||
+				caught === null ||
+				(caught as { code?: unknown }).code !== "ARGUMENT_CONFLICT"
+			) {
+				throw new Error(
+					`expected ARGUMENT_CONFLICT, got ${String((caught as { code?: unknown } | undefined)?.code ?? caught)}`,
+				);
+			}
+			return;
+		}
+
+		// Case-sensitive volume: `ASSETS` and `assets` are distinct directories,
+		// so the directory overlap check accepts them (and nested `ASSETS/output`
+		// is covered end-to-end in the next test).
+		await assertDisjointDirectories(inDir, outDir);
+	},
+);
+
+// 3b. Output nested under a case-only twin of the source path
+add(
+	"output directory inside a case-distinct source path is allowed on case-sensitive filesystems",
 	async (root, surface) => {
 		const inDir = join(root, "assets");
 		await mkdir(inDir);
 		await writeFile(join(inDir, "test.png"), samplePngBytes());
+		if (!(await isCaseSensitiveVolume(root))) {
+			// Case-insensitive volume: `ASSETS` resolves onto `assets`, so this
+			// nested output is a real overlap and is refused; case 4 covers it.
+			return;
+		}
 
+		const outDir = join(root, "ASSETS", "output");
 		const result = await surface.optimize([], {
 			inputDir: inDir,
-			outputDir: join(root, "ASSETS"),
+			outputDir: outDir,
+			mkdir: true,
 		});
-		const err = parseError(result);
-		if (err.code !== "ARGUMENT_CONFLICT") {
-			throw new Error(`expected ARGUMENT_CONFLICT, got ${err.code}`);
+		if (result.code !== 0) {
+			throw new Error(`exit ${result.code}: ${result.stderr}`);
+		}
+		const outFile = join(outDir, "test.png");
+		if (!(await pathExists(outFile))) {
+			throw new Error(`expected output file to exist: ${outFile}`);
+		}
+		if (!(await pathExists(join(inDir, "test.png")))) {
+			throw new Error("source file disappeared");
 		}
 	},
 );
