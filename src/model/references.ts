@@ -47,6 +47,17 @@ export function resourceLocationParts(value: string): {
 			};
 }
 
+/**
+ * The absolute resource location of a reference: an id written without a
+ * namespace means `minecraft:`, the default namespace every
+ * Minecraft resource location gets (`ResourceLocation.parse("item/generated")`).
+ * The file layers read it that way through `resourceLocationParts`; the builtin
+ * registry stores the explicit spelling, so the lookup needs the same form.
+ */
+export function defaultNamespaceResourceLocation(value: string): string {
+	return value.includes(":") ? value : `minecraft:${value}`;
+}
+
 export function modelResourcePath(value: string): string {
 	const { namespace, path } = resourceLocationParts(value);
 	const withoutExtension = path.endsWith(".json") ? path.slice(0, -5) : path;
@@ -111,13 +122,16 @@ function resolve(
 				layer,
 			};
 	}
-	if (kind === "model" && isBuiltinModel(resourceLocation)) {
-		return {
-			resourceLocation,
-			status: "builtin",
-			source: "builtin",
-			target: resourceLocation,
-		};
+	if (kind === "model") {
+		const builtin = defaultNamespaceResourceLocation(resourceLocation);
+		if (isBuiltinModel(builtin)) {
+			return {
+				resourceLocation,
+				status: "builtin",
+				source: "builtin",
+				target: builtin,
+			};
+		}
 	}
 	if (context.layers.length === 0) {
 		return {
